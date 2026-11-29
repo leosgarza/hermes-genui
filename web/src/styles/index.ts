@@ -8,6 +8,10 @@ import atoms from "../blocks/atoms/atoms.css";
 import source from "../blocks/source/source.css";
 import callout from "../blocks/callout/callout.css";
 import kpis from "../blocks/kpis/kpis.css";
+import cards from "../blocks/cards/cards.css";
+import tasks from "../blocks/tasks/tasks.css";
+import result from "../blocks/result/result.css";
+import suggestions from "../blocks/suggestions/suggestions.css";
 import timeline from "../blocks/timeline/timeline.css";
 import layout from "../blocks/layout/layout.css";
 import chart from "../blocks/chart/chart.css";
@@ -20,6 +24,7 @@ import flow from "../blocks/flow/flow.css";
 import steps from "../blocks/steps/steps.css";
 import layers from "../blocks/layers/layers.css";
 import progress from "../blocks/progress/progress.css";
+import phases from "../blocks/phases/phases.css";
 import streak from "../blocks/streak/streak.css";
 import actions from "../blocks/actions/actions.css";
 import tiles from "../blocks/tiles/tiles.css";
@@ -27,10 +32,18 @@ import checklist from "../blocks/checklist/checklist.css";
 import calculator from "../blocks/calculator/calculator.css";
 import simulate from "../blocks/simulate/simulate.css";
 import form from "../blocks/form/form.css";
+import briefing from "../blocks/briefing/briefing.css";
+import tracker from "../blocks/tracker/tracker.css";
+import prepared from "../blocks/prepared/prepared.css";
+import calendar from "../blocks/calendar/calendar.css";
+import upnext from "../blocks/upnext/upnext.css";
+import weather from "../blocks/weather/weather.css";
+import dashboard from "../live/dashboard.css";
 
 export const STYLE_PARTS = [
-  tokens, shared, blockTag, atoms, source, callout, kpis, timeline, layout, chart, images, table, list, heatmap, flip,
-  flow, steps, layers, progress, streak, actions, tiles, checklist, calculator, simulate, form,
+  tokens, shared, blockTag, atoms, source, callout, kpis, cards, tasks, result, suggestions, timeline, layout, chart,
+  images, table, list, heatmap, flip, flow, steps, layers, progress, phases, streak, actions, tiles, checklist, calculator,
+  simulate, form, briefing, tracker, prepared, calendar, upnext, weather, dashboard,
 ];
 
 export default STYLE_PARTS.join("\n");

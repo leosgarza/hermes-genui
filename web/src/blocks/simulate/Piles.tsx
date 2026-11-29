@@ -48,10 +48,10 @@ type PileProps = {
 
 function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }: PileProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const less = useLessMotion();  // the reader's system ask, or this board's own `motion: reduced` word
   const born = useRef<number[]>([]);
   const width = useWidth(canvas);
   const theme = useTheme();
-  const less = useLessMotion();  // the reader's system ask, or this board's own `motion: reduced` word
   const count = counts[k];
   const cols = Math.max(20, Math.floor(width / DOT));
   const size = width / cols;

@@ -12,7 +12,9 @@ CONTAINERS = ("row", "section", "grid", "columns")
 LAYOUT_TYPES = (*CONTAINERS, "tabs")
 MAX_IN = {"row": 3, "grid": 6}
 MAX_TABS = 6
+MAX_RAIL_TABS = 20  # a tabs block with style "rail": a vertical pane list, up to 20
 MAX_TAB_LABEL = 30
+MAX_TAB_BADGE = 999  # an optional count beside a tab's label
 
 
 def check_container(block: dict, path: str, inside_section: bool, check_child) -> list[str]:
@@ -44,17 +46,21 @@ def check_container(block: dict, path: str, inside_section: bool, check_child) -
 
 
 def check_tabs(block: dict, path: str, inside_section: bool, check_child) -> list[str]:
-    """2-6 tabs, each with a label (up to 30 characters) and children. A tab's children are checked as if at the top
-    level (columns and sections are fine there), except that tabs can't hold tabs. (Tabs sit at the top level only, so
-    `inside_section` is always False here; the caller turns away tabs anywhere else.)
+    """2-6 tabs, or 2-20 when `style` is "rail" (a vertical pane list; any other style value is ignored and the
+    plain 6-cap stands). Each tab has a label (up to 30 characters), children and an optional count `badge` (1-999).
+    A tab's children are checked as if at the top level (columns and sections are fine there), except that tabs
+    can't hold tabs. (Tabs sit at the top level only, so `inside_section` is always False here; the caller turns
+    away tabs anywhere else.)
 
     tabs = [{"label": "A", "children": [text]}] → ["0: tabs needs 2-6 tabs"]
+    {"style": "rail", tabs: [...1 tab...]}       → ["0: tabs needs 2-20 tabs"]
     tabs[1] = {"label": "B", "children": [{"type": "text"}]} → ["0.tabs.1.children.0: text needs text"]
     """
     del inside_section
+    max_tabs = MAX_RAIL_TABS if block.get("style") == "rail" else MAX_TABS
     tabs = block.get("tabs")
-    if not isinstance(tabs, list) or not 2 <= len(tabs) <= MAX_TABS:
-        return [f"{path}: tabs needs 2-{MAX_TABS} tabs"]
+    if not isinstance(tabs, list) or not 2 <= len(tabs) <= max_tabs:
+        return [f"{path}: tabs needs 2-{max_tabs} tabs"]
     problems: list[str] = []
     for i, tab in enumerate(tabs):
         where = f"{path}.tabs.{i}"
@@ -68,6 +74,8 @@ def check_tabs(block: dict, path: str, inside_section: bool, check_child) -> lis
             problems.append(f"{where}: a tab's label is at most {MAX_TAB_LABEL} characters")
         elif not isinstance(children, list) or not children:
             problems.append(f"{where}: tab needs children")
+        elif "badge" in tab and not (type(tab["badge"]) is int and 1 <= tab["badge"] <= MAX_TAB_BADGE):
+            problems.append(f"{where}: a tab's badge is a whole number from 1 to {MAX_TAB_BADGE}")
         else:
             for j, child in enumerate(children):
                 problems += check_child(child, f"{where}.children.{j}", inside_section=False)

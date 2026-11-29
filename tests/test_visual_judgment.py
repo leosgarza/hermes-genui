@@ -149,16 +149,45 @@ def test_plain_stays_a_first_class_choice():
 
 
 def _hermes_python() -> tuple[Path, Path] | None:
-    """(interpreter, checkout root) for a Hermes that can import its own registry, or None."""
+    """(interpreter, checkout root) for a Hermes that can import its own registry, or None.
+
+    The candidate order is the interpreter the machine ACTUALLY runs Hermes with: the launcher stub under
+    ~/.hermes/hermes-agent/.hermes/bin execs a python from ~/.hermes/tools; the checkout's venv/bin/python3 is
+    the fallback. The fork's floor is Python 3.12+ (nested-quote f-strings), so an older interpreter is not a
+    valid probe host even when hermes_cli imports fine under it.
+    """
     roots = []
     env_root = (os.environ.get("HERMES_AGENT_HOME") or "").strip()
     if env_root:
         roots.append(Path(env_root))
     roots.append(Path.home() / ".hermes" / "hermes-agent")
     for root in roots:
-        py = root / "venv" / "bin" / "python3"
-        if py.exists() and (root / "hermes_cli").is_dir() and (root / "tools").is_dir():
-            return py, root
+        if not (root / "hermes_cli").is_dir() or not (root / "tools").is_dir():
+            continue
+        candidates = []
+        stub = root / ".hermes" / "bin" / "hermes"
+        if stub.exists():  # the real runtime: read the `exec <python>` out of the launcher stub
+            stub_text = stub.read_text(encoding="utf-8", errors="replace")
+            first = stub_text.split("exec", 1)
+            if len(first) > 1:
+                token = first[1].strip().split()[0] if first[1].strip() else ""
+                if token.endswith("python3") or token.endswith("python"):
+                    candidates.append(Path(token))
+        candidates.append(root / "venv" / "bin" / "python3")
+        for py in candidates:
+            if not py.exists():
+                continue
+            # Start exactly like the launcher does: isolated interpreter, checkout on the path, bootstrap first.
+            probe = subprocess.run(
+                [str(py), "-I", "-c",
+                 "import os, sys; os.environ.pop('PYTHONPATH', None); os.environ.pop('VIRTUAL_ENV', None);"
+                 f"sys.path.insert(0, {str(root)!r}); import hermes_bootstrap;"
+                 "import hermes_cli.plugins;"
+                 " sys.exit(0 if sys.version_info >= (3, 12) else 3)"],
+                capture_output=True, text=True, timeout=120,
+            )
+            if probe.returncode == 0:
+                return py, root
     return None
 
 
@@ -174,9 +203,15 @@ def test_skill_view_resolves_the_recipe_in_the_real_hermes_registry(tmp_path):
     home = tmp_path / "hermes-home"
     home.mkdir()
     env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "HERMES_HOME", "HERMES_HOME_OVERRIDE")}
-    env.update(HERMES_HOME=str(home), PYTHONPATH=str(hermes_root))
+    env.update(HERMES_HOME=str(home))
+    # Start like Hermes's launcher does (isolated, checkout on the path, bootstrap first), then run the probe.
+    preamble = ("import os, sys, runpy; os.environ.pop('PYTHONHOME', None); os.environ.pop('PYTHONPATH', None);"
+                "os.environ.pop('VIRTUAL_ENV', None);"
+                f"sys.path.insert(0, {str(hermes_root)!r}); import hermes_bootstrap;"
+                f"sys.argv = [{str(PROBE)!r}, {str(ROOT)!r}, {str(home)!r}]; "
+                f"runpy.run_path({str(PROBE)!r}, run_name='__main__')")
     proc = subprocess.run(
-        [str(py), str(PROBE), str(ROOT), str(home)],
+        [str(py), "-I", "-c", preamble],
         capture_output=True, text=True, env=env, cwd=str(hermes_root), timeout=240,
     )
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]

@@ -19,7 +19,8 @@ export function stepPick(at: number | null, key: string, n: number, rows = false
 }
 
 /** The props that make a drawing focusable and steerable from the keyboard: spread them on its svg (or grid). */
-export function pickKeys(n: number, at: number | null, pick: (i: number | null) => void, rows = false, activate?: () => void) {
+export function pickKeys(n: number, at: number | null, pick: (i: number | null) => void, rows = false,
+  activate?: () => void, held?: () => boolean) {
   return {
     tabIndex: 0,
     "aria-haspopup": "dialog" as const,
@@ -40,7 +41,7 @@ export function pickKeys(n: number, at: number | null, pick: (i: number | null) 
       // back (a delayed stale-focus cleanup for the removed dialog); clearing on it would erase the pick the
       // return exists to preserve, and the cycle position with it. Leaving for real still clears: Tab hands
       // focus to the next element (a relatedTarget), the mouse meets pointerleave, and Escape picks nothing.
-      if (e.relatedTarget) pick(null);
+      if (e.relatedTarget || !held?.()) pick(null);
     },
   };
 }

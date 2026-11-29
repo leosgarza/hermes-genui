@@ -1,20 +1,27 @@
 // tabs: a bar of labelled tabs, each holding its own blocks; the reader switches views by clicking. Top level only.
+// A tabs block with style "rail" is a vertical pane list beside one panel, and may hold up to 20 panes; any other
+// style value is read as plain tabs. Plain tabs are untouched, byte for byte.
 import { firstList, firstText, keepFirst, type Trail } from "../../core/fields";
 import type { ReadChild } from "../../core/types";
 import type { Block } from "../../registry";
 
-export type Tab = { label: string; children: Block[] };
-export type TabsBlock = { type: "tabs"; tabs: Tab[] };
+export type Tab = { label: string; children: Block[]; badge?: number };
+export type TabsBlock = { type: "tabs"; tabs: Tab[]; style?: "rail" };
 
 const MAX_TABS = 6;
+const MAX_RAIL_TABS = 20;
 const MAX_LABEL = 30;
+const MAX_BADGE = 999;
 
 /**
  * tabs → the tabs block, or one tab's children in its place, or nothing.
- * - tabs (also `items`): [{label (also `title`; cut to 30), children (also `items`, `blocks`, `content`)}]. A tab's
- *   children are read as if at the top level, so columns and sections work inside one.
- * - A tab without a label, or with no child that can be drawn, is dropped (noted). At most 6 tabs (the rest noted).
- * - One usable tab left: its children are drawn in place. None: the tabs are dropped.
+ * - tabs (also `items`): [{label (also `title`; cut to 30), children (also `items`, `blocks`, `content`), badge}]. A
+ *   tab's children are read as if at the top level, so columns and sections work inside one. `badge` is an optional
+ *   count shown beside the label: a whole number from 1 to 999, else left off.
+ * - `style` "rail": the bar draws as a vertical pane list and up to 20 tabs are kept; any other style value is
+ *   read as plain tabs (max 6). Only a rail block carries `style` on.
+ * - A tab without a label, or with no child that can be drawn, is dropped (noted). One usable tab left: its
+ *   children are drawn in place. None: the tabs are dropped.
  * - Not at the top level (inside a container, or inside another tab): flattened, drawing the first usable tab's
  *   children in place.
  * Example at the top level:
@@ -23,6 +30,7 @@ const MAX_LABEL = 30;
  *   The same inside a section → [table], noted "tabs go at the top level only; first tab drawn in place".
  */
 export function readTabs(raw: any, here: Trail, depth: number, readChild: ReadChild, inTab = false): Block[] {
+  const rail = raw.style === "rail";
   const list = firstList([raw.tabs, raw.items]) ?? [];
   const flatten = depth > 0 || inTab;
   const tabs: Tab[] = [];
@@ -44,7 +52,8 @@ export function readTabs(raw: any, here: Trail, depth: number, readChild: ReadCh
     here.drop("tabs has only one tab; drawn in place");
     return tabs[0].children;
   }
-  return [{ type: "tabs", tabs: keepFirst(tabs, MAX_TABS, here, "tabs") }];
+  const kept = keepFirst(tabs, rail ? MAX_RAIL_TABS : MAX_TABS, here, "tabs");
+  return [rail ? { type: "tabs", tabs: kept, style: "rail" } : { type: "tabs", tabs: kept }];
 }
 
 /** One tab; null (noted) when it has no label or nothing to draw.
@@ -55,7 +64,8 @@ function readTab(item: any, here: Trail, depth: number, readChild: ReadChild): T
   if (!label) return here.drop("tab needs a label");
   const children = readTabChildren(firstList([item.children, item.items, item.blocks, item.content]) ?? [], here, depth, readChild);
   if (!children.length) return here.drop("tab has no children it can draw");
-  return { label, children };
+  const badge = item.badge;
+  return Number.isInteger(badge) && badge >= 1 && badge <= MAX_BADGE ? { label, children, badge } : { label, children };
 }
 
 /** A tab's children, read at the tab's depth (0 at the top level, so columns and sections are drawn). A tabs block

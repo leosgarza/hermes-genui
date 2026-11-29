@@ -24,10 +24,14 @@ export type Detail = {
   source?: string;
 };
 
-/** One word for one piece of each drawing, used as the detail's kicker. */
+/** One word for one piece of each drawing, used as the detail's kicker. The ten installed kinds keep their
+ *  exact words; the portfolio pack's own drawings, added after the installed bundle, name themselves here too
+ *  so a drill is never missing a word to say. */
 export const KIND_WORDS: Record<ChartKind, string> = {
   line: "Point", bar: "Column", area: "Point", stacked: "Part", hbar: "Row", combo: "Point",
   pie: "Slice", donut: "Slice", scatter: "Point", histogram: "Bin",
+  range: "Band", waterfall: "Step", gauge: "Reading", bullet: "Result", funnel: "Stage",
+  pareto: "Factor", radar: "Axis", control: "Sample", bubble: "Bubble", box: "Group", treemap: "Tile",
 };
 
 export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () => void }) {

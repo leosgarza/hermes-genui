@@ -242,7 +242,17 @@ function makeCtx(pluginId: string, rest: (path: string, init?: any) => Promise<u
       registry.byArea.set(c.area, l.filter((x) => x !== c));
     };
   };
-  return { source, register, rest };
+  // The CURRENT shipped host adds a plugin-scoped timer seam to the ctx (verified in
+  // app.asar.unpacked/dist/assets/capabilities-BfWZwSQW.js: setInterval registers the global
+  // timer and returns a disposer the host tracks for plugin teardown). The live clock ticker
+  // (web/src/live/register.tsx) needs it; the round-3 mirror predates the seam.
+  const trackedDisposers: Array<() => void> = [];
+  const track = (dispose: () => void) => (trackedDisposers.push(dispose), dispose);
+  const setInterval = (fn: () => void, ms: number) => {
+    const id = globalThis.setInterval(fn, ms);
+    return track(() => globalThis.clearInterval(id));
+  };
+  return { source, register, rest, setInterval };
 }
 
 // --- kI/FI/II/LI/yz/bz: the shipped transcript splitter + directive slot ------------------------------

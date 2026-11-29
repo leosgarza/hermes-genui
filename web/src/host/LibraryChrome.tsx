@@ -129,8 +129,10 @@ export function useLibraryChrome(args: {
     if (!rest) return null;
     // A door that refuses can refuse SYNCHRONOUSLY (the export suite's refuses-everything door). No
     // shelf act may crash the board it stands beside: the refusal answers as a rejected promise.
+    // A door may also ANSWER synchronously (the suites' plain-object doors) — the promise is the shelf's
+    // one working shape, so every answer is normalized into one.
     try {
-      return rest(path, init);
+      return Promise.resolve(rest(path, init));
     } catch {
       return Promise.reject(new Error("the door did not answer"));
     }

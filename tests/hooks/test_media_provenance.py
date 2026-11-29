@@ -40,14 +40,14 @@ def test_generated_https_url_is_remembered_and_drawn(store_dir):
     hook.media_provenance(tool_name="image_generate", result={"success": True, "image": GEN_URL})
     assert GEN_URL in plugin_store.known_photo_urls(root=store_dir)
     result = tools.show_blocks({"blocks": board(GEN_URL)})
-    assert result.startswith("Put this on its own line")  # accepted → a tag, not a refusal
+    assert result.startswith("Drawn.")  # accepted → a tag, not a refusal
 
 
 def test_generated_local_path_is_remembered_and_drawn(store_dir):
     hook.media_provenance(tool_name="image_generate", result={"success": True, "image": GEN_PATH})
     assert GEN_PATH in plugin_store.known_photo_urls(root=store_dir)
     result = tools.show_blocks({"blocks": board(GEN_PATH)})
-    assert result.startswith("Put this on its own line")
+    assert result.startswith("Drawn.")
 
 
 def test_generated_windows_path_is_remembered(store_dir):
@@ -76,14 +76,14 @@ def test_made_up_url_is_still_refused(store_dir):
     hook.media_provenance(tool_name="image_generate", result={"success": True, "image": GEN_URL})
     result = tools.show_blocks({"blocks": board("https://made.up/never-returned.png")})
     assert result.startswith("Not drawn")
-    assert "use only photo URLs" in result
+    assert "use only image URLs" in result
 
 
 def test_made_up_local_path_is_refused_end_to_end(store_dir):
     hook.media_provenance(tool_name="image_generate", result={"success": True, "image": GEN_PATH})
     result = tools.show_blocks({"blocks": board("/Users/me/.ssh/id_ed25519.png")})
     assert result.startswith("Not drawn")
-    assert "use only photo URLs" in result
+    assert "use only image URLs" in result
 
 
 def test_wrong_shapes_are_not_remembered(store_dir):

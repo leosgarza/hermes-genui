@@ -118,9 +118,9 @@ export function Layers({ title, caption, layers }: LayersBlock) {
  *  with less motion. */
 function useOpening(at: number, n: number): number[] {
   const [open, setOpen] = useState<number[]>(() => Array.from({ length: n }, (_, i) => (i === at ? 1 : 0)));
-  const less = useLessMotion();  // the reader's system ask, or this board's own `motion: reduced` word
   const now = useRef(open);
   now.current = open;
+  const less = useLessMotion();  // the reader's system ask, or this board's own `motion: reduced` word
   useEffect(() => {
     const target = Array.from({ length: n }, (_, i) => (i === at ? 1 : 0));
     if (less || typeof requestAnimationFrame !== "function") return setOpen(target);

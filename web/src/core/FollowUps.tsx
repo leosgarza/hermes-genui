@@ -1,14 +1,14 @@
 // The quiet strip a board offers beneath itself (core/readBlocks.ts `followUps`): up to four follow-up prompts
 // the AI chose, each one tap from continuing the conversation. The reader has no controls — the presentation is
 // AI-directed — and a tap sends that prompt to the chat over the EXISTING route: composerActions.send on the
-// explicit force path the interactive table shipped (a prompt past MAX_SENT is posted whole, not left in the
+// explicit force path this offer adds to the seam (a prompt past MAX_SENT is posted whole, not left in the
 // composer; the command/file guard still holds, and what it does is told plainly). The word on the row is only
 // ever the host's own answer to the LAST tap — sent, drafted, blocked, failed, or nowhere — and a slow answer
-// about an earlier tap can never mislabel a newer choice (the ticks of that table's lesson, kept). A NEW tap,
-// though, clears the old word the moment it starts: while the host has not answered, the row says "pending",
+// about an earlier tap can never mislabel a newer choice (the lesson of the reviewed stale-feedback fix, kept).
+// A NEW tap clears the old word the moment it starts: while the host has not answered, the row says "pending",
 // never a leftover success.
-// The row costs a fit-content hug ZERO width (the tools row's shipped CSS trick) and its labels WRAP rather
-// than clip: the whole message is the point of the tap, and the hover title says it exactly, as a button's does.
+// The row costs a fit-content hug ZERO width (the tools-row CSS trick) and its labels WRAP rather than clip:
+// the whole message is the point of the tap, and the hover title says it exactly, as a button's does.
 import { useContext, useRef, useState } from "react";
 import { BlockActions, SENT_WORDS, type SendResult } from "../host/actions";
 import type { FollowUp } from "./readBlocks";
@@ -25,6 +25,8 @@ export function FollowUps({ items, place }: { items: FollowUp[]; place?: Align }
   const [said, setSaid] = useState<SendResult | "pending" | null>(null);
   // Which tap a host answer belongs to: only the LAST tap may put a word on the strip.
   const taps = useRef(0);
+  // The board's placement says where the strip sits too (live parity, enhancement #5/#7 pair): a centered board's
+  // follow-ups center, a right board's right; an unsaid board keeps the plain left row it always drew.
   const cls = ["hb-followups"];
   if (place === "center") cls.push("hb-followups-center");
   if (place === "right") cls.push("hb-followups-right");

@@ -35,6 +35,15 @@ describe("tabs", () => {
       { path: "0", why: "kept the first 6 tabs of 7" },
     ]);
   });
+  it("keeps a tab's count badge when it's a whole number from 1 to 999, and quietly leaves any other off", () => {
+    const r = readBlocksNoted([{ type: "tabs", tabs: [
+      { ...tab("Bills", [text("a")]), badge: 4 }, { ...tab("Orders", [text("b")]), badge: 0 },
+      { ...tab("Replies", [text("c")]), badge: "3" }, { ...tab("Done", [text("d")]), badge: 2.5 },
+      { ...tab("All", [text("e")]), badge: 1000 },
+    ] }]);
+    expect((r.blocks[0] as any).tabs.map((t: any) => t.badge)).toEqual([4, undefined, undefined, undefined, undefined]);
+    expect(r.dropped).toEqual([]);
+  });
   it("cuts a long label to 30 characters", () => {
     const r = readBlocksNoted([{ type: "tabs", tabs: [tab("x".repeat(40), [text("a")]), tab("B", [text("b")])] }]);
     expect((r.blocks[0] as any).tabs[0].label).toBe("x".repeat(30));
@@ -67,5 +76,37 @@ describe("tabs", () => {
     const inner = { type: "tabs", tabs: [tab("A", [{ type: "columns", children: [table, table] }]), tab("B", [text("b")])] };
     const r = readBlocksNoted([{ type: "tabs", tabs: [tab("Outer", [inner]), tab("Two", [text("two")])] }]);
     expect((r.blocks[0] as any).tabs[0].children.map((b: any) => b.type)).toEqual(["columns"]);
+  });
+});
+
+describe("tabs style rail", () => {
+  const railTab = (label: string) => ({ label, children: [text(label)] });
+
+  it("keeps style: rail on the block and allows 2-20 panes", () => {
+    const r = readBlocksNoted([{ type: "tabs", style: "rail", tabs: Array.from({ length: 20 }, (_, i) => railTab(`P${i}`)) }]);
+    const block = r.blocks[0] as any;
+    expect(block.type).toBe("tabs");
+    expect(block.style).toBe("rail");
+    expect(block.tabs).toHaveLength(20);
+    expect(r.dropped).toEqual([]);
+  });
+  it("caps a rail at 20 panes, noting the rest", () => {
+    const r = readBlocksNoted([{ type: "tabs", style: "rail", tabs: Array.from({ length: 22 }, (_, i) => railTab(`P${i}`)) }]);
+    expect((r.blocks[0] as any).tabs).toHaveLength(20);
+    expect(r.dropped).toContainEqual({ path: "0", why: "kept the first 20 tabs of 22" });
+  });
+  it("ignores a non-rail style: plain tabs keep the 6 cap and no style is carried", () => {
+    const r = readBlocksNoted([{ type: "tabs", style: "waterfall", tabs: Array.from({ length: 7 }, (_, i) => railTab(`P${i}`)) }]);
+    const block = r.blocks[0] as any;
+    expect(block.tabs).toHaveLength(6);
+    expect(block.style).toBeUndefined();
+    expect(r.dropped).toContainEqual({ path: "0", why: "kept the first 6 tabs of 7" });
+  });
+  it("does not carry a rail into a single usable pane or a flattened nest", () => {
+    const one = readBlocksNoted([{ type: "tabs", style: "rail", tabs: [railTab("Only")] }]);
+    expect(one.blocks[0].type).not.toBe("tabs");  // one pane: drawn in place
+    const nested = readBlocksNoted([{ type: "tabs", tabs: [tab("Outer", [{ type: "tabs", style: "rail", tabs: [railTab("A"), railTab("B")] }]), tab("Two", [text("two")])] }]);
+    // A rail that is not at the top level is flattened like any tabs.
+    expect((nested.blocks[0] as any).tabs[0].children.map((b: any) => b.type)).toContain("text");
   });
 });

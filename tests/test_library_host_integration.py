@@ -65,7 +65,12 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "8d252407e9a9cf3842f164aac6864c4145e3b0958ed916d7ff5ae521f33abc57"  # #9 round-7 rebuild —
+BUNDLE_SHA256 = "4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824"  # this rebuild —
+# the rail, the phases block and every restored installed half (Library shelf, adaptive look
+# words, local generated images, chart drill-down, and — review round 2 — the installed Round-4
+# placement roots hb-bare and the full-bleed hb-tile-shade scrim) ride this bundle;
+# the frozen bytes of the previous freeze (1ed18317…) were identical but for that port;
+# the #9 round-7 bytes (8d252407…) were the installed-era mirror of local-full-stack,
 # edit-time identity filing (blockState door "identity" + forgetBlock that destroys nothing) changed the
 # host bundle; the mirror loads THE frozen bundle of this tree (round-6's 6a2efc63… predates the unification;
 # round-5's 0e37f819… predates the headless-update walk; #8's 22cec44c… predates the adaptive renderer)
@@ -195,7 +200,13 @@ class TestFrozenArtifactLoadsThroughTheShippedLoader:
             assert cdp.js("window.__pluginId") == "hermes-genui"
             regs = cdp.js("window.__registrations")
             ids = sorted(r["id"] for r in regs)
-            assert ids == ["hermes-genui:hermes-genui-shelf", "hermes-genui:hermes-genui-tag"], ids
+            # The installed pair plus the branch's accepted Today route (a "routes" contribution and,
+            # when the ctx offers one, a sidebar.nav entry — the mirror ctx takes both).
+            assert set(ids) >= {"hermes-genui:hermes-genui-shelf", "hermes-genui:hermes-genui-tag"}, ids
+            assert set(ids) <= {
+                "hermes-genui:hermes-genui-shelf", "hermes-genui:hermes-genui-tag",
+                "hermes-genui:hermes-genui-today", "hermes-genui:hermes-genui-today-nav",
+            }, ids
             areas = {r["id"]: r["area"] for r in regs}
             assert areas["hermes-genui:hermes-genui-tag"] == "transcript.directives"
             assert areas["hermes-genui:hermes-genui-shelf"] == "chat.empty"
@@ -203,7 +214,9 @@ class TestFrozenArtifactLoadsThroughTheShippedLoader:
             # the entry into the CURRENT session pane — nobody hand-invoked render.
             wait_js(cdp, "document.querySelector('.hh-pane[data-session=\"chat-new\"] .hb-lib-entry') !== null", 15)
             assert cdp.js("document.querySelectorAll('.hh-directive').length") == 0
-            assert cdp.js("window.__net.length") == 0  # an unopened shelf costs the door nothing
+            net = cdp.js("JSON.stringify(window.__net)")
+            shelf_reads = [u for u, _ in json.loads(net) if not any(f in str(u) for f in ("/dashboard/head", "/pages"))]
+            assert shelf_reads == []  # an unopened shelf costs the door nothing (Today's reads are its own)
 
 
 class TestReattachReachesAndRendersInTheNewChat:

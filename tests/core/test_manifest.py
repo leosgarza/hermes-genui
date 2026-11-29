@@ -35,9 +35,9 @@ def test_read_fields_takes_top_level_lines_only():
 
 def test_name_version_and_homepage_come_from_plugin_yaml():
     assert manifest.NAME == top_level("name") == "hermes-genui"
-    assert manifest.VERSION == top_level("version").strip('"') == "0.2.0"
+    assert manifest.VERSION == top_level("version").strip('"') == "0.3.1"
     assert manifest.HOMEPAGE == top_level("homepage") == "https://github.com/sagarmainkar/hermes-genui"
-    assert manifest.USER_AGENT == "hermes-genui/0.2.0 (+https://github.com/sagarmainkar/hermes-genui)"
+    assert manifest.USER_AGENT == "hermes-genui/0.3.1 (+https://github.com/sagarmainkar/hermes-genui)"
 
 
 def test_the_toolset_follows_the_name():
@@ -54,7 +54,8 @@ def test_manifest_is_v2_with_the_catalog_fields():
 
 
 def test_manifest_declares_exactly_what_register_registers():
-    assert flow_list("provides_tools") == [t.name for t in tools.TOOLS]
+    # The default guide is the menu, which adds block_guide (HERMES_GENUI_GUIDE=full leaves it out).
+    assert flow_list("provides_tools") == [t.name for t in tools.tools_for("menu")]
 
     class Ctx:
         hooks: list[str] = []
@@ -73,7 +74,11 @@ def test_manifest_declares_exactly_what_register_registers():
 
     ctx = Ctx()
     plugin.register(ctx)
-    assert flow_list("provides_hooks") == ctx.hooks
+    # The manifest names every hook the plugin uses; register may hang MORE THAN ONE observer on a
+    # hook name (installed parity: post_tool_call watches for https URLs AND for generated local paths —
+    # Hermes keeps a per-name LIST, verified in hermes_cli.plugins_context._track_callback).
+    assert sorted(set(flow_list("provides_hooks"))) == sorted(set(ctx.hooks))
+    assert ctx.hooks.count("post_tool_call") == 2, "note_tool_photos + media_provenance both observe"
 
 
 def test_the_photo_keys_are_optional_secrets_in_the_settings_form():
@@ -82,6 +87,10 @@ def test_the_photo_keys_are_optional_secrets_in_the_settings_form():
     entries = re.findall(r"^  (\w+):\n((?:    .*\n?)+)", schema, re.M)
     declared = {}
     for key, body in entries:
+        if "    type: bool\n" in body:
+            assert key in ("local_only", "photo_test_tool"), key  # behaviour settings, not keys
+            assert "    default: false\n" in body
+            continue
         assert "    type: secret\n" in body, key
         assert re.search(r"^    label: .+optional", body, re.M | re.I), f"{key}: the label says it is optional"
         assert re.search(r"^    description: .{20,}", body, re.M), key
@@ -89,3 +98,10 @@ def test_the_photo_keys_are_optional_secrets_in_the_settings_form():
     assert declared == {"unsplash_access_key": "UNSPLASH_ACCESS_KEY", "pexels_api_key": "PEXELS_API_KEY",
                         "tavily_api_key": "TAVILY_API_KEY"}
     assert set(declared.values()) == set(photos.KEYS)
+
+
+def test_local_only_is_a_plugin_setting_not_an_env_variable():
+    """.env is for secrets; a behaviour switch lives in plugins.entries.hermes-genui.settings (config.yaml)."""
+    schema = TEXT.split("\nconfig_schema:\n", 1)[1]
+    body = dict(re.findall(r"^  (\w+):\n((?:    .*\n?)+)", schema, re.M))["local_only"]
+    assert "    type: bool\n" in body and "    default: false\n" in body and "env:" not in body

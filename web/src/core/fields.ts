@@ -59,11 +59,25 @@ export function icon(v: unknown): IconName | undefined {
   return undefined;
 }
 
-/** Where a block sits in the board's column, and where the board puts the blocks that don't say. */
+/** A board address: the eight lowercase hex characters of its stored id, the same bytes its tag carries
+ *  ("7f3a09bc"). Anything else names no board. */
+export function boardId(v: unknown): string | undefined {
+  return typeof v === "string" && /^[0-9a-f]{8}$/.test(v) ? v : undefined;
+}
+
+/** Which version of a live board this is (Living Boards): a whole number 1 and up, else nothing said.
+ *  Text, bools and fractions are not version numbers, leniently ignored like every model word. */
+export function version(v: unknown): number | undefined {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 9999) return undefined;
+  return v;
+}
+
+/** Where a block sits across its column, or how its words read: the three placement words. */
 export type Align = "left" | "center" | "right";
 
 /** One of the alignment words, trimmed and caseless the way models write; anything else gives undefined, which
- *  leaves the block to the board's default (left). " Center " → "center"; "middle" → undefined. */
+ *  leaves the block to the board's default (left). " Center " → "center"; "middle" → undefined.
+ *  The same rule as the Python side's align_word (blocks/common.py). */
 export function align(v: unknown): Align | undefined {
   if (typeof v !== "string") return undefined;
   const word = v.trim().toLowerCase();
@@ -106,19 +120,6 @@ export function motion(v: unknown): Motion | undefined {
   return word === "full" || word === "reduced" ? word : undefined;
 }
 
-/** A board address: the eight lowercase hex characters of its stored id, the same bytes its tag carries
- *  ("7f3a09bc"). Anything else names no board. */
-export function boardId(v: unknown): string | undefined {
-  return typeof v === "string" && /^[0-9a-f]{8}$/.test(v) ? v : undefined;
-}
-
-/** Which version of a live board this is (Living Boards v1): a whole number 1 and up, else nothing said.
- *  Text, bools and fractions are not version numbers, leniently ignored like every model word. */
-export function version(v: unknown): number | undefined {
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 9999) return undefined;
-  return v;
-}
-
 /** A short lowercase name one block uses to point at another (a flow's id, its nodes' ids, a steps block's `for`),
  *  or undefined. The same rule as the Python side's SLUG. "tf" → "tf";  "next-word" → "next-word";  "Big Flow" → undefined */
 export function slug(v: unknown): string | undefined {
@@ -129,6 +130,24 @@ export function slug(v: unknown): string | undefined {
 /** An https link, or undefined (http, javascript: and the rest are refused). */
 export function https(v: unknown): string | undefined {
   if (typeof v === "string" && /^https:\/\//.test(v)) return v;
+  return undefined;
+}
+
+// The one loopback exception to the https rule: visible cards link to the consumer's own machine (Mission Control at
+// http://127.0.0.1:8765). Plain http stays refused for every other host — a remote page may not ride a card's link.
+const LOOPBACK_HTTP = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?(?:[/?#]|$)/i;
+
+/**
+ * A link a card may open, or undefined. https is accepted anywhere; http only on this machine (127.0.0.1, localhost,
+ * [::1], any port and path). javascript:, data:, http to a remote host and anything else is refused.
+ *   "https://x.org/p" → "https://x.org/p";  "http://127.0.0.1:8765/#/project/PJ-1" → the same string
+ *   "http://evil.example/p" → undefined;  "http://localhost.example/p" → undefined;  "javascript:alert(1)" → undefined
+ */
+export function safeLink(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const url = v.trim();
+  if (/^https:\/\//i.test(url)) return url;
+  if (LOOPBACK_HTTP.test(url)) return url;
   return undefined;
 }
 

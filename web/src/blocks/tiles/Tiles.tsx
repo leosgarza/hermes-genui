@@ -32,6 +32,8 @@ function Tile({ tile, wash }: { tile: TileItem; wash: number }) {
       {tile.image && !photoFailed && (
         <img src={tile.image} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setPhotoFailed(true)} />
       )}
+      {/* The installed full-bleed scrim (live parity — the card's rule: live wins where the fork disagreed;
+          the branch's caption-only darkening stays too, so the reason still reads at a glance). */}
       <span className="hb-tile-shade" />
       {tile.icon && <span className="hb-tile-icon"><Icon name={tile.icon} size={18} stroke={2.2} /></span>}
       <span className="hb-tile-text">
