@@ -55,11 +55,16 @@ It was proven in four ways, all on this machine:
 staged copy (`install/STAGE`), an `install.sh` that backs both live dirs up first
 and verifies every hash, and a `rollback.sh` that restores the newest backup
 byte-exactly. Both scripts were rehearsed (`install/tests/rehearsal.sh`, cases
-A–G all PASS) against a fake `$HOME` holding copies of your live dirs: install
+A–Q all PASS) against a fake `$HOME` holding copies of your live dirs: install
 verified; rollback byte-exact against pristine; absence restored where a folder
 had not existed; tampered STAGE refuses with **zero writes** (both live trees
 unchanged, no backup dir even claimed); corrupt or record-less backups refuse
-before touching anything; and the installed host's own freshness logic accepts
+before touching anything; a rollback after ANY post-install user change (file
+added, modified, removed or type-changed in either tree) refuses BEFORE any
+change, names and classifies every drifted path, and leaves every user byte —
+and both trees, and the backup — exactly where they were (moving the listed
+files aside lets the same rollback then restore byte-exact); and the installed
+host's own freshness logic accepts
 the stamp. The parent runs the install; you do the gateway restart and ⌘R.
 
 ## Branch and provenance
@@ -158,7 +163,7 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
   asserts the live-parity pair.)
 - install package: STAGE + MANIFEST regenerated from the final HEAD by
   `audit/make_stage.sh` (tracked tree minus this card's own deliverables);
-  `install/tests/rehearsal.sh` cases A–G **all PASS** against fake `$HOME`s
+  `install/tests/rehearsal.sh` cases A–Q **all PASS** against fake `$HOME`s
   seeded with copies of both REAL live dirs — including case B: the installed
   host's verbatim `materializeDesktopHalf` comparison
   (`install/tests/host-freshness.mjs`, extracted from
@@ -170,7 +175,22 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
   Same-second backup names: never reused or nested (atomic `mkdir`, `-N`
   suffix; pinned with a date shim). Rollback: restores recorded absence,
   refuses record-less/corrupt backups before any change, byte-exact + `diff -r`
-  verified after. Neither script calls launchctl or restarts anything.
+  verified after. Round-3 addition (review finding): rollback is
+  OWNERSHIP-aware — `install.sh` records the byte-exact post-install state of
+  BOTH target trees inside the backup (`<sub>.INSTALLED`: sha256 per file,
+  symlink targets, directories), and `rollback.sh` re-derives that state over
+  the CURRENT trees and REFUSES, before touching anything, if any file was
+  added, removed, modified or type-changed after the install (fail-closed also
+  when the record is missing for a present tree; the only skip is a tree the
+  user removed entirely — no bytes exist to destroy there). Cases H–Q prove
+  each claim on fake `$HOME`s for BOTH baselines (pre-existing and absent):
+  ADDED / MODIFIED / REMOVED / TYPE-change each → non-zero exit, the report
+  names and classifies the drifted path, BOTH trees and the backup dir stay
+  byte-unchanged (atomic refusal, never a half-restore), user bytes intact;
+  N: record-less tree refused; O: whole-tree deletion restored byte-exact from
+  the backup; Q: move the file aside → the same rollback then restores pristine
+  (refusal is a detour, not a dead end); E/F remain the clean byte-exact and
+  absence controls. Neither script calls launchctl or restarts anything.
 - repro: fresh-clone check — see review metadata.
 
 ## Install (for the parent — the worker installed NOTHING)
@@ -186,4 +206,8 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
    hash at the installed location and the stamp invariant.
 2. Restart the gateway + ⌘R (Leo).
 3. Any doubt: `install/rollback.sh` — newest backup, existence-aware (a dir that
-   did not exist before is removed, not left installed), verified byte-exact.
+   did not exist before is removed, not left installed), ownership-aware (it
+   REFUSES before touching anything if files were added/removed/modified since
+   the install, and names every drifted path — so a delayed rollback is safe;
+   move the listed user files elsewhere and rerun, or restore by hand from the
+   named backup dir), verified byte-exact after restoring.

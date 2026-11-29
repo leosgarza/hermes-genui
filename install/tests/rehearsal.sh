@@ -11,8 +11,17 @@
 #   E  rollback (existed)      → both trees byte-exact vs the pristine copies (diff -r clean)
 #   F  rollback (absence)      → install into an empty home records absence; rollback RESTORES ABSENCE
 #                               (the old defect returned 0 while leaving both installed trees in place)
-#   G  rollback refuses        → a backup without EXISTS.txt, and a corrupt backup: refused BEFORE
+#   G  rollback refuses        → a backup with no EXISTS.txt, and a corrupt backup: refused BEFORE
 #                               touching anything; the installed trees stay exactly as they were
+#   H  post-install ADDED file → (existed baseline) rollback REFUSES non-zero; both trees + the backup
+#   I  post-install MODIFIED   → byte-unchanged; the user file stays; the drift report names the path
+#   J  post-install REMOVED    → and CLASSIFIES the entry (ADDED / MODIFIED / REMOVED)
+#   K  absent baseline + ADDED → the reviewer's exact repro: install into an empty home, add a user
+#   L  absent baseline + MOD   → file, rollback must refuse with the tree and file byte-intact
+#   M  desktop-only drift      → ATOMICITY: drift in one tree refuses BEFORE either tree is restored
+#   N  no .INSTALLED record    → fail-closed: a present tree whose ownership record is gone is refused
+#   O  whole tree removed      → the one drift-free path: no user bytes exist, so rollback recreates
+#                               the tree byte-exactly from the backup (and absence controls stay E/F)
 set -u -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"           # install/
@@ -139,4 +148,106 @@ grep -qi "corrupt" "$WORK/G3.out" || bad "G: unexpected refusal reason: $(cat "$
 unchanged "$HG/.hermes/plugins/hermes-genui" "$WORK/G-before-plugins" || bad "G: the live tree was destroyed by a refused rollback"
 ok "G refuses: missing existence record and corrupt backup both refused before any change; trees intact"
 
-print "=== rehearsal complete: A B C D E F G all passed ==="
+# --- H..Q  post-install user changes make rollback REFUSE before touching anything -------------------
+# drift_case: snapshot the installed trees, apply ONE user change of kind <TAG> at <victim>, snapshot
+# AGAIN (that is the state rollback must not touch), run rollback, and prove it (a) exited non-zero,
+# (b) its report names AND classifies the drifted path, (c) left BOTH trees exactly as the user left
+# them — atomic refusal, byte-unchanged — (d) never touched the backup dir, and (e) kept the user's
+# bytes exactly where they were.
+drift_case() {  # drift_case <name> <home> <ADDED|MODIFIED|REMOVED|TYPE> <victim-path>
+  local NAME="$1" H="$2" TAG="$3" VICTIM="$4"
+  local BN WP0 WD0 WP WD
+  BN="$(ls -1d "$H/.hermes/backups"/genui-live-* | sort -V | tail -1)"
+  WP0="$WORK/$NAME-installed-plugins"; WD0="$WORK/$NAME-installed-desktop"
+  ditto "$H/.hermes/plugins/hermes-genui" "$WP0"
+  ditto "$H/.hermes/desktop-plugins/hermes-genui" "$WD0"
+  cp -a "$BN" "$WORK/$NAME-backup-before"
+  case "$TAG" in
+    ADDED)    printf 'user data created after install\n' > "$VICTIM" ;;
+    MODIFIED) printf 'user edit after install\n' >> "$VICTIM" ;;
+    REMOVED)  rm "$VICTIM" ;;
+    TYPE)     mv "$VICTIM" "$WORK/$NAME-type-kept"; mkdir "$VICTIM" ;;
+  esac
+  WP="$WORK/$NAME-drifted-plugins"; WD="$WORK/$NAME-drifted-desktop"
+  ditto "$H/.hermes/plugins/hermes-genui" "$WP"
+  ditto "$H/.hermes/desktop-plugins/hermes-genui" "$WD"
+  if HOME="$H" "$ROOT/rollback.sh" > "$WORK/$NAME.out" 2>&1; then
+    bad "$NAME: rollback exited 0 despite a post-install $TAG at ${VICTIM#"$H"/}"
+  fi
+  grep -qF -- "$(basename "$VICTIM")" "$WORK/$NAME.out" \
+    || bad "$NAME: the drift report does not name $(basename "$VICTIM"): $(cat "$WORK/$NAME.out")"
+  grep -q "$TAG" "$WORK/$NAME.out" || bad "$NAME: the drift report does not classify the entry as $TAG"
+  unchanged "$H/.hermes/plugins/hermes-genui" "$WP" || bad "$NAME: rollback touched the plugin tree despite refusing"
+  unchanged "$H/.hermes/desktop-plugins/hermes-genui" "$WD" || bad "$NAME: rollback touched the desktop tree despite refusing"
+  diff -r "$BN" "$WORK/$NAME-backup-before" > /dev/null || bad "$NAME: rollback touched the backup dir"
+  case "$TAG" in
+    ADDED)    [ "$(cat "$VICTIM")" = "user data created after install" ] \
+                || bad "$NAME: the user file was not preserved byte-exact" ;;
+    MODIFIED) tail -1 "$VICTIM" | grep -q "user edit after install" \
+                || bad "$NAME: the user's edit was not preserved" ;;
+    TYPE)     local rel="${VICTIM#"$H/.hermes/plugins/hermes-genui/"}"
+              cmp -s "$WORK/$NAME-type-kept" "$WP0/$rel" \
+                || bad "$NAME: the type-change victim's original bytes were lost" ;;
+  esac
+  print "PASS: $NAME ($TAG after install): refused non-zero; both trees + backup byte-unchanged; report names and classifies the drift"
+}
+seeded() {   # seeded <dir> — fake home with copies of the real live dirs + one completed install
+  local H; H="$(mkhome "$1")"
+  HOME="$H" "$ROOT/install.sh" > "$1.install.out" 2>&1 || bad "$1: install failed: $(tail -3 "$1.install.out")"
+  print "$H"
+}
+empty() {    # empty <dir> — fake home with NO live dirs (absence baseline) + one completed install
+  local H="$1"; mkdir -p "$H/.hermes/backups"
+  HOME="$H" "$ROOT/install.sh" > "$1.install.out" 2>&1 || bad "$1: install into an empty home failed: $(tail -3 "$1.install.out")"
+  print "$H"
+}
+
+# existed baseline (the live dirs were present when install ran)
+HHH="$(seeded "$WORK/H")"
+drift_case H "$HHH" ADDED    "$HHH/.hermes/plugins/hermes-genui/added-after-install.txt"
+HII="$(seeded "$WORK/I")"
+drift_case I "$HII" MODIFIED "$HII/.hermes/plugins/hermes-genui/desktop/plugin.js"
+HJJ="$(seeded "$WORK/J")"
+drift_case J "$HJJ" REMOVED  "$HJJ/.hermes/plugins/hermes-genui/CHANGELOG.md"
+HPP="$(seeded "$WORK/P")"
+drift_case P "$HPP" TYPE     "$HPP/.hermes/plugins/hermes-genui/README.md"
+HMM="$(seeded "$WORK/M")"
+drift_case M "$HMM" ADDED    "$HMM/.hermes/desktop-plugins/hermes-genui/my-after-install.txt"  # desktop-only drift refuses BOTH trees
+
+# absent baseline (nothing existed before install) — the reviewer's exact repro and its variant
+HKK="$(empty "$WORK/K")"
+drift_case K "$HKK" ADDED    "$HKK/.hermes/plugins/hermes-genui/added-after-install.txt"
+HLL="$(empty "$WORK/L")"
+drift_case L "$HLL" MODIFIED "$HLL/.hermes/desktop-plugins/hermes-genui/plugin.js"
+
+# --- N: a present tree whose .INSTALLED ownership record is gone is refused fail-closed ---------------
+HN="$(seeded "$WORK/N")"
+BN_N="$(ls -1d "$HN/.hermes/backups"/genui-live-* | sort -V | tail -1)"
+ditto "$HN/.hermes/plugins/hermes-genui" "$WORK/N-before-plugins"
+ditto "$HN/.hermes/desktop-plugins/hermes-genui" "$WORK/N-before-desktop"
+mv "$BN_N/plugins-hermes-genui.INSTALLED" "$WORK/N-record-kept"
+if HOME="$HN" "$ROOT/rollback.sh" > "$WORK/N.out" 2>&1; then bad "N: rollback ran blind without the installed-state record"; fi
+grep -q "INSTALLED" "$WORK/N.out" || bad "N: unexpected refusal reason: $(cat "$WORK/N.out")"
+unchanged "$HN/.hermes/plugins/hermes-genui" "$WORK/N-before-plugins" || bad "N: plugin tree changed despite the refusal"
+unchanged "$HN/.hermes/desktop-plugins/hermes-genui" "$WORK/N-before-desktop" || bad "N: desktop tree changed despite the refusal"
+ok "N record-less tree: refused fail-closed before any change; both trees byte-unchanged"
+
+# --- O: the user deleted a WHOLE tree after install — no bytes exist to destroy, rollback restores ---
+HO="$(seeded "$WORK/O")"
+rm -rf "$HO/.hermes/plugins/hermes-genui"
+HOME="$HO" "$ROOT/rollback.sh" > "$WORK/O.out" 2>&1 || bad "O: rollback refused although the deleted tree holds no user bytes: $(cat "$WORK/O.out")"
+unchanged "$HO/.hermes/plugins/hermes-genui" "$WORK/A-pristine-plugins" || bad "O: recreated tree differs from the pristine backup"
+ok "O whole-tree removal: rollback proceeds (nothing destroyable) and recreates the tree byte-exact from the backup"
+
+# --- Q: refusal is a detour, not a dead end — move the file aside and the same rollback succeeds ------
+HQ="$(seeded "$WORK/Q")"
+printf 'keep me\n' > "$HQ/.hermes/plugins/hermes-genui/user-notes.md"
+if HOME="$HQ" "$ROOT/rollback.sh" > "$WORK/Q.out" 2>&1; then bad "Q: rollback ignored the added user file"; fi
+mv "$HQ/.hermes/plugins/hermes-genui/user-notes.md" "$WORK/Q-user-notes.md"
+HOME="$HQ" "$ROOT/rollback.sh" > "$WORK/Q2.out" 2>&1 || bad "Q: the clean continuation rollback failed: $(cat "$WORK/Q2.out")"
+unchanged "$HQ/.hermes/plugins/hermes-genui" "$WORK/A-pristine-plugins" || bad "Q: plugins not pristine after the continuation rollback"
+unchanged "$HQ/.hermes/desktop-plugins/hermes-genui" "$WORK/A-pristine-desktop" || bad "Q: desktop not pristine after the continuation rollback"
+[ "$(cat "$WORK/Q-user-notes.md")" = "keep me" ] || bad "Q: the relocated user file changed"
+ok "Q refuse-then-restore: after the user moves their file aside, the same rollback restores both trees byte-exact"
+
+print "=== rehearsal complete: A B C D E F G H I J K L M N O P Q all passed ==="

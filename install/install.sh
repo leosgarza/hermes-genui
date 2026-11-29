@@ -15,6 +15,9 @@
 #      Proven by install/tests/host-freshness.mjs, which runs the host's own materializeDesktopHalf
 #      comparison verbatim from /Applications/Hermes.app/.../electron-main.mjs against the fake install.
 #   5. VERIFY every declared file at the installed location, hash by hash, and the marker invariant.
+#   6. RECORD the post-install state of BOTH target trees (every file's sha256, every symlink target,
+#      every directory) inside the backup dir, so rollback.sh can tell its own bytes from user data
+#      and refuses to destroy anything it did not install.
 # Copies and verifies ONLY: never launchctl, never a restart, never anything outside $HOME/.hermes.
 #
 #   usage: install/install.sh            (from anywhere; the STAGE sits beside it)
@@ -147,6 +150,43 @@ assert marker["source"] == source_dir, f"marker.source {marker.get('source')!r} 
 assert marker["sourceMtimeMs"] >= mt, f"marker {marker['sourceMtimeMs']} < file {mt} — the host would republish"
 assert bool(marker.get("linked")) == os.path.islink(plugins), "marker.linked disagrees with the real tree"
 print(f"stamp fresh: sourceMtimeMs {marker['sourceMtimeMs']!r} >= plugin.js mtimeMs {mt!r}")
+PY
+
+# --- 6. record the post-install state, so rollback only ever touches what THIS install wrote -------
+# One line per path, tab-separated "kind value relpath": F = regular file (sha256), L = symlink
+# (target), D = directory, O = anything else (mode). Deterministic and sorted; rollback.sh re-derives
+# the same lines over the current trees and refuses before any destructive step on ANY drift
+# (added, removed, modified, type-changed). A tree is therefore never destroyed unless its current
+# bytes are provably identical to what this installer put there.
+PLUGINS="$PLUGINS" DESKTOP="$DESKTOP" BACKUP="$BACKUP" python3 <<'PY' || fail "could not record the installed state (backup at $BACKUP)"
+import hashlib, os, stat
+
+def state_lines(root):
+    out = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        for name in sorted(dirnames + filenames):
+            p = os.path.join(dirpath, name)
+            rel = os.path.relpath(p, root)
+            st = os.lstat(p)
+            if stat.S_ISLNK(st.st_mode):
+                out.append("L\t%s\t%s" % (os.readlink(p), rel))
+            elif stat.S_ISDIR(st.st_mode):
+                out.append("D\t-\t%s" % rel)
+            elif stat.S_ISREG(st.st_mode):
+                with open(p, "rb") as fh:
+                    out.append("F\t%s\t%s" % (hashlib.sha256(fh.read()).hexdigest(), rel))
+            else:
+                out.append("O\t%s\t%s" % (oct(st.st_mode), rel))
+    out.sort(key=lambda l: l.split("\t", 2)[2])
+    return out
+
+for env, stem in (("PLUGINS", "plugins-hermes-genui"), ("DESKTOP", "desktop-plugins-hermes-genui")):
+    lines = state_lines(os.environ[env])
+    path = os.path.join(os.environ["BACKUP"], stem + ".INSTALLED")
+    with open(path, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    n_f = sum(1 for l in lines if l[0] == "F")
+    print(f"recorded installed state: {stem}.INSTALLED ({len(lines)} paths, {n_f} file hashes)")
 PY
 
 print "install OK: $manifest_count files verified at $PLUGINS"

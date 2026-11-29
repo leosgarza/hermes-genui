@@ -174,9 +174,13 @@ python3 audit/inventory.py
   exactly as the installed host computes it; and re-checks the host's freshness
   invariant from disk before printing success.
 * `install/rollback.sh` refuses a backup without an existence record, verifies
-  the backup's own bytes before any destructive step, restores recorded absence,
-  and proves byte-exactness after (shasum -c + diff -r).
-* Proof: `install/tests/rehearsal.sh` (cases A–G, all PASS) — including case B,
+  the backup's own bytes before any destructive step, refuses BEFORE touching
+  anything when either live tree drifted from the post-install state recorded
+  at install time (any file added, removed, modified or type-changed — the
+  report names and classifies each path; a present tree without its
+  `.INSTALLED` record is refused fail-closed), restores recorded absence, and
+  proves byte-exactness after (shasum -c + diff -r).
+* Proof: `install/tests/rehearsal.sh` (cases A–Q, all PASS) — including case B,
   which runs the installed host's verbatim `materializeDesktopHalf` comparison
   from `/Applications/Hermes.app/Contents/Resources/app.asar.unpacked/dist/electron-main.mjs`
   (20728–20830) against the fake installation and its control, which shows a
