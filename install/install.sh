@@ -1,11 +1,25 @@
 #!/bin/zsh
 # install.sh — put the live-safe GenUI candidate (rail + phases + every installed half) onto this
-# machine, with a byte-exact backup first. Copies and verifies ONLY: this script never talks to
-# launchctl, never restarts the gateway, and never touches anything outside $HOME/.hermes.
+# machine. Order of operations, deliberately:
+#   1. VALIDATE the whole staged payload against MANIFEST.sha256 BEFORE any live write — a tampered or
+#      truncated STAGE leaves both live trees byte-unchanged and not even a backup dir is created.
+#   2. BACK UP both live dirs into a freshly mkdir'd (atomic, collision-proof) directory, and VERIFY
+#      the backup byte-for-byte against the live originals before anything is modified. Record whether
+#      each target existed, so rollback.sh can restore an originally-ABSENT tree to absence.
+#   3. COPY the candidate over the live plugin dir (merge: nothing outside STAGE is removed) and the
+#      bundle into the Desktop half.
+#   4. STAMP the Desktop half's .hermes-package.json exactly the way the installed host computes it —
+#      source = <plugins>/desktop, sourceMtimeMs = the plugin.js FILE's stat mtime in float milliseconds
+#      (the host's freshness test is marker.sourceMtimeMs >= fs.statSync(plugin.js).mtimeMs, so seconds,
+#      or a directory's mtime, make the host treat every install as stale and republish the tree).
+#      Proven by install/tests/host-freshness.mjs, which runs the host's own materializeDesktopHalf
+#      comparison verbatim from /Applications/Hermes.app/.../electron-main.mjs against the fake install.
+#   5. VERIFY every declared file at the installed location, hash by hash, and the marker invariant.
+# Copies and verifies ONLY: never launchctl, never a restart, never anything outside $HOME/.hermes.
 #
 #   usage: install/install.sh            (from anywhere; the STAGE sits beside it)
 #   exit:  0 = installed and every hash verified
-#          non-zero = anything mismatched (the backup, if taken, is intact — run rollback.sh)
+#          non-zero = refused (nothing written) OR a post-copy mismatch (rollback.sh restores the backup)
 set -u -e
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -15,56 +29,127 @@ HOME_DIR="${HOME:-$(eval echo ~$(logname))}"
 PLUGINS="$HOME_DIR/.hermes/plugins/hermes-genui"
 DESKTOP="$HOME_DIR/.hermes/desktop-plugins/hermes-genui"
 BACKUPS="$HOME_DIR/.hermes/backups"
-TS="$(date +%Y%m%dT%H%M%S)"
-BACKUP="$BACKUPS/genui-live-$TS"
-
 fail() { print -u2 "install FAILED: $*"; exit 1; }
 
 [ -d "$STAGE" ] || fail "no STAGE directory at $STAGE"
 [ -f "$MANIFEST" ] || fail "no MANIFEST.sha256 at $MANIFEST"
+[ -f "$STAGE/desktop/plugin.js" ] || fail "STAGE carries no desktop/plugin.js — refuse"
 
-# --- 1. back up both live dirs exactly as they are (skip what does not exist) -------------------
-mkdir -p "$BACKUP"
+# --- 1. validate the COMPLETE staged payload before any write anywhere ----------------------------
+( cd "$STAGE" && shasum -a 256 -c "$MANIFEST" ) > /dev/null \
+  || fail "the staged payload does not match MANIFEST.sha256 — nothing was written"
+# nothing extra either: every file STAGE holds must be declared by the manifest
+stage_count=$(find "$STAGE" -type f | wc -l | tr -d ' ')
+manifest_count=$(grep -c "^" "$MANIFEST")
+[ "$stage_count" = "$manifest_count" ] \
+  || fail "STAGE holds $stage_count files but MANIFEST declares $manifest_count — nothing was written"
+print "STAGE validated: $manifest_count files match MANIFEST.sha256 (and nothing is undeclared)"
+
+# --- 2. an unambiguous backup, verified against the originals, before any modification -------------
+# mkdir (no -p) is atomic: an existing same-second directory can never be reused or nested into.
+TS="$(date +%Y%m%dT%H%M%S)"
+BACKUP="$BACKUPS/genui-live-$TS"
+try=0
+while ! mkdir -p "$BACKUPS" 2>/dev/null || [ -e "$BACKUP" ]; do
+  [ -d "$BACKUPS" ] || fail "cannot create $BACKUPS"
+  try=$((try + 1))
+  [ "$try" -le 99 ] || fail "cannot claim a fresh backup name under $BACKUPS"
+  BACKUP="$BACKUPS/genui-live-$TS-$try"
+done
+mkdir "$BACKUP" || fail "cannot create the backup dir $BACKUP"
+print "claimed fresh backup dir $BACKUP"
+
+# record existence so rollback knows absence is the correct restore state
+if [ -e "$PLUGINS" ]; then echo "plugins=existed" > "$BACKUP/EXISTS.txt"; else echo "plugins=absent" > "$BACKUP/EXISTS.txt"; fi
+if [ -e "$DESKTOP" ]; then echo "desktop=existed" >> "$BACKUP/EXISTS.txt"; else echo "desktop=absent" >> "$BACKUP/EXISTS.txt"; fi
+# (the two trees are handled explicitly below, matching what EXISTS.txt recorded)
 if [ -d "$PLUGINS" ]; then
   cp -a "$PLUGINS" "$BACKUP/plugins-hermes-genui" || fail "could not back up $PLUGINS"
-  ( cd "$BACKUP/plugins-hermes-genui" && find . -type f ! -name MANIFEST.sha256 -exec shasum -a 256 {} + ) \
-    > "$BACKUP/plugins-hermes-genui.sha256" || fail "could not hash the backup"
+  ( cd "$BACKUP/plugins-hermes-genui" && find . -type f -exec shasum -a 256 {} + ) \
+    > "$BACKUP/plugins-hermes-genui.sha256" || fail "could not hash the plugin backup"
+  # the backup must equal the ORIGINAL bytes: verify the live tree against the backup's own list
+  ( cd "$PLUGINS" && shasum -a 256 -c "$BACKUP/plugins-hermes-genui.sha256" ) > /dev/null \
+    || fail "the plugin backup does not match the live tree — nothing was written"
 fi
 if [ -d "$DESKTOP" ]; then
   cp -a "$DESKTOP" "$BACKUP/desktop-plugins-hermes-genui" || fail "could not back up $DESKTOP"
   ( cd "$BACKUP/desktop-plugins-hermes-genui" && find . -type f -exec shasum -a 256 {} + ) \
     > "$BACKUP/desktop-plugins-hermes-genui.sha256" || fail "could not hash the desktop backup"
+  ( cd "$DESKTOP" && shasum -a 256 -c "$BACKUP/desktop-plugins-hermes-genui.sha256" ) > /dev/null \
+    || fail "the desktop backup does not match the live tree — nothing was written"
 fi
-print "backed up to $BACKUP"
+print "backup verified byte-exact against both live trees"
 
-# --- 2. copy the candidate over the live plugin dir (merge: nothing outside STAGE is removed) ----
+# --- 3. copy the candidate over the live plugin dir (merge: nothing outside STAGE is removed) ------
 mkdir -p "$PLUGINS"
-ditto "$STAGE" "$PLUGINS" || fail "copy into $PLUGINS failed"
+ditto "$STAGE" "$PLUGINS" || fail "copy into $PLUGINS failed (backup at $BACKUP — run rollback.sh)"
 
-# --- 3. the Desktop half: the SAME bundle bytes, plus the package stamp kept in step with it ------
+# --- 4. the Desktop half: the SAME bundle bytes, plus a host-accurate package stamp ----------------
 mkdir -p "$DESKTOP"
-cp "$STAGE/desktop/plugin.js" "$DESKTOP/plugin.js" || fail "bundle copy failed"
-PKG_JSON="$DESKTOP/.hermes-package.json"
-if [ -f "$PKG_JSON" ]; then
-  # keep the host's stamp pointing at this source and refreshed to its new mtime (the host uses
-  # sourceMtimeMs to decide whether to re-sync; an honest fresh copy beats a stale comparison)
-  MT="$(stat -f %m.0 "$PLUGINS/desktop")"
-  python3 - "$PKG_JSON" "$MT" <<'PY' || fail "could not refresh .hermes-package.json"
-import json, sys
-path, mt = sys.argv[1], float(sys.argv[2])
-data = json.load(open(path))
-data["sourceMtimeMs"] = mt
-json.dump(data, open(path, "w"), indent=2)
+cp "$STAGE/desktop/plugin.js" "$DESKTOP/plugin.js" || fail "bundle copy failed (backup at $BACKUP)"
+PLUGINS="$PLUGINS" DESKTOP="$DESKTOP" python3 <<'PY' || fail "could not stamp the desktop half (backup at $BACKUP)"
+import json, os, re
+plugins = os.environ["PLUGINS"]
+desktop = os.environ["DESKTOP"]
+path = os.path.join(desktop, ".hermes-package.json")
+marker = {}
+try:                                    # keep any extra keys the host itself once wrote
+    with open(path) as fh:
+        marker = json.load(fh)
+except Exception:
+    marker = {}
+# packageOrigin, mirroring the host exactly: the catalog sidecar first, then the git config remote
+origin = {}
+try:
+    side = json.load(open(os.path.join(plugins, ".hermes-catalog.json")))
+    if side.get("repo"):
+        origin = {"catalogName": side.get("catalog_name"), "repo": side["repo"], "sha": side.get("sha")}
+except Exception:
+    pass
+if not origin:
+    try:
+        cfg = open(os.path.join(plugins, ".git", "config")).read()
+        m = re.search(r'\[remote "origin"\][^[]*?url\s*=\s*(\S+)', cfg)
+        if m:
+            origin = {"repo": m.group(1)}
+    except Exception:
+        pass
+source_dir = os.path.join(plugins, "desktop")
+entry = os.path.join(source_dir, "plugin.js")
+if not os.path.isfile(entry):
+    raise SystemExit(f"{entry} is missing after copy")
+# the host compares against fs.statSync(plugin.js).mtimeMs: float milliseconds from the SAME ns clock
+mtime_ms = os.stat(entry).st_mtime_ns / 1_000_000.0
+out = {"package": "hermes-genui", "source": source_dir, "sourceMtimeMs": mtime_ms}
+out.update({k: v for k, v in origin.items() if v is not None})
+if os.path.islink(plugins):
+    out["linked"] = True
+elif "linked" in out:
+    del out["linked"]
+with open(path, "w") as fh:
+    json.dump(out, fh, indent=2)
+    fh.write("\n")
 PY
-fi
 
-# --- 4. verify: every declared file, at the installed location, hash by hash ----------------------
-cd "$PLUGINS" || fail "cannot enter $PLUGINS"
-shasum -a 256 -c "$MANIFEST" > /dev/null || fail "installed files do not match MANIFEST.sha256"
+# --- 5. verify: every declared file, at the installed location, hash by hash -----------------------
+( cd "$PLUGINS" && shasum -a 256 -c "$MANIFEST" ) > /dev/null \
+  || fail "installed files do not match MANIFEST.sha256 (backup at $BACKUP — run rollback.sh)"
 [ "$(shasum -a 256 < "$PLUGINS/desktop/plugin.js")" = "$(shasum -a 256 < "$DESKTOP/plugin.js")" ] \
-  || fail "the two bundle copies differ"
+  || fail "the two bundle copies differ (backup at $BACKUP)"
+# the freshness invariant the installed host applies at startup, re-read from disk right now
+PLUGINS="$PLUGINS" DESKTOP="$DESKTOP" python3 <<'PY' || fail "the desktop-half stamp is not host-fresh"
+import json, os
+plugins = os.environ["PLUGINS"]; desktop = os.environ["DESKTOP"]
+marker = json.load(open(os.path.join(desktop, ".hermes-package.json")))
+source_dir = os.path.join(plugins, "desktop")
+mt = os.stat(os.path.join(source_dir, "plugin.js")).st_mtime_ns / 1_000_000.0
+assert marker["source"] == source_dir, f"marker.source {marker.get('source')!r} != {source_dir!r}"
+assert marker["sourceMtimeMs"] >= mt, f"marker {marker['sourceMtimeMs']} < file {mt} — the host would republish"
+assert bool(marker.get("linked")) == os.path.islink(plugins), "marker.linked disagrees with the real tree"
+print(f"stamp fresh: sourceMtimeMs {marker['sourceMtimeMs']!r} >= plugin.js mtimeMs {mt!r}")
+PY
 
-print "install OK: $(wc -l < "$MANIFEST" | tr -d ' ') files verified"
+print "install OK: $manifest_count files verified at $PLUGINS"
 print "bundle  sha256: $(shasum -a 256 < "$DESKTOP/plugin.js" | cut -d' ' -f1)"
 print "rollback: install/rollback.sh restores $BACKUP"
 exit 0
