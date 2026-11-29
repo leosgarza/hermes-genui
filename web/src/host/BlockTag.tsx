@@ -29,6 +29,16 @@
 // (JSON from the stored envelope this very load delivered; Markdown from the ONE host writer, asked at the
 // exact version this drawing committed with) and a corner button per drawn chart and table. The board's own
 // drawing stays exactly what it always was.
+//
+// Living refresh (t_69f43199): a board that STANDS in an open view keeps itself current — the live view of an
+// addressed board re-asks its stored version through the existing door (GET /blocks/{id}/versions, the cheapest
+// version word the store answers; no new endpoint, no new model-facing word) every 60 s while the document is
+// visible, and at once on window focus or on visibility→visible. A newer answer takes the poke's own path: the
+// envelope refetches and commits onto the SAME mounted subtree (carryBlocks + the state door), so the reader's
+// tabs, sliders, ticks and scroll ride through; an unchanged answer re-renders nothing; a door that misses
+// keeps the board silently (and after three misses the beat rests five minutes until a success returns it);
+// a hidden page asks nothing at all. A board the door never addresses (a one-shot surface, no REST) and a
+// version the reader reached back into keep drawing exactly what they always drew.
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Blocks } from "../core/Blocks";
 import * as boards from "../core/boardRoster";
@@ -46,6 +56,27 @@ import { BlockActions } from "./actions";
 import { useExportChrome } from "./ExportChrome";
 
 const ID_PATTERN = /^[0-9a-f]{8}$/;
+
+// The living refresh's clock (below in this file): how long the live view waits between version checks, how
+// long it rests after that many misses in a row, how many misses earn the rest, and how long the quiet word
+// sits on the page after a poll actually swapped new bytes onto the mounted board.
+const POLL_MS = 60_000;
+const POLL_BACKOFF_MS = 300_000;
+const POLL_FAIL_LIMIT = 3;
+const HINT_MS = 3_000;
+
+/** The version the door's /versions answer says about its CURRENT entry: the row the door flagged current,
+ *  failing that its first row (get_versions answers newest first), failing that — an EMPTY list — 1, because
+ *  a board that was never updated IS version 1 (the store's own rule). An answer that names no version
+ *  (an error, junk, a door that said nothing) answers null, and the sentinel counts it as a miss. */
+function storedVersion(answer: unknown): number | null {
+  const rows = (answer as { versions?: unknown } | null | undefined)?.versions;
+  if (!Array.isArray(rows)) return null;
+  if (rows.length === 0) return 1;
+  const cur = rows.find((r) => (r as { current?: unknown } | undefined)?.current === true) ?? rows[0];
+  const v = (cur as { version?: unknown } | undefined)?.version;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
+}
 
 /** A get_block answer that carries the stored envelope beside its projection (the local door does). */
 function isEnvelopeCarrying(data: unknown): data is { stored: unknown } {
@@ -117,6 +148,15 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   const [refresh, setRefresh] = useState(0);  // the owner's answer to a poke: the address said something newer
   const [, force] = useReducer((x: number) => x + 1, 0);  // repaint on any roster word about this address
   const [live, setLive] = useState<{ version?: number; updatedAt?: string; links?: BoardLink[] }>({});
+  const [hintAt, setHintAt] = useState(0);  // when a poll swapped new bytes onto this element; 0 = no word
+  // What the sentinel compares the door against: the version THIS drawing committed (null until a drawing
+  // names one, and null again while an archived version is being looked at — a reach-back is a choice, not
+  // a miss). And the door as it stands on the CURRENT render: the effect below reads it at ask time, the
+  // same reason the load effect leaves it out of its deps (one stable door behind per-render closures).
+  const versionRef = useRef<number | null>(null);
+  const restRef = useRef(actions.rest);
+  versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
+  restRef.current = actions.rest;
   if (previousId.current !== id) {
     previousId.current = id;
     setState({ kind: "loading" });
@@ -125,6 +165,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     setRole("unknown");
     setRefresh(0);
     setLive({});
+    setHintAt(0);
     drawn.current = null;
   }
 
@@ -224,22 +265,103 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
           } else {
             commitDraw();
           }
-        } else if (viewing === null) {
-          setState({ kind: "failed" });
-        } else {
+        } else if (viewing !== null) {
           setViewing(null);  // the door had no such version: say nothing false, keep the live board drawn
+        } else if (drawn.current === null) {
+          setState({ kind: "failed" });
         }
+        // else: a board ALREADY drawn answered with nothing drawn-able. A swap that came back empty is a
+        // miss, not a redraw demand — the reader's board stays exactly as it stands, silently.
       })
       .catch(() => {
         if (!alive) return;
-        if (viewing === null) setState({ kind: "failed" });
-        else setViewing(null);
+        if (viewing !== null) setViewing(null);
+        else if (drawn.current === null) setState({ kind: "failed" });
+        // A REFETCH that died (a poke's round trip, a living-refresh swap) keeps the current board: only a
+        // board that never drew renders nothing, exactly as always. A live view does not blank itself
+        // because one round trip failed.
       });
     return () => {
       alive = false;
     };
     // actions.rest is left out of the deps on purpose: it is a per-render closure over the same door.
   }, [address, id, streaming, validId, role, refresh, viewing]);
+
+  // Living refresh — an open board redraws itself. A mounted, VISIBLE living board re-checks its own stored
+  // version through the EXISTING door (GET /blocks/{id}/versions — the cheapest version word the store already
+  // answers; no new endpoint, no new model-facing word), on a 60 s beat while the document is visible, and at
+  // once on window focus or on visibility→visible. A newer answer steps the PROVEN in-place path: it bumps the
+  // same refresh counter a poke uses, and the load effect above refetches the envelope and commits it onto
+  // this very subtree (carryBlocks + the state door — same elements, same answers). An unchanged answer sets
+  // nothing: no re-render. A door that misses keeps the board silently, and after three misses in a row the
+  // beat rests for five minutes until the next success returns it. While the page hides, no request leaves;
+  // becoming visible asks once. A surface WITHOUT the door (a one-shot board, a preview) never arms, and a
+  // reader who reached back into an older version is never overwritten under their eyes.
+  useEffect(() => {
+    if (streaming || !validId || role !== "home" || viewing !== null) return;
+    if (state.kind !== "drawn" || !actions.rest) return;
+    const boardId = id as string;
+    const askPath = `/blocks/${boardId}/versions`;
+    let timer = 0;
+    let failures = 0;
+    let inFlight = false;
+    let swap: { version: number; at: number } | null = null;
+    const visible = () => document.visibilityState !== "hidden";
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, failures >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+    };
+    async function check() {
+      const door = restRef.current;
+      if (!door || inFlight || !visible()) return;
+      const asked = versionRef.current;
+      if (asked === null) return;  // a drawing that names no version has nothing to compare against
+      if (swap !== null) {
+        if (asked >= swap.version) swap = null;            // the swap landed: ordinary checks again
+        else if (Date.now() - swap.at < POLL_MS) return;   // a swap is still on the wire: do not double-ask
+        else swap = null;                                  // it did not land (a dead fetch): the next beat asks
+      }
+      inFlight = true;
+      let answer: unknown;
+      try { answer = await door(askPath); } catch { answer = undefined; }
+      inFlight = false;
+      const stored = storedVersion(answer);
+      if (stored === null) { failures += 1; return; }  // said nothing: keep the board, silently
+      failures = 0;
+      if (stored > asked) {
+        swap = { version: stored, at: Date.now() };
+        setHintAt(Date.now());        // a quiet word for an update that actually moved the board in place
+        setRefresh((r) => r + 1);     // the poke's own path: the load effect refetches and commits in place
+      }
+    }
+    function tick() { void check().then(schedule); }  // a hidden beat asks nothing; it just waits again
+    const nowCheck = () => {
+      if (!visible()) return;
+      window.clearTimeout(timer);
+      void check().then(schedule);
+    };
+    const onVisibility = () => { if (document.visibilityState === "visible") nowCheck(); };
+    window.addEventListener("focus", nowCheck);
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", nowCheck);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+    // state.kind is in the deps as a STRING (it arms once the first board lands and stays armed across
+    // in-place swaps); actions.rest rides in through restRef, per the load effect's own convention.
+  }, [address, id, streaming, validId, role, viewing, state.kind]);
+
+  // The "updated just now" word is transient: it arrives with a swap that actually moved bytes onto the
+  // mounted board and leaves three seconds later, quiet either way. The note draws no animation (a state
+  // line, like every quiet word beside a board), so reduced motion has nothing to still — and it draws
+  // ONLY after a swap: a board that never moved never says it.
+  useEffect(() => {
+    if (hintAt === 0) return;
+    const t = window.setTimeout(() => setHintAt(0), HINT_MS);
+    return () => window.clearTimeout(t);
+  }, [hintAt]);
 
   const close = () => {
     setExpanded(false);
@@ -327,6 +449,9 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       {(live.version != null || live.links) && (
         <LiveRow id={id as string} version={live.version} updatedAt={live.updatedAt} links={live.links}
           viewing={viewing} onShow={setViewing} canReach={Boolean(actions.rest)} />
+      )}
+      {hintAt !== 0 && (
+        <div className="hb-state" role="status" data-live-hint="updated">updated just now</div>
       )}
     </BlockActions.Provider>
   );
