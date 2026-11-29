@@ -70,6 +70,10 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
 ## Branch and provenance
 
 - Branch `feat/storyboard-live`, from `a0d7f39` (accepted rail + phases tip).
+- Round-3 installer commits: `7795c17` (ownership-aware rollback + recorded
+  post-install state, rehearsal cases H–Q) and `2e3a267` (the desktop-half
+  stamp pinned bit-for-bit to node's exact `statSync().mtimeMs` formula).
+  Bundle, STAGE and MANIFEST are unchanged from the round-2 freeze.
 - Final bundle: `desktop/plugin.js` sha256
   `4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824`,
   built twice, byte-identical (`npm run build` in `web/`, esbuild, no minify).
