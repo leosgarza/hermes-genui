@@ -1,282 +1,125 @@
-# OUTCOME — the live-safe GenUI install package (plain language first)
+# OUTCOME — open boards refresh themselves (t_69f43199)
 
-## What this is, for Leo
+Branch `feat/open-board-refresh` on the fork (`origin`), base `feat/storyboard-live` @ `6ec32e0`.
+Rigor: STANDARD (one independent review). Builder routing: `qwen3.8-flash/alibaba`.
 
-You can install this and **nothing you use today disappears**. The fork's newest
-branch had quietly dropped several things your current plugin does: the Library
-(pins, saved boards, the shelf that stands in a brand-new chat), the words that
-make a board comfortable/compact or bright/dark or still/animated, drawings from
-`image_generate` read straight off disk, the click-a-datum chart detail dialog,
-the tick-and-filter tables, and a few older boards' shapes (plain histograms,
-scatter over labels). This package puts all of those back **and** keeps the two
-new things you asked for: the rail of many panes and the phases path block.
+## In plain words (for Leo)
 
-The review round (Terra, 2026-11-29) asked for three things, and all three are
-closed here rather than argued around:
-1. **No exceptions left.** The two class names the branch had replaced by newer
-   designs (`hb-bare`, the tile scrim) were re-checked against this card's own
-   rule — live wins unless the difference *is* the rail/phases change, and
-   neither of these was. Both are now genuinely back: every block again sits in
-   its one stable placement root (placement flips are class changes, never
-   remounts — exactly how your installed boards behave today), and photo tiles
-   carry the installed full-bleed fade again, on top of the newer caption
-   darkening. Two more live sentences that had vanished from the model's
-   guidance (plain-board discipline; the compare-recipe's bar-chart rule) are
-   restored verbatim too.
-2. **The installer never deletes anything — it swaps folders by rename and
-   keeps everything.** It validates the entire staged package *before writing
-   anything*, then installs by *renaming*: the old folders move intact into a
-   backup folder (every file, link and permission included, with a complete
-   manifest recorded), the new ones move in, and every step is journaled. If
-   anything fails halfway, the swap automatically renames back — no half-
-   installs, and every folder's location is reported. A rollback never deletes
-   either: whatever stands at the two folders today (including anything you
-   added or changed after the install) moves aside into a printed folder and
-   your originals come back, verified entry-for-entry. The Desktop sync stamp
-   is written in the exact unit and from the exact file the installed Hermes
-   host compares against — proven by running the host's own verbatim comparison
-   code against a fake install (a fake install no longer makes the host
-   republish; the old stamp did).
-3. **The inventory is complete and reproducible.** `audit/inventory.py`
-   regenerates every table from the live dir + git; `audit/out/` carries the
-   full per-file comparison (all 329 live files), the complete block-name /
-   registration / REST / `hb-*`-class enumerations for live, the fork tip and
-   the candidate, and a machine-checked close-out: **zero live markers missing
-   in every category, zero files unclassified.**
+Your Mission Control front-door board now keeps itself current **while you are looking at it**.
+The scheduled builder rewrites the board every ten minutes; before this change, a board that was
+already open on your screen never noticed. Now, an open board quietly re-checks its own version
+about every minute — and the instant you click back into the window or switch to its tab — and if
+the store holds a newer version, the board redraws **in place**: the same window, the same cards,
+your picked rail pane, your slider settings and your checklist ticks all ride through untouched.
+A small quiet line — "updated just now" — appears under the board for three seconds and fades out
+of the DOM. Nothing else changes:
 
-It was proven in four ways, all on this machine:
-- every feature marker the installed bundle has is in the candidate bundle —
-  none missing, no supersession exceptions (tables in `audit/out/`);
-- your real old boards, copied untouched from your live store, pass the real
-  validator and draw in a real Chrome (PNGs in this freeze: `evidence-r5/`);
-- the Library shelf draws, opens, and the new chat costs the door nothing until
-  it is opened — the same real-Chrome witnesses the accepted lane ran;
-- the whole test suite — web, Python, ruff — runs green, the bundle rebuilds
-  byte-identical every time, and the marker audit re-runs against the final
-  bytes with the exit-0 close-out above.
+- If the version hasn't moved, the screen does nothing at all (no flicker, no re-render).
+- If the page is hidden in another tab, it asks **nothing** — zero network traffic until it's back.
+- If the machine is offline or the door doesn't answer, your board simply stays as it is, silently;
+  after three misses the checking backs off to every five minutes and resumes the one-minute beat
+  the moment the door answers again.
+- Boards that aren't "addressed" (one-shot surfaces, previews — anything without the store door)
+  behave byte-identically to before. They never learn this machinery exists.
+- Nobody had to teach the model any new words: no new `show_blocks` fields, no catalog or prompt
+  growth. This is renderer-only, on our fork, exactly per the decided shape. When we offer it
+  upstream, the whole change is this file's technical section plus the patch.
 
-**Nothing was installed.** `~/.hermes/plugins/hermes-genui` and
-`~/.hermes/desktop-plugins/hermes-genui` were only read. The freeze includes a
-staged copy (`install/STAGE`), an `install.sh` that swaps the two live folders
-by rename after a complete verified backup, and a `rollback.sh` that renames
-them back — **neither script can delete a byte**. Both were rehearsed
-(`install/tests/rehearsal.sh`, cases A–K all PASS, 22 assertions) against fake
-`$HOME`s holding copies of your live dirs: install verified (the plugin folder
-ends up exactly the staged copy; the old one lands intact in the printed backup
-folder, symlink and permission entries included); tampered STAGE refuses with
-**zero writes** (both trees unchanged, no backup or staging dir even claimed);
-same-second folder names are claimed fresh, never reused or polluted; a
-rollback after post-install user changes (file added, file modified, permission
-changed) keeps every one of those bytes — they stand untouched in the printed
-moved-aside folder — and restores your originals verified entry-for-entry; a
-folder that did not exist before install is restored to absence **by moving it
-out, not deleting it**; tampered or journal-less backups (extra file, deleted
-file, file turned into a link, permission drift, missing manifest/journal)
-refuse BEFORE touching anything; and injected mid-install failures (each of the
-three real rename seams plus a journal write, on both present and absent
-baselines) leave every folder exactly where it started via the automatic
-rename-back, journal it, keep the candidate payload, and a rollback on such a
-reverted backup then correctly reports "nothing left to restore"; a torn
-journal from a hard kill is completed safely by the rollback itself. The
-installed host's own freshness logic accepts the stamp. The parent runs the
-install; you do the gateway restart and ⌘R.
+## What was built (technical)
 
-## Branch and provenance
+One seam: `web/src/host/BlockTag.tsx` — the live view of an addressed board gains a **sentinel**:
 
-- Branch `feat/storyboard-live`, from `a0d7f39` (accepted rail + phases tip).
-- Round-3 installer commits: `7795c17` (ownership-aware rollback + recorded
-  post-install state) and `2e3a267` (the desktop-half stamp pinned bit-for-bit
-  to node's exact `statSync().mtimeMs` formula). Round 4 (parent's binding
-  design, comment 15:27) replaced the round-3 per-file drift mechanism
-  (`*.INSTALLED` records, refusal-on-drift rollback) with the never-delete
-  whole-directory rename swap + step journal + complete inventories described
-  above; the round-2/3 stamp fixes are kept. Bundle, STAGE and MANIFEST are
-  unchanged from the round-2 freeze. Where LIVE-INVENTORY.md describes the
-  round-3 rollback mechanism, the OUTCOME.md text supersedes it (the inventory
-  findings and dispositions themselves stand unchanged).
-- Final bundle: `desktop/plugin.js` sha256
-  `4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824`,
-  built twice, byte-identical (`npm run build` in `web/`, esbuild, no minify).
-  It replaces the round-1 freeze bytes `1ed18317…f7eb` (the difference is
-  precisely the hb-bare / hb-tile-shade port) and the earlier `1e37a198…`.
-- The installed bundle it must not lose: `c70e903d9978b21c…` (both live dirs,
-  read-only).
-- Reproducible commands (web suite, Python suite, ruff, audit, rehearsal):
-  `LIVE-INVENTORY.md` §6. The Python line now includes `--with uvicorn`, which
-  the library Chrome suites import — the CI workflow and CONTRIBUTING carried
-  the deficient line and were fixed in this round.
+- **Trigger set:** a 60 s `setTimeout` chain while `document.visibilityState !== "hidden"`, plus an
+  immediate check on `window` `focus` and on `visibilitychange`→visible. Hidden beats make no
+  request at all; becoming visible asks once, immediately.
+- **The ask:** `GET /blocks/{id}/versions` — the cheapest version word the store already answers
+  (no new endpoint). The reader's `storedVersion()` rule mirrors the door exactly: the row flagged
+  `current` (failing that, the first row — the door answers newest-first), and an **empty list
+  means version 1** — the store's own rule that a never-updated board IS version 1.
+- **Compare:** against `versionRef` — the version THIS drawing committed (`committedVersion`),
+  null while an archived version is being viewed (a reach-back is never overwritten under the
+  reader's eyes) or when the answer named no version.
+- **Swap:** when the stored version is newer, the sentinel bumps the SAME `refresh` counter the
+  roster's poke uses. The existing load effect refetches the envelope and `commitDraw` runs
+  `carryBlocks(drawn.current, blocks)` + `promoteOnUpdate` + `markLiving` — the accepted
+  update-in-place machinery: same mounted subtree, carried-id state door, rail/tab/slider/tick
+  state preserved for blocks that still exist; a removed block leaves honestly.
+- **Quiet:** an unchanged answer sets no state → no re-render (pinned by a render-count ledger in
+  the unit suite and by a zero-refetch ledger assertion in real Chrome).
+- **Failure:** a door that rejects or answers no version counts a miss; three consecutive misses
+  switch the beat to 300 s; the first success resets it to 60 s. A swap whose board refetch dies
+  keeps showing the current board (a bounded stale-swap guard retries the ask on the next beat).
+- **Word:** after a swap that actually moved bytes, a `role="status"` line "updated just now"
+  (existing `.hb-state` token, no animation → reduced-motion by construction) leaves the DOM
+  after 3 s. It never renders otherwise.
+- **Gates:** the sentinel arms only for `role === "home"`, `viewing === null`, `state.kind ===
+  "drawn"`, a valid id, and a provider that HAS the REST door. One-shot/preview surfaces
+  (`actions.rest` absent — the documented shape in `host/actions.ts`) never arm.
 
-## What was ported (each its own commit; live won everywhere the card required it)
+One accepted-behavior change, disclosed: the load effect's failure path now distinguishes FIRST
+load from REFETCH. A board that has never drawn still renders nothing on failure (byte-identical
+old behavior, existing pins pass). A board ALREADY drawn whose refetch fails (poke or poll) keeps
+showing the current board silently — the card's no-flicker rule; before this lane, a failed
+re-fetch blanked it.
 
-1. **Library vertical** — `host/LibraryChrome.tsx`, the `chat.empty` shelf
-   registration (`origin/local-full-stack` @ `7e04bc5`), pin/library chrome on
-   every board, the `/library` doors in `dashboard/plugin_api.py` and their
-   `core/store.py` functions, the shelf CSS section. Its real-Chrome suites
-   (28 tests) run green against this bundle.
-2. **Adaptive look words** — `density/palette/motion` from `core/fields.ts`,
-   `as_of`/`live` from the envelope, root `data-*` attributes, the motion scope,
-   the Flow/Layers/Piles consults, tokens.css rhythm/palette/motion rules, and
-   the installed declared-provenance footer (source absorbed, chart sources,
-   Live/Snapshot badge) — gated so undeclared boards keep the branch's byte-
-   identical DOM.
-3. **Generated local images** — `localImage.ts` + the one-route host reader
-   (`window.hermesDesktop.readFileDataUrl`), `env.d.ts` bridge declarations,
-   `images/read.ts` accepting a provenved local path; refusals stay final
-   (security decision preserved verbatim).
-4. **Chart drill-down** — `ChartDetail.tsx` over the shared overlay stack, wired
-   into the XY chart (click/Enter, cluster cycle, ×n badge), the pie (click picks
-   **and** opens; the branch's select/deselect survives as the second click),
-   and the horizontal bars. The legacy scatter over category labels is restored
-   (`ScatterMarks.tsx`, `dotSpots` clusters; the numeric-axes pack keeps its own
-   file), including the scale fix so its values size the y-axis again.
-5. **Follow-ups placement** — `hb-followups-center/right` following the board's
-   align word (branch footer order kept, documented).
-6. **Legacy board shapes** — plain-column interactive tables (live store board
-   `75dfe8a3` verified) route to the structured work surface with derived ids;
-   histogram without x bins raw values again (`6eb10bba` verified); `hb-table-
-   filter`/`hb-table-sent` class aliases carry the installed DOM markers.
-7. **Python-side halves** — `hooks/media_provenance.py` (registered as the
-   second `post_tool_call` observer the installed tree had; the real host keeps
-   a list per hook name), `blocks/images.py` local-path acceptance + the
-   installed text words, `recipes/visual-judgment/SKILL.md`, `evals/` (its
-   stale schema-hash pin now skips loudly and names the recapture, because the
-   branch legitimately edited the schema after the transcript was taken).
-8. **Export in the dialog** — the installed chrome keeps export alive while a
-   board is expanded (the branch had hidden it "for now"): the menu moves beside
-   the close control (`.hb-export-dialog`), the corner layer rides inside the
-   dialog host; the branch's corner geometry (GLOBAL stack) is kept for inline.
-9. **Round-2 ports (review round 1, LIVE-INVENTORY §3 rows 9–12)** — the
-   installed Round-4 placement scheme (`hb-bare` roots, `display: contents`,
-   the row-cell/overlay/library pass-through CSS pairs, and the slot/export
-   unwraps the installed scan had); the installed full-bleed tile scrim
-   (`hb-tile-shade` span + its verbatim gradient rule, the caption darkening
-   kept); live's system-prompt discipline sentence; live's compare-recipe
-   bar-chart rule.
+No Python, no store, no model-facing word changed. `desktop/plugin.js` rebuilt from source.
 
-## Verification ledger (final HEAD, bundle `4a37b5a4…`)
+## How it was verified (all green on the frozen tree)
 
-- web: `npx vitest run` → 109 files / 1170 tests green (with the Round-4
-  placement + scrim port in the tree); `npx tsc --noEmit` clean.
-- python: full suite `uv run --no-project -q --with pytest --with httpx
-  --with fastapi --with psutil --with uvicorn pytest -c tests/pytest.ini
-  --rootdir=tests tests` → **1651 passed, 2 skipped, exit 0** (final tree,
-  bundle pin re-frozen inside it — the host-pipeline test loads exactly the
-  candidate bytes).
-- ruff (`E,F,W,UP,PTH`, line 120): clean over the tracked tree (web excluded,
-  per project rule).
-- bundle: built twice byte-identical (`4a37b5a49da695b1…14824`, matching HEAD);
-  the frozen-bytes pin in `tests/test_library_host_integration.py` re-pinned to
-  it, so the host-pipeline test loads exactly these bytes.
-- marker audit (`python3 audit/inventory.py`, exit 0): against the installed
-  bundle — 0 missing registrations, 0 missing registry names, 0 missing `hb-*`
-  classes, 0 missing bundle REST literals, 0 missing plugin_api doors; the
-  two round-1 exceptions are gone (ported, rows 9–10 above). All 329 live files
-  classified with behavior + disposition; zero unclassified, zero outcome drift.
-- real Chrome: shelf (28-test suite green), rail 16-pane draw
-  (`evidence-r5/rail-16-wide.png`/`-narrow.png`), phases 8-step draw
-  (`evidence-r5/phases-8-wide.png`/`-narrow.png`), live boards validated by the
-  real door and drawn (`evidence-r5/old-live-cards-board.png` 1074bee3,
-  `old-live-charts-board.png` 6eb10bba — scatter dots inside the plot, the
-  y-scale fix proven, `old-live-table-board.png` 75dfe8a3), the shelf pinned,
-  opened and reopened live (`shelf-open.png`, `shelf-reopened.png`), drill-down +
-  cluster suites green. All nine PNGs re-captured from the FINAL bundle bytes
-  are BYTE-IDENTICAL to the round-1 freeze's (`cmp` clean on all nine): the
-  Round-4 placement roots draw boxless in real Chrome and the restored tile
-  scrim touches none of these scenes — the port changed zero pixels. (The
-  scrim's own effect is pinned by the Tiles computed-style test, which now
-  asserts the live-parity pair.)
-- install package (round 4 — parent's binding never-delete design): STAGE +
-  MANIFEST unchanged from the round-2 freeze (`audit/make_stage.sh` output,
-  re-verified 550/550 against this tree); `install/tree-inventory.py` (new,
-  stdlib) records and re-checks a COMPLETE tree inventory — every entry's
-  path, type, mode, size, sha256 and symlink target. `install.sh` now:
-  validates STAGE against MANIFEST before ANY write; claims the backup dir
-  atomically (plain `mkdir`, `-N` suffix — same-second names can never be
-  reused or nested); opens a STATE step journal (INTENT line before every
-  destructive step, DONE after); stages the new payload in a fresh sibling
-  `T.genui-new.<ts>` and verifies the STAGED copy (MANIFEST hashes + file
-  count; bundle bytes for the desktop half); then swaps each target by
-  SAME-VOLUME rename (device numbers asserted first): baseline `mv` → backup,
-  full `INVENTORY.<name>` of the moved baseline, new tree `mv` → target. It
-  stamps the Desktop half exactly the way the installed host computes it
-  (source = the plugin's desktop dir, `sourceMtimeMs` = the plugin.js FILE's
-  mtime in node's own float-ms formula — the round-3 1-ULP fix stands: Python
-  `ns/1e6` diverges from node's `sec*1e3+nsec/1e6` on ~28% of mtimes and a
-  1-ULP-low stamp makes the host republish), keeping `repo`/origin metadata by
-  reading it from the moved baseline too; then verifies every MANIFEST hash,
-  both bundle copies and the stamp invariant at the installed location. ANY
-  failure from the first rename onward AUTO-REVERTS by renaming back (new
-  trees moved to their staging paths, baselines restored), journals `UNDO`,
-  and prints where every tree stands. Zero `rm`/`rmdir`/`-delete` anywhere
-  (case K audits executable lines mechanically). `rollback.sh` first verifies
-  every baseline against its complete INVENTORY (added / removed / TYPE /
-  MODE / CONTENT / SYMLINK drift all refuse BEFORE any change), then moves
-  the current trees aside into a fresh printed
-  `~/.hermes/backups/genui-rolledback-<ts>/` (post-install user edits,
-  additions and permissions survive there byte-exact — the moved-aside paths
-  are reported), renames the baselines back, verifies each restored tree
-  against its INVENTORY again, honors recorded absence (restore-by-move, not
-  by delete), refuses torn/ambiguous journals fail-closed, and annotates the
-  journal so a spent backup cannot be rolled back twice. Rehearsal
-  `install/tests/rehearsal.sh` cases A–K, **22 assertions, all PASS**,
-  against fake `$HOME`s seeded with copies of both REAL live dirs, for BOTH
-  baselines (present and absent): A wholesale swap proven (installed tree ==
-  STAGE; baseline moved complete with symlink + 0700 mode entries proven in
-  the INVENTORY; journal closed); B the installed host's verbatim
-  `materializeDesktopHalf` comparison leaves the fake install untouched
-  (returns null, never reaches `publishDesktopTree`) while the
-  seconds-precision marker control republishes — and the marker equals the
-  host harness's own `statSync` value bit-for-bit, and keeps `repo`;
-  C tampered STAGE refuses with zero writes (no backup, no staging); D
-  collision names claimed fresh (backup `-2`, staging `-1`, decoys untouched);
-  E post-install ADDED/MODIFIED/CHMOD all kept byte-exact in the printed
-  moved-aside dir while the targets come back pristine (diff -r + inventory);
-  F absence restored by rename with the installed bundle bytes kept; G seven
-  backup-tamper/ambiguity kinds each refuse before any change (no tree moved,
-  no rolledback dir claimed) on an independently restored backup per case;
-  H injected failures at the plugins swap-in, the desktop swap-in (the
-  between-the-two-swaps seam), a journal write after both swaps, and the
-  swap seam on an ABSENT baseline — every time: non-zero exit, both trees
-  byte-identical to pristine afterwards, UNDO journaled, candidate payload
-  kept (its bundle bytes verified), and the recommended rollback on a
-  reverted backup refuses "nothing left to restore" without moving anything;
-  I a torn journal (simulated hard kill mid-swap) is recovered completely by
-  the rollback, which leaves the never-displaced tree untouched; J a spent
-  backup refuses a second rollback; K the never-delete / no-restart audit.
-  The round-3 fresh-clone catch (the 1-ULP stamp flake) stays fixed and is
-  re-proven by case B's bit-equality assertion on these bytes.
-  Neither script calls launchctl or restarts anything.
-- repro: fresh-clone check — see review metadata.
+1. **Unit (RED first):** `web/src/host/BlockTag.refresh.test.tsx` — 11 new tests, each observed
+   failing against the base before the sentinel existed, covering every card requirement: bump
+   redraws within one interval; focus redraws immediately; hidden → zero requests then visible →
+   immediate; unchanged → asks but adds NO board render; rail pane + slider + checklist tick
+   survive the poll swap on the SAME elements (DOM-identity asserts); removed block dropped
+   honestly; 3 misses → silent keep → 5-min rest → recovery to 60 s; dead refetch keeps the board;
+   no-door surface = one load, zero asks; pointer adds no second check; hint shows ~3 s.
+2. **Full web suite:** vitest **1181/1181** (109+1 files; baseline was 1170), `tsc --noEmit` clean.
+3. **Real Chrome** (`tests/test_open_board_refresh_chrome.py`, 3 tests, all pass): the REAL
+   `dashboard/plugin_api.py` served in-process over a tmp store; the REAL renderer bundled from
+   source; a scripted **`store.update()` mid-session** with the page open. Focus → redraw, same
+   `__boot` (no reload), reader's rail P2 still lit on the SAME DOM node (expando survives),
+   live row says v2, ledger shows exactly one `/versions` ask + one board refetch, loopback-only.
+   The 60 s beat redraws with NO prompting at all; a further unchanged beat asks `/versions` once
+   and fetches NO board. A no-door page never asks anything even after a store update + focus.
+4. **Bundle:** `npm run build` twice → byte-identical, sha256
+   `2b0cf7707b677df784045021ae355787fa0c62d17f2dd4a9a808ddff6c346e6a`; `BUNDLE_SHA256` pin and its
+   rebuild-chain comment updated in the same build commit; a third rebuild on the frozen tree
+   leaves `git status` clean.
+5. **Full Python suite:** 1656 tests, 0 failures, 0 errors, 2 skips, 229 s
+   (`final-py-junit.xml`; exit 0 in a second plain run too) — includes the new 3-test real-Chrome
+   file and the updated bundle-pin test. The pre-existing `test_export_chrome` `.crdownload`
+   prefix-race flake (seen once on the UNTOUCHED baseline tree, green standalone ×2 and green in
+   both full runs) is disclosed in `evidence-r8/capture-log.txt`, not fixed here.
+6. **Live-marker inventory:** `python3 audit/inventory.py` re-run on the frozen tree — all five
+   missing-marker lists EMPTY (registrations, registry names, `hb-*` classes, bundle REST
+   literals, plugin_api doors): **zero live markers missing**, same as the base tree's run.
+7. **Before/after captures (genui_capture):** `capture_pair.py` drives ONE mounted real page over
+   the real door: frame 1 = the board at v1; then `store.update()` + focus, NO reopen; frame 2 =
+   the same mounted page's DOM extracted byte-verbatim (new note line, KPIs 12/3 → 14/1, live row
+   `↻ v2 · #b10c0001 · v1 ↩`, and the "updated just now" line). `genui_capture.render()` is
+   imported UNMODIFIED from the skill tool; host CSS (`blockTag.css`, `checklist.css`) is spliced
+   at shipped relative order because the tool's fixed CSS list predates host chrome; HB_CHROME
+   points the tool at a `--force-prefers-reduced-motion` wrapper (harness, not product). Two full
+   passes produced byte-identical PNGs:
+   `before-v1.png  a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1`
+   `after-v2-inplace.png  bc03392b4b83d1c7699b4987748fc97f77f323fc4758efc22848f2595715c2e4`
+   Both frames vision-checked: readable, no blank/black artifacts.
 
-## Install (for the parent — the worker installed NOTHING)
+## Commits (base → HEAD)
 
-1. `install/install.sh` — validates STAGE against MANIFEST.sha256 **before any
-   write**; claims a fresh `~/.hermes/backups/genui-live-<ts>/` and opens its
-   STATE step journal; stages the new payload beside each target as
-   `T.genui-new.<ts>` and verifies the staged copy (every MANIFEST hash + file
-   count for the plugin tree; bundle bytes for the Desktop half); then swaps
-   both targets by same-volume rename: the live tree moves (intact, with every
-   non-repo file it holds — `.git`, caches, strays) into the backup and gets a
-   complete `INVENTORY.<name>` (paths, types, modes, sizes, sha256, symlink
-   targets), and the staged tree renames in. The Desktop half's
-   `.hermes-package.json` is stamped exactly the way the installed host
-   computes it (source = the plugin's desktop dir, `sourceMtimeMs` = the
-   plugin.js file's mtime in node's own float-ms formula, bit-for-bit, so the
-   host's startup freshness test never fires; `repo`/origin kept from the
-   baseline). Then every MANIFEST hash is verified at the installed location
-   and the stamp invariant re-read from disk. ANY failure after the first
-   rename AUTO-REVERTS by renaming back (nothing deleted), journals the undo,
-   and prints every tree's location. Note this is a WHOLESALE swap, not the
-   round-3 merge: the plugin folder after install is exactly STAGE (verified);
-   everything the old folder held stands complete in the backup until you no
-   longer need it.
-2. Restart the gateway + ⌘R (Leo).
-3. Any doubt: `install/rollback.sh` — refuses (before touching anything) a
-   backup whose trees drift from their inventories in ANY way (added, removed,
-   content, type, mode, symlink target) or whose journal is missing/torn;
-   otherwise it MOVES the current trees aside into a printed
-   `genui-rolledback-<ts>/` — every post-install file, edit and permission
-   change survives there byte-exact — renames your originals back, verifies
-   each restored tree against its inventory, restores recorded absence by
-   move-not-delete, and marks the backup spent so a second rollback cannot
-   fire. Nothing is ever deleted; every folder's path is printed.
+- `5d297dc` living refresh: sentinel + failure-path narrowing + hint (RED-first suite included)
+- `f98a557` tests(chrome): real-browser living refresh over the real door
+- `433f069` build: desktop/plugin.js ×2 byte-identical + BUNDLE_SHA256 pin
+- (docs) OUTCOME.md + evidence-r8 capture log
+
+## Decisions, costs, risks
+
+- **Cheapest existing ask:** `/versions` (no block bytes) per open address per minute; the full
+  envelope is fetched only when a swap actually lands. One open board ≈ one small GET/minute.
+- **Per-tag sentinel:** each mounted live view checks its own address; pointers (later tags of the
+  same address) never double-ask (pinned). A transcript with MANY open boards multiplies the
+  one-per-minute asks per board — accepted cost of the decided shape; upstream can centralize.
+- **Hint shipped** (the optional bullet): static `.hb-state` line, zero CSS delta, zero animation,
+  renders only after a real swap — low risk, high legibility for "did it just move?".
+- **Backoff is per-board** and silent; a permanently-dead door costs one small ask per beat.
+- Upstream offer: deferred per the card (fork first; Sagar's convention respected — no new words).
