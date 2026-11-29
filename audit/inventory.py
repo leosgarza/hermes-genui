@@ -136,7 +136,7 @@ def main() -> int:
     ids = {}
     for rid, area, slot, route, src in rows:
         ids.setdefault((rid, area, slot, route), set()).add(src)
-    with open(OUT / "bundle-registrations.md", "w") as f:
+    with (OUT / "bundle-registrations.md").open("w") as f:
         f.write("| host registration (id / area / slot / route) | live | a0d7f39 | candidate |\n|---|---|---|---|\n")
         for (rid, area, slot, route), seen in sorted(ids.items()):
             f.write(f"| `{rid}` area=`{area}` slot=`{slot}` route=`{route}` | "
@@ -146,7 +146,7 @@ def main() -> int:
     # ---- registry block names
     rk = {n: set(registry_keys(js)) for n, js in (("live", live_js), ("a0d7f39", tip_js), ("candidate", cand_js))}
     lost = {n for n in sorted(rk["live"]) if n not in rk["candidate"]}
-    with open(OUT / "bundle-registry.md", "w") as f:
+    with (OUT / "bundle-registry.md").open("w") as f:
         allk = sorted(set().union(*rk.values()))
         f.write("| block registry name | live | a0d7f39 | candidate |\n|---|---|---|---|\n")
         for k in allk:
@@ -157,18 +157,19 @@ def main() -> int:
     ck = {n: classes(js) for n, js in (("live", live_js), ("a0d7f39", tip_js), ("candidate", cand_js))}
     allc = sorted(set().union(*(c.keys() for c in ck.values())))
     missing_classes = [c for c in ck["live"] if c not in ck["candidate"]]
-    with open(OUT / "bundle-classes.md", "w") as f:
+    with (OUT / "bundle-classes.md").open("w") as f:
         f.write("| hb-* marker | live count | a0d7f39 count | candidate count | status |\n|---|---|---|---|---|\n")
         for c in allc:
-            l, t, d = ck["live"].get(c, 0), ck["a0d7f39"].get(c, 0), ck["candidate"].get(c, 0)
-            status = ("LOST" if l and not d else ("live+candidate (fork dropped, ported)" if l and t == 0 and d else
-                      ("new (branch feature)" if not l else "present")))
-            f.write(f"| `{c}` | {l} | {t} | {d} | {status} |\n")
+            lc, tc, dc = ck["live"].get(c, 0), ck["a0d7f39"].get(c, 0), ck["candidate"].get(c, 0)
+            status = ("LOST" if lc and not dc
+                      else ("live+candidate (fork dropped, ported)" if lc and tc == 0 and dc
+                            else ("new (branch feature)" if not lc else "present")))
+            f.write(f"| `{c}` | {lc} | {tc} | {dc} | {status} |\n")
 
     # ---- REST paths
     rp = {n: rest_paths(js) for n, js in (("live", live_js), ("a0d7f39", tip_js), ("candidate", cand_js))}
     missing_paths = sorted(rp["live"] - rp["candidate"])
-    with open(OUT / "bundle-rest.md", "w") as f:
+    with (OUT / "bundle-rest.md").open("w") as f:
         f.write("| REST path literal (bundle-side) | live | a0d7f39 | candidate |\n|---|---|---|---|\n")
         for p in sorted(set().union(*rp.values())):
             f.write(f"| `{p}` | {'y' if p in rp['live'] else '-'} | {'y' if p in rp['a0d7f39'] else '-'} | "
@@ -226,7 +227,7 @@ def main() -> int:
         if outcome == "D":
             diff = hunk_summary(lb, tb or b"")
         rows.append((rel, outcome, diff, cand, dispo, note))
-    with open(OUT / "files.md", "w") as f:
+    with (OUT / "files.md").open("w") as f:
         f.write("| live file | outcome | diff vs a0d7f39 | candidate | disposition | what the difference does |\n")
         f.write("|---|---|---|---|---|---|\n")
         for r in rows:
@@ -241,14 +242,15 @@ def main() -> int:
         "a0d7f39": routes_from((git_show(A0, "dashboard/plugin_api.py") or b"").decode("utf-8", "replace")),
         "candidate": routes_from((ROOT / "dashboard/plugin_api.py").read_text(encoding="utf-8", errors="replace")),
     }
-    with open(OUT / "python-routes.md", "w") as f:
+    with (OUT / "python-routes.md").open("w") as f:
         f.write("| door (dashboard/plugin_api.py) | live | a0d7f39 | candidate |\n|---|---|---|---|\n")
         for p in sorted(set().union(*(set(v) for v in pr.values()))):
             f.write(f"| `{p}` | {'y' if p in pr['live'] else '-'} | {'y' if p in pr['a0d7f39'] else '-'} | "
                     f"{'y' if p in pr['candidate'] else '-'} |\n")
 
     summary = {
-        "bundle_sha256": {"live": sha(live_js.encode()), "a0d7f39": sha(tip_js.encode()), "candidate": sha(cand_js.encode())},
+        "bundle_sha256": {"live": sha(live_js.encode()), "a0d7f39": sha(tip_js.encode()),
+                          "candidate": sha(cand_js.encode())},
         "file_outcomes": dict(counts),
         "live_files_total": len(live_files),
         "missing_live_registry_names": sorted(lost),

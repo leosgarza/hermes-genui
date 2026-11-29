@@ -23,15 +23,20 @@ closed here rather than argued around:
    darkening. Two more live sentences that had vanished from the model's
    guidance (plain-board discipline; the compare-recipe's bar-chart rule) are
    restored verbatim too.
-2. **The installer is honest before it is dangerous.** It now validates the
-   entire staged package *before writing anything*, claims its backup folder
-   atomically (two installs in the same second cannot collide or nest), verifies
-   the backup against your live files *before touching them*, remembers which
-   folders existed so a rollback restores a missing folder to *absence*, and
-   writes the Desktop sync stamp in the exact unit and from the exact file the
-   installed Hermes host compares against — proven by running the host's own
-   verbatim comparison code against a fake install (a fake install no longer
-   makes the host republish; the old stamp did).
+2. **The installer never deletes anything — it swaps folders by rename and
+   keeps everything.** It validates the entire staged package *before writing
+   anything*, then installs by *renaming*: the old folders move intact into a
+   backup folder (every file, link and permission included, with a complete
+   manifest recorded), the new ones move in, and every step is journaled. If
+   anything fails halfway, the swap automatically renames back — no half-
+   installs, and every folder's location is reported. A rollback never deletes
+   either: whatever stands at the two folders today (including anything you
+   added or changed after the install) moves aside into a printed folder and
+   your originals come back, verified entry-for-entry. The Desktop sync stamp
+   is written in the exact unit and from the exact file the installed Hermes
+   host compares against — proven by running the host's own verbatim comparison
+   code against a fake install (a fake install no longer makes the host
+   republish; the old stamp did).
 3. **The inventory is complete and reproducible.** `audit/inventory.py`
    regenerates every table from the live dir + git; `audit/out/` carries the
    full per-file comparison (all 329 live files), the complete block-name /
@@ -52,28 +57,43 @@ It was proven in four ways, all on this machine:
 
 **Nothing was installed.** `~/.hermes/plugins/hermes-genui` and
 `~/.hermes/desktop-plugins/hermes-genui` were only read. The freeze includes a
-staged copy (`install/STAGE`), an `install.sh` that backs both live dirs up first
-and verifies every hash, and a `rollback.sh` that restores the newest backup
-byte-exactly. Both scripts were rehearsed (`install/tests/rehearsal.sh`, cases
-A–Q all PASS) against a fake `$HOME` holding copies of your live dirs: install
-verified; rollback byte-exact against pristine; absence restored where a folder
-had not existed; tampered STAGE refuses with **zero writes** (both live trees
-unchanged, no backup dir even claimed); corrupt or record-less backups refuse
-before touching anything; a rollback after ANY post-install user change (file
-added, modified, removed or type-changed in either tree) refuses BEFORE any
-change, names and classifies every drifted path, and leaves every user byte —
-and both trees, and the backup — exactly where they were (moving the listed
-files aside lets the same rollback then restore byte-exact); and the installed
-host's own freshness logic accepts
-the stamp. The parent runs the install; you do the gateway restart and ⌘R.
+staged copy (`install/STAGE`), an `install.sh` that swaps the two live folders
+by rename after a complete verified backup, and a `rollback.sh` that renames
+them back — **neither script can delete a byte**. Both were rehearsed
+(`install/tests/rehearsal.sh`, cases A–K all PASS, 22 assertions) against fake
+`$HOME`s holding copies of your live dirs: install verified (the plugin folder
+ends up exactly the staged copy; the old one lands intact in the printed backup
+folder, symlink and permission entries included); tampered STAGE refuses with
+**zero writes** (both trees unchanged, no backup or staging dir even claimed);
+same-second folder names are claimed fresh, never reused or polluted; a
+rollback after post-install user changes (file added, file modified, permission
+changed) keeps every one of those bytes — they stand untouched in the printed
+moved-aside folder — and restores your originals verified entry-for-entry; a
+folder that did not exist before install is restored to absence **by moving it
+out, not deleting it**; tampered or journal-less backups (extra file, deleted
+file, file turned into a link, permission drift, missing manifest/journal)
+refuse BEFORE touching anything; and injected mid-install failures (each of the
+three real rename seams plus a journal write, on both present and absent
+baselines) leave every folder exactly where it started via the automatic
+rename-back, journal it, keep the candidate payload, and a rollback on such a
+reverted backup then correctly reports "nothing left to restore"; a torn
+journal from a hard kill is completed safely by the rollback itself. The
+installed host's own freshness logic accepts the stamp. The parent runs the
+install; you do the gateway restart and ⌘R.
 
 ## Branch and provenance
 
 - Branch `feat/storyboard-live`, from `a0d7f39` (accepted rail + phases tip).
 - Round-3 installer commits: `7795c17` (ownership-aware rollback + recorded
-  post-install state, rehearsal cases H–Q) and `2e3a267` (the desktop-half
-  stamp pinned bit-for-bit to node's exact `statSync().mtimeMs` formula).
-  Bundle, STAGE and MANIFEST are unchanged from the round-2 freeze.
+  post-install state) and `2e3a267` (the desktop-half stamp pinned bit-for-bit
+  to node's exact `statSync().mtimeMs` formula). Round 4 (parent's binding
+  design, comment 15:27) replaced the round-3 per-file drift mechanism
+  (`*.INSTALLED` records, refusal-on-drift rollback) with the never-delete
+  whole-directory rename swap + step journal + complete inventories described
+  above; the round-2/3 stamp fixes are kept. Bundle, STAGE and MANIFEST are
+  unchanged from the round-2 freeze. Where LIVE-INVENTORY.md describes the
+  round-3 rollback mechanism, the OUTCOME.md text supersedes it (the inventory
+  findings and dispositions themselves stand unchanged).
 - Final bundle: `desktop/plugin.js` sha256
   `4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824`,
   built twice, byte-identical (`npm run build` in `web/`, esbuild, no minify).
@@ -165,65 +185,98 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
   scrim touches none of these scenes — the port changed zero pixels. (The
   scrim's own effect is pinned by the Tiles computed-style test, which now
   asserts the live-parity pair.)
-- install package: STAGE + MANIFEST regenerated from the final HEAD by
-  `audit/make_stage.sh` (tracked tree minus this card's own deliverables);
-  `install/tests/rehearsal.sh` cases A–Q **all PASS** against fake `$HOME`s
-  seeded with copies of both REAL live dirs — including case B: the installed
-  host's verbatim `materializeDesktopHalf` comparison
-  (`install/tests/host-freshness.mjs`, extracted from
-  `/Applications/Hermes.app/…/electron-main.mjs:20728–20830`) leaves the fake
-  installation untouched (returns null, never reaches `publishDesktopTree`),
-  while the seconds-precision marker (the old defect) makes the same host code
-  republish — the control that proves the harness bites. Tampered STAGE:
-  refused before ANY write, both trees byte-unchanged, no backup dir claimed.
-  Same-second backup names: never reused or nested (atomic `mkdir`, `-N`
-  suffix; pinned with a date shim). Rollback: restores recorded absence,
-  refuses record-less/corrupt backups before any change, byte-exact + `diff -r`
-  verified after. Round-3 addition (review finding): rollback is
-  OWNERSHIP-aware — `install.sh` records the byte-exact post-install state of
-  BOTH target trees inside the backup (`<sub>.INSTALLED`: sha256 per file,
-  symlink targets, directories), and `rollback.sh` re-derives that state over
-  the CURRENT trees and REFUSES, before touching anything, if any file was
-  added, removed, modified or type-changed after the install (fail-closed also
-  when the record is missing for a present tree; the only skip is a tree the
-  user removed entirely — no bytes exist to destroy there). Cases H–Q prove
-  each claim on fake `$HOME`s for BOTH baselines (pre-existing and absent):
-  ADDED / MODIFIED / REMOVED / TYPE-change each → non-zero exit, the report
-  names and classifies the drifted path, BOTH trees and the backup dir stay
-  byte-unchanged (atomic refusal, never a half-restore), user bytes intact;
-  N: record-less tree refused; O: whole-tree deletion restored byte-exact from
-  the backup; Q: move the file aside → the same rollback then restores pristine
-  (refusal is a detour, not a dead end); E/F remain the clean byte-exact and
-  absence controls. Round-3 fresh-clone round-trip ALSO caught and fixed a
-  latent stamping flake the second freeze had passed by luck: the stamp used
-  Python `st_mtime_ns/1e6`, which lands 1 ULP away from node's
-  `statSync().mtimeMs` (`sec*1e3 + nsec/1e6` in double math) on ~28% of
-  mtimes (measured: diverged on 70 of 250 sampled real mtimes) — when it lands
-  BELOW, the host republishes the desktop tree at startup. The stamp now uses
-  node's exact formula (matched 250/250 sampled mtimes), install.sh verifies
-  bit-equality from disk, and case B asserts the marker equals the host
-  harness's own `fs.statSync` value. Three full rehearsal runs A–Q plus the
-  fresh-clone round-trip all PASS on the final bytes.
+- install package (round 4 — parent's binding never-delete design): STAGE +
+  MANIFEST unchanged from the round-2 freeze (`audit/make_stage.sh` output,
+  re-verified 550/550 against this tree); `install/tree-inventory.py` (new,
+  stdlib) records and re-checks a COMPLETE tree inventory — every entry's
+  path, type, mode, size, sha256 and symlink target. `install.sh` now:
+  validates STAGE against MANIFEST before ANY write; claims the backup dir
+  atomically (plain `mkdir`, `-N` suffix — same-second names can never be
+  reused or nested); opens a STATE step journal (INTENT line before every
+  destructive step, DONE after); stages the new payload in a fresh sibling
+  `T.genui-new.<ts>` and verifies the STAGED copy (MANIFEST hashes + file
+  count; bundle bytes for the desktop half); then swaps each target by
+  SAME-VOLUME rename (device numbers asserted first): baseline `mv` → backup,
+  full `INVENTORY.<name>` of the moved baseline, new tree `mv` → target. It
+  stamps the Desktop half exactly the way the installed host computes it
+  (source = the plugin's desktop dir, `sourceMtimeMs` = the plugin.js FILE's
+  mtime in node's own float-ms formula — the round-3 1-ULP fix stands: Python
+  `ns/1e6` diverges from node's `sec*1e3+nsec/1e6` on ~28% of mtimes and a
+  1-ULP-low stamp makes the host republish), keeping `repo`/origin metadata by
+  reading it from the moved baseline too; then verifies every MANIFEST hash,
+  both bundle copies and the stamp invariant at the installed location. ANY
+  failure from the first rename onward AUTO-REVERTS by renaming back (new
+  trees moved to their staging paths, baselines restored), journals `UNDO`,
+  and prints where every tree stands. Zero `rm`/`rmdir`/`-delete` anywhere
+  (case K audits executable lines mechanically). `rollback.sh` first verifies
+  every baseline against its complete INVENTORY (added / removed / TYPE /
+  MODE / CONTENT / SYMLINK drift all refuse BEFORE any change), then moves
+  the current trees aside into a fresh printed
+  `~/.hermes/backups/genui-rolledback-<ts>/` (post-install user edits,
+  additions and permissions survive there byte-exact — the moved-aside paths
+  are reported), renames the baselines back, verifies each restored tree
+  against its INVENTORY again, honors recorded absence (restore-by-move, not
+  by delete), refuses torn/ambiguous journals fail-closed, and annotates the
+  journal so a spent backup cannot be rolled back twice. Rehearsal
+  `install/tests/rehearsal.sh` cases A–K, **22 assertions, all PASS**,
+  against fake `$HOME`s seeded with copies of both REAL live dirs, for BOTH
+  baselines (present and absent): A wholesale swap proven (installed tree ==
+  STAGE; baseline moved complete with symlink + 0700 mode entries proven in
+  the INVENTORY; journal closed); B the installed host's verbatim
+  `materializeDesktopHalf` comparison leaves the fake install untouched
+  (returns null, never reaches `publishDesktopTree`) while the
+  seconds-precision marker control republishes — and the marker equals the
+  host harness's own `statSync` value bit-for-bit, and keeps `repo`;
+  C tampered STAGE refuses with zero writes (no backup, no staging); D
+  collision names claimed fresh (backup `-2`, staging `-1`, decoys untouched);
+  E post-install ADDED/MODIFIED/CHMOD all kept byte-exact in the printed
+  moved-aside dir while the targets come back pristine (diff -r + inventory);
+  F absence restored by rename with the installed bundle bytes kept; G seven
+  backup-tamper/ambiguity kinds each refuse before any change (no tree moved,
+  no rolledback dir claimed) on an independently restored backup per case;
+  H injected failures at the plugins swap-in, the desktop swap-in (the
+  between-the-two-swaps seam), a journal write after both swaps, and the
+  swap seam on an ABSENT baseline — every time: non-zero exit, both trees
+  byte-identical to pristine afterwards, UNDO journaled, candidate payload
+  kept (its bundle bytes verified), and the recommended rollback on a
+  reverted backup refuses "nothing left to restore" without moving anything;
+  I a torn journal (simulated hard kill mid-swap) is recovered completely by
+  the rollback, which leaves the never-displaced tree untouched; J a spent
+  backup refuses a second rollback; K the never-delete / no-restart audit.
+  The round-3 fresh-clone catch (the 1-ULP stamp flake) stays fixed and is
+  re-proven by case B's bit-equality assertion on these bytes.
   Neither script calls launchctl or restarts anything.
 - repro: fresh-clone check — see review metadata.
 
 ## Install (for the parent — the worker installed NOTHING)
 
 1. `install/install.sh` — validates STAGE against MANIFEST.sha256 **before any
-   write**; backs up both live dirs to a freshly claimed
-   `~/.hermes/backups/genui-live-<ts>/` (verified byte-exact against the
-   originals; `EXISTS.txt` records which dirs existed); copies `install/STAGE`
-   over the plugin dir (merge; nothing outside STAGE is deleted); puts the same
-   bundle bytes at `~/.hermes/desktop-plugins/hermes-genui/plugin.js` with a
-   host-accurate stamp (`source` = the plugin's desktop dir, `sourceMtimeMs` =
-   the plugin.js file's mtime computed exactly the way node's `statSync().mtimeMs`
-   does it — bit-for-bit, so the host's startup freshness test never fires);
-   verifies every MANIFEST hash at the installed location and the stamp
-   invariant, then records the post-install tree state for rollback.
+   write**; claims a fresh `~/.hermes/backups/genui-live-<ts>/` and opens its
+   STATE step journal; stages the new payload beside each target as
+   `T.genui-new.<ts>` and verifies the staged copy (every MANIFEST hash + file
+   count for the plugin tree; bundle bytes for the Desktop half); then swaps
+   both targets by same-volume rename: the live tree moves (intact, with every
+   non-repo file it holds — `.git`, caches, strays) into the backup and gets a
+   complete `INVENTORY.<name>` (paths, types, modes, sizes, sha256, symlink
+   targets), and the staged tree renames in. The Desktop half's
+   `.hermes-package.json` is stamped exactly the way the installed host
+   computes it (source = the plugin's desktop dir, `sourceMtimeMs` = the
+   plugin.js file's mtime in node's own float-ms formula, bit-for-bit, so the
+   host's startup freshness test never fires; `repo`/origin kept from the
+   baseline). Then every MANIFEST hash is verified at the installed location
+   and the stamp invariant re-read from disk. ANY failure after the first
+   rename AUTO-REVERTS by renaming back (nothing deleted), journals the undo,
+   and prints every tree's location. Note this is a WHOLESALE swap, not the
+   round-3 merge: the plugin folder after install is exactly STAGE (verified);
+   everything the old folder held stands complete in the backup until you no
+   longer need it.
 2. Restart the gateway + ⌘R (Leo).
-3. Any doubt: `install/rollback.sh` — newest backup, existence-aware (a dir that
-   did not exist before is removed, not left installed), ownership-aware (it
-   REFUSES before touching anything if files were added/removed/modified since
-   the install, and names every drifted path — so a delayed rollback is safe;
-   move the listed user files elsewhere and rerun, or restore by hand from the
-   named backup dir), verified byte-exact after restoring.
+3. Any doubt: `install/rollback.sh` — refuses (before touching anything) a
+   backup whose trees drift from their inventories in ANY way (added, removed,
+   content, type, mode, symlink target) or whose journal is missing/torn;
+   otherwise it MOVES the current trees aside into a printed
+   `genui-rolledback-<ts>/` — every post-install file, edit and permission
+   change survives there byte-exact — renames your originals back, verifies
+   each restored tree against its inventory, restores recorded absence by
+   move-not-delete, and marks the backup spent so a second rollback cannot
+   fire. Nothing is ever deleted; every folder's path is printed.
