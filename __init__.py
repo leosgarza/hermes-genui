@@ -11,6 +11,7 @@ from .core.manifest import NAME
 from .hooks.prompt_section import MAX_CHARS, drawing_rule
 from .hooks.text_fallback import text_only
 from .hooks.tool_photos import note_tool_photos
+from .hooks.media_provenance import media_provenance
 from .hooks import tool_photos
 from .hooks.visual_nudge import visual_nudge
 from .tools import assistant, board_page, photos, tools_for
@@ -39,6 +40,9 @@ def register(ctx):
     ctx.register_hook("pre_llm_call", visual_nudge)
     # Generated images come through Hermes's own image tool, not find_photos; note their https URLs in the same store.
     ctx.register_hook("post_tool_call", note_tool_photos)
+    # Live half: the same door also notes a generated file's absolute local path, which Desktop reads back
+    # through the host's file reader (installed parity: hooks/media_provenance.py). Hooks are a per-name list.
+    ctx.register_hook("post_tool_call", media_provenance)
     # The assistant's change detector holds this plugin's folder: rewrite it in case the plugin moved.
     try:
         assistant.refresh_monitor()
