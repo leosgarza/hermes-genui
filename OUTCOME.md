@@ -190,7 +190,17 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
   N: record-less tree refused; O: whole-tree deletion restored byte-exact from
   the backup; Q: move the file aside → the same rollback then restores pristine
   (refusal is a detour, not a dead end); E/F remain the clean byte-exact and
-  absence controls. Neither script calls launchctl or restarts anything.
+  absence controls. Round-3 fresh-clone round-trip ALSO caught and fixed a
+  latent stamping flake the second freeze had passed by luck: the stamp used
+  Python `st_mtime_ns/1e6`, which lands 1 ULP away from node's
+  `statSync().mtimeMs` (`sec*1e3 + nsec/1e6` in double math) on ~28% of
+  mtimes (measured: diverged on 70 of 250 sampled real mtimes) — when it lands
+  BELOW, the host republishes the desktop tree at startup. The stamp now uses
+  node's exact formula (matched 250/250 sampled mtimes), install.sh verifies
+  bit-equality from disk, and case B asserts the marker equals the host
+  harness's own `fs.statSync` value. Three full rehearsal runs A–Q plus the
+  fresh-clone round-trip all PASS on the final bytes.
+  Neither script calls launchctl or restarts anything.
 - repro: fresh-clone check — see review metadata.
 
 ## Install (for the parent — the worker installed NOTHING)
@@ -202,8 +212,10 @@ the stamp. The parent runs the install; you do the gateway restart and ⌘R.
    over the plugin dir (merge; nothing outside STAGE is deleted); puts the same
    bundle bytes at `~/.hermes/desktop-plugins/hermes-genui/plugin.js` with a
    host-accurate stamp (`source` = the plugin's desktop dir, `sourceMtimeMs` =
-   the plugin.js file's mtime in float milliseconds); verifies every MANIFEST
-   hash at the installed location and the stamp invariant.
+   the plugin.js file's mtime computed exactly the way node's `statSync().mtimeMs`
+   does it — bit-for-bit, so the host's startup freshness test never fires);
+   verifies every MANIFEST hash at the installed location and the stamp
+   invariant, then records the post-install tree state for rollback.
 2. Restart the gateway + ⌘R (Leo).
 3. Any doubt: `install/rollback.sh` — newest backup, existence-aware (a dir that
    did not exist before is removed, not left installed), ownership-aware (it

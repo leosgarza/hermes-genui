@@ -121,8 +121,12 @@ source_dir = os.path.join(plugins, "desktop")
 entry = os.path.join(source_dir, "plugin.js")
 if not os.path.isfile(entry):
     raise SystemExit(f"{entry} is missing after copy")
-# the host compares against fs.statSync(plugin.js).mtimeMs: float milliseconds from the SAME ns clock
-mtime_ms = os.stat(entry).st_mtime_ns / 1_000_000.0
+# The host's freshness test is marker.sourceMtimeMs >= fs.statSync(plugin.js).mtimeMs, and node computes
+# mtimeMs as (double)tv_sec * 1e3 + (double)tv_nsec / 1e6 — NOT total_ns / 1e6. The two expressions can
+# differ by 1 ULP, and if the marker lands 1 ULP BELOW the host's value the host republishes at startup
+# (this exact bug made the fresh-clone rehearsal fail once; pin it bit-for-bit with node's formula):
+st_entry = os.stat(entry)
+mtime_ms = (st_entry.st_mtime_ns // 1_000_000_000) * 1000.0 + (st_entry.st_mtime_ns % 1_000_000_000) / 1_000_000.0
 out = {"package": "hermes-genui", "source": source_dir, "sourceMtimeMs": mtime_ms}
 out.update({k: v for k, v in origin.items() if v is not None})
 if os.path.islink(plugins):
@@ -145,11 +149,12 @@ import json, os
 plugins = os.environ["PLUGINS"]; desktop = os.environ["DESKTOP"]
 marker = json.load(open(os.path.join(desktop, ".hermes-package.json")))
 source_dir = os.path.join(plugins, "desktop")
-mt = os.stat(os.path.join(source_dir, "plugin.js")).st_mtime_ns / 1_000_000.0
+st = os.stat(os.path.join(source_dir, "plugin.js"))
+mt = (st.st_mtime_ns // 1_000_000_000) * 1000.0 + (st.st_mtime_ns % 1_000_000_000) / 1_000_000.0   # node's exact formula
 assert marker["source"] == source_dir, f"marker.source {marker.get('source')!r} != {source_dir!r}"
-assert marker["sourceMtimeMs"] >= mt, f"marker {marker['sourceMtimeMs']} < file {mt} — the host would republish"
+assert marker["sourceMtimeMs"] == mt, f"marker {marker['sourceMtimeMs']!r} != the host's mtimeMs {mt!r} (a 1-ULP gap republishes)"
 assert bool(marker.get("linked")) == os.path.islink(plugins), "marker.linked disagrees with the real tree"
-print(f"stamp fresh: sourceMtimeMs {marker['sourceMtimeMs']!r} >= plugin.js mtimeMs {mt!r}")
+print(f"stamp exact: sourceMtimeMs {marker['sourceMtimeMs']!r} == the host's plugin.js mtimeMs {mt!r}")
 PY
 
 # --- 6. record the post-install state, so rollback only ever touches what THIS install wrote -------

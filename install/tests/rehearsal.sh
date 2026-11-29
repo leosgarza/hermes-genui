@@ -63,6 +63,15 @@ ok "A good install: bundle bytes equal STAGE in both dirs; manifest verifies"
 node "$HERE/host-freshness.mjs" "$HA" > "$WORK/B.json" || bad "B: host logic would REPUBLISH the installed tree: $(cat "$WORK/B.json")"
 grep -q '"republished": false' "$WORK/B.json" || bad "B: republished flag wrong"
 grep -q '"returnedTarget": null' "$WORK/B.json" || bad "B: the host would still touch the tree"
+# the stamp must be the host's value BIT-FOR-BIT: a 1-ULP divergence (seconds, or total-ns/1e6 rounding)
+# makes the host's own >= test flip on some mtimes. Pin equality, not just "fresh this time".
+python3 - "$WORK/B.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["markerSourceMtimeMs"] == d["hostFileMtimeMs"], \
+    f"marker {d['markerSourceMtimeMs']!r} != host mtimeMs {d['hostFileMtimeMs']!r} — not bit-exact"
+PY
+[ "$?" = 0 ] || bad "B: the desktop-half stamp is not the host's exact mtimeMs"
 MB="$HA/.hermes/desktop-plugins/hermes-genui/.hermes-package.json"
 cp "$MB" "$WORK/B-marker-backup"
 # the OLD defect, reproduced: a SECONDS-precision marker against the host's ms comparison

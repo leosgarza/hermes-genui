@@ -164,15 +164,20 @@ python3 audit/inventory.py
 ./install/tests/rehearsal.sh
 ```
 
-## Install package notes (round 2)
+## Install package notes (rounds 2–3)
 
 * `install/install.sh` validates the WHOLE STAGE against MANIFEST before any
   write; claims the backup atomically (plain `mkdir`, `-N` collision suffix);
   verifies the backup against the live originals before modifying anything;
   records existence in `EXISTS.txt`; stamps the desktop half with
-  `source=<plugins>/desktop` and `sourceMtimeMs=<plugin.js file mtime in float ms>`
-  exactly as the installed host computes it; and re-checks the host's freshness
-  invariant from disk before printing success.
+  `source=<plugins>/desktop` and `sourceMtimeMs=<the plugin.js mtime as node
+  computes statSync().mtimeMs: (double)sec*1e3 + (double)nsec/1e6 — bit-for-bit;
+  the naive total-ns/1e6 rounding diverges from node on ~28% of mtimes (1 ULP)
+  and would make the host republish>`, and re-checks equality against that
+  formula from disk before printing success. Case B additionally pins the
+  marker value to be EXACTLY the host harness's own `fs.statSync` mtimeMs.
+  After verification it records the post-install state of both trees
+  (`<sub>.INSTALLED`) inside the backup.
 * `install/rollback.sh` refuses a backup without an existence record, verifies
   the backup's own bytes before any destructive step, refuses BEFORE touching
   anything when either live tree drifted from the post-install state recorded
