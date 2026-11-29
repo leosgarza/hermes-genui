@@ -74,7 +74,11 @@ def test_manifest_declares_exactly_what_register_registers():
 
     ctx = Ctx()
     plugin.register(ctx)
-    assert flow_list("provides_hooks") == ctx.hooks
+    # The manifest names every hook the plugin uses; register may hang MORE THAN ONE observer on a
+    # hook name (installed parity: post_tool_call watches for https URLs AND for generated local paths —
+    # Hermes keeps a per-name LIST, verified in hermes_cli.plugins_context._track_callback).
+    assert sorted(set(flow_list("provides_hooks"))) == sorted(set(ctx.hooks))
+    assert ctx.hooks.count("post_tool_call") == 2, "note_tool_photos + media_provenance both observe"
 
 
 def test_the_photo_keys_are_optional_secrets_in_the_settings_form():

@@ -579,7 +579,16 @@ const rest = (path: string, init?: { method?: string; body?: unknown }) =>
 
 // THE REAL PLUGIN, registered the way the app registers it: one ctx, two contributions.
 const regs: any[] = [];
-plugin.register({ register: (r: any) => { regs.push(r); }, rest });
+// The CURRENT host ctx also carries a plugin-scoped setInterval (verified in
+// app.asar.unpacked/dist/assets/capabilities-BfWZwSQW.js) — the live clock ticker registers through it.
+plugin.register({
+  register: (r: any) => { regs.push(r); },
+  rest,
+  setInterval: (fn: () => void, ms: number) => {
+    const id = globalThis.setInterval(fn, ms);
+    return () => globalThis.clearInterval(id);
+  },
+});
 window.__areas = regs.map((r) => String(r.area));
 const shelf = regs.find((r) => String(r.area) === "chat.empty");
 window.__shelf = Boolean(shelf && typeof shelf.data?.render === "function");
@@ -696,14 +705,22 @@ class TestNewChatShelf:
         with chrome_page(shelf_bundle, None, door_url) as p:
             cdp = p.cdp
             # The REAL plugin registered both halves, and the chat.empty half is render-shaped.
-            assert sorted(cdp.js("window.__areas")) == sorted(["transcript.directives", "chat.empty"])
+            # The branch additionally registers Today (a "routes" contribution + "sidebar.nav");
+            # the installed pair must be exactly there, nothing unexpected beyond Today.
+            areas = set(cdp.js("window.__areas"))
+            assert {"transcript.directives", "chat.empty"} <= areas
+            assert areas <= {"transcript.directives", "chat.empty", "routes", "sidebar.nav"}
             assert cdp.js("window.__shelf") is True
             # A boardless page: no transcript drew, no pin stands — only the host-level entry.
             assert cdp.js("document.querySelector('.hb-tag') === null") is True
             wait_js(cdp, "document.querySelector('.hb-lib-entry') !== null", 15)
             assert cdp.js("document.querySelector('.hb-pin') === null") is True
-            # an unopened shelf costs the door NOTHING — not one request.
-            assert cdp.js("window.__net.length") == 0
+            # an unopened shelf costs the door NOTHING — not one request. (The branch's Today route
+            # registers alongside the shelf and syncs its head/pages at mount — those are Today's own
+            # reads, pinned by the Today lane; the LIBRARY and BOARD doors stay at zero here.)
+            net = cdp.js("JSON.stringify(window.__net)")
+            shelf_reads = [u for u, _ in json.loads(net) if not any(f in str(u) for f in ("/dashboard/head", "/pages"))]
+            assert shelf_reads == [], f"the boardless shelf knocked the door: {shelf_reads}"
 
             # Keyboard-first: a real Tab reaches the entry, a trusted Enter opens the shelf.
             reached = False

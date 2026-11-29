@@ -375,11 +375,13 @@ type Scale = { min: number; max: number };
  *  a line chart -> left fits the values, right null;
  *  a scatter of mileage 9-62 against price 1.2-24.6 -> x ~6 to ~66, left ~0.5 to ~28. */
 export function chartScales(spec: ChartSpec, bands: (Band | null)[][] | null): { left: Scale; right: Scale | null; x?: Scale } {
-  if (spec.type === "scatter") {
+  if (spec.type === "scatter" && spec.series.some((s) => s.points?.length)) {
     const drawn = scatterPoints(spec.series);
     return { left: scaleFor(drawn.map((p) => p.y), false), right: null,
       x: scaleFor(drawn.map((p) => p.x), false) };
   }
+  // Live parity: the INSTALLED scatter carries plain values per x label, not points. Its scale is the
+  // ordinary up-and-down one below — exactly how the installed tree sized dots over the categories.
   if (bands) {
     const ends = bands.flat().flatMap((b) => (b === null ? [] : [b.from, b.to]));
     return { left: scaleFor(ends, true), right: null };

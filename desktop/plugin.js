@@ -1514,7 +1514,7 @@ function missingLabels(spec) {
   return spec.x.filter((_, i) => spec.series.every((s) => s.data[i] === null || s.data[i] === void 0)).map(String);
 }
 function chartScales(spec, bands) {
-  if (spec.type === "scatter") {
+  if (spec.type === "scatter" && spec.series.some((s) => s.points?.length)) {
     const drawn = scatterPoints(spec.series);
     return {
       left: scaleFor(drawn.map((p) => p.y), false),

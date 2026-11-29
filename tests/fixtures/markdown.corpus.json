@@ -495,7 +495,7 @@
     ]
    }
   ],
-  "expected": "**Picks**\n![One](https://a.org/1.jpg) [Wikimedia]\nMade"
+  "expected": "**Picks**\n![One](https://a.org/1.jpg) [Wikimedia]\nMade (generated image)\nGenerated image"
  },
  {
   "name": "include",

@@ -138,8 +138,9 @@ function readStructuredTable(raw: any, here: Trail, caption: string | undefined)
   // without the word keeps reading exactly the way #41 reads it (which disambiguates a repeated id instead).
   const typedColumns = Array.isArray(raw.columns)
     && raw.columns.every((column: any) => isObject(column) && plain(column.id, 40));
-  // Live parity: four installed boards carry the OLD interactive shape — plain string columns and rows as
-  // cell lists. readStructuredColumns already names such columns c0..cN (ids the tick, the row key and the
+  // Live parity: installed boards carry the OLD interactive shape — plain string columns and rows as
+  // cell lists (verified in the live store: board 75dfe8a3). readStructuredColumns already names such
+  // columns c0..cN (ids the tick, the row key and the
   // message carry), so the shape works as shipped: it is accepted, and only truly broken columns — neither
   // typed ids nor readable names — are still refused with the newer words.
   const legacyColumns = Array.isArray(raw.columns) && raw.columns.length > 0
