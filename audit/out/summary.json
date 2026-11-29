@@ -1,0 +1,20 @@
+{
+  "bundle_sha256": {
+    "live": "c70e903d9978b21c042bb80f50b619e700240849d4f384bea0b91613b7d76fad",
+    "a0d7f39": "b82901d97bd18fdc2faf4fb46d2ea8e840315d0ff2e2ce7be52bac739bb5874b",
+    "candidate": "4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824"
+  },
+  "file_outcomes": {
+    "L": 17,
+    "I": 59,
+    "D": 56,
+    "E": 1,
+    "W": 196
+  },
+  "live_files_total": 329,
+  "missing_live_registry_names": [],
+  "missing_live_classes": [],
+  "missing_live_rest_paths": [],
+  "missing_live_python_routes": [],
+  "unclassified_files": []
+}

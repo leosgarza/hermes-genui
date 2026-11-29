@@ -11,35 +11,73 @@ the tick-and-filter tables, and a few older boards' shapes (plain histograms,
 scatter over labels). This package puts all of those back **and** keeps the two
 new things you asked for: the rail of many panes and the phases path block.
 
+The review round (Terra, 2026-11-29) asked for three things, and all three are
+closed here rather than argued around:
+1. **No exceptions left.** The two class names the branch had replaced by newer
+   designs (`hb-bare`, the tile scrim) were re-checked against this card's own
+   rule — live wins unless the difference *is* the rail/phases change, and
+   neither of these was. Both are now genuinely back: every block again sits in
+   its one stable placement root (placement flips are class changes, never
+   remounts — exactly how your installed boards behave today), and photo tiles
+   carry the installed full-bleed fade again, on top of the newer caption
+   darkening. Two more live sentences that had vanished from the model's
+   guidance (plain-board discipline; the compare-recipe's bar-chart rule) are
+   restored verbatim too.
+2. **The installer is honest before it is dangerous.** It now validates the
+   entire staged package *before writing anything*, claims its backup folder
+   atomically (two installs in the same second cannot collide or nest), verifies
+   the backup against your live files *before touching them*, remembers which
+   folders existed so a rollback restores a missing folder to *absence*, and
+   writes the Desktop sync stamp in the exact unit and from the exact file the
+   installed Hermes host compares against — proven by running the host's own
+   verbatim comparison code against a fake install (a fake install no longer
+   makes the host republish; the old stamp did).
+3. **The inventory is complete and reproducible.** `audit/inventory.py`
+   regenerates every table from the live dir + git; `audit/out/` carries the
+   full per-file comparison (all 329 live files), the complete block-name /
+   registration / REST / `hb-*`-class enumerations for live, the fork tip and
+   the candidate, and a machine-checked close-out: **zero live markers missing
+   in every category, zero files unclassified.**
+
 It was proven in four ways, all on this machine:
-- every feature marker the installed bundle has is in the candidate bundle
-  (two classes deliberately replaced by newer reviewed designs — written down);
+- every feature marker the installed bundle has is in the candidate bundle —
+  none missing, no supersession exceptions (tables in `audit/out/`);
 - your real old boards, copied untouched from your live store, pass the real
-  validator and draw in a real Chrome (PNG in this freeze: `evidence-r4/`);
+  validator and draw in a real Chrome (PNGs in this freeze: `evidence-r5/`);
 - the Library shelf draws, opens, and the new chat costs the door nothing until
   it is opened — the same real-Chrome witnesses the accepted lane ran;
-- the whole test suite — web (1170), Python (see MANIFEST note below), ruff —
-  runs green, and the bundle rebuilds byte-identical every time.
+- the whole test suite — web, Python, ruff — runs green, the bundle rebuilds
+  byte-identical every time, and the marker audit re-runs against the final
+  bytes with the exit-0 close-out above.
 
 **Nothing was installed.** `~/.hermes/plugins/hermes-genui` and
 `~/.hermes/desktop-plugins/hermes-genui` were only read. The freeze includes a
 staged copy (`install/STAGE`), an `install.sh` that backs both live dirs up first
 and verifies every hash, and a `rollback.sh` that restores the newest backup
-byte-exactly. Both scripts were rehearsed against a fake `$HOME` holding copies
-of your live dirs — install verified, rollback byte-exact against pristine,
-tampered STAGE refuses with exit 1. The parent runs the install; you do the
-gateway restart and ⌘R.
+byte-exactly. Both scripts were rehearsed (`install/tests/rehearsal.sh`, cases
+A–G all PASS) against a fake `$HOME` holding copies of your live dirs: install
+verified; rollback byte-exact against pristine; absence restored where a folder
+had not existed; tampered STAGE refuses with **zero writes** (both live trees
+unchanged, no backup dir even claimed); corrupt or record-less backups refuse
+before touching anything; and the installed host's own freshness logic accepts
+the stamp. The parent runs the install; you do the gateway restart and ⌘R.
 
 ## Branch and provenance
 
 - Branch `feat/storyboard-live`, from `a0d7f39` (accepted rail + phases tip).
 - Final bundle: `desktop/plugin.js` sha256
-  `1ed18317391266a9fd622762001568980328370f1d0cda7b8d70e323bab7f7eb`,
+  `4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824`,
   built twice, byte-identical (`npm run build` in `web/`, esbuild, no minify).
+  It replaces the round-1 freeze bytes `1ed18317…f7eb` (the difference is
+  precisely the hb-bare / hb-tile-shade port) and the earlier `1e37a198…`.
 - The installed bundle it must not lose: `c70e903d9978b21c…` (both live dirs,
   read-only).
+- Reproducible commands (web suite, Python suite, ruff, audit, rehearsal):
+  `LIVE-INVENTORY.md` §6. The Python line now includes `--with uvicorn`, which
+  the library Chrome suites import — the CI workflow and CONTRIBUTING carried
+  the deficient line and were fixed in this round.
 
-## What was ported (each its own commit; live won unless ruled superseded)
+## What was ported (each its own commit; live won everywhere the card required it)
 
 1. **Library vertical** — `host/LibraryChrome.tsx`, the `chat.empty` shelf
    registration (`origin/local-full-stack` @ `7e04bc5`), pin/library chrome on
@@ -78,46 +116,74 @@ gateway restart and ⌘R.
    board is expanded (the branch had hidden it "for now"): the menu moves beside
    the close control (`.hb-export-dialog`), the corner layer rides inside the
    dialog host; the branch's corner geometry (GLOBAL stack) is kept for inline.
+9. **Round-2 ports (review round 1, LIVE-INVENTORY §3 rows 9–12)** — the
+   installed Round-4 placement scheme (`hb-bare` roots, `display: contents`,
+   the row-cell/overlay/library pass-through CSS pairs, and the slot/export
+   unwraps the installed scan had); the installed full-bleed tile scrim
+   (`hb-tile-shade` span + its verbatim gradient rule, the caption darkening
+   kept); live's system-prompt discipline sentence; live's compare-recipe
+   bar-chart rule.
 
-Superseded by design, not ported (each pinned by the branch's own tests, §1/§3 of
-LIVE-INVENTORY.md): `hb-bare` (wrapper-free placement + slot identity), full-bleed
-`hb-tile-shade` (text-local darkening from tiles-readability-fix), the web-side
-`lib/markdown.ts` exporter (the one host writer replaced it, same words from
-Python).
+## Verification ledger (final HEAD, bundle `4a37b5a4…`)
 
-## Verification ledger (final HEAD, bundle `1ed18317…`)
-
-- web: `npx vitest run` → 109 files / 1170 tests green; `npx tsc --noEmit` clean.
-- python: full suite `pytest -c tests/pytest.ini --rootdir=tests tests` →
-  **1651 passed, 2 skipped, exit 0**; the single `test_prompts_file.py` catalog
-  string check passes because the `describe()` budget was left alone (the five
-  new show_blocks words live in its parameter description, not the catalog).
-- ruff (`E,F,W,UP,PTH`, line 120, excluding web): clean.
-- bundle: built twice byte-identical (`1ed18317391266a9…f7eb`, matching HEAD);
-  marker audit re-run against these final bytes vs the installed bundle in
-  LIVE-INVENTORY.md §1/§4 (0 missing registrations/REST/strings; 2 class families
-  ruled superseded).
+- web: `npx vitest run` → 109 files / 1170 tests green (with the Round-4
+  placement + scrim port in the tree); `npx tsc --noEmit` clean.
+- python: full suite `uv run --no-project -q --with pytest --with httpx
+  --with fastapi --with psutil --with uvicorn pytest -c tests/pytest.ini
+  --rootdir=tests tests` → **1651 passed, 2 skipped, exit 0** (final tree,
+  bundle pin re-frozen inside it — the host-pipeline test loads exactly the
+  candidate bytes).
+- ruff (`E,F,W,UP,PTH`, line 120): clean over the tracked tree (web excluded,
+  per project rule).
+- bundle: built twice byte-identical (`4a37b5a49da695b1…14824`, matching HEAD);
+  the frozen-bytes pin in `tests/test_library_host_integration.py` re-pinned to
+  it, so the host-pipeline test loads exactly these bytes.
+- marker audit (`python3 audit/inventory.py`, exit 0): against the installed
+  bundle — 0 missing registrations, 0 missing registry names, 0 missing `hb-*`
+  classes, 0 missing bundle REST literals, 0 missing plugin_api doors; the
+  two round-1 exceptions are gone (ported, rows 9–10 above). All 329 live files
+  classified with behavior + disposition; zero unclassified, zero outcome drift.
 - real Chrome: shelf (28-test suite green), rail 16-pane draw
-  (`evidence-r4/rail-16-wide.png`/`-narrow.png`), phases 8-step draw
-  (`evidence-r4/phases-8-wide.png`/`-narrow.png`), live boards validated by the
-  real door and drawn (`evidence-r4/old-live-cards-board.png` 1074bee3,
+  (`evidence-r5/rail-16-wide.png`/`-narrow.png`), phases 8-step draw
+  (`evidence-r5/phases-8-wide.png`/`-narrow.png`), live boards validated by the
+  real door and drawn (`evidence-r5/old-live-cards-board.png` 1074bee3,
   `old-live-charts-board.png` 6eb10bba — scatter dots inside the plot, the
   y-scale fix proven, `old-live-table-board.png` 75dfe8a3), the shelf pinned,
   opened and reopened live (`shelf-open.png`, `shelf-reopened.png`), drill-down +
-  cluster suites green (15 tests).
-- repro: `git clone --shared` of this tree, `HEAD^{tree}` compared (see metadata).
-- install rehearsal (fake `$HOME` seeded with copies of both live dirs):
-  install.sh exit 0 with 550 files hash-verified, installed bundle bytes equal
-  the candidate in BOTH dirs; rollback.sh restores both dirs byte-exactly vs
-  pristine copies; tampered STAGE → exit 1; neither script calls launchctl or
-  restarts anything.
+  cluster suites green. All nine PNGs re-captured from the FINAL bundle bytes
+  are BYTE-IDENTICAL to the round-1 freeze's (`cmp` clean on all nine): the
+  Round-4 placement roots draw boxless in real Chrome and the restored tile
+  scrim touches none of these scenes — the port changed zero pixels. (The
+  scrim's own effect is pinned by the Tiles computed-style test, which now
+  asserts the live-parity pair.)
+- install package: STAGE + MANIFEST regenerated from the final HEAD by
+  `audit/make_stage.sh` (tracked tree minus this card's own deliverables);
+  `install/tests/rehearsal.sh` cases A–G **all PASS** against fake `$HOME`s
+  seeded with copies of both REAL live dirs — including case B: the installed
+  host's verbatim `materializeDesktopHalf` comparison
+  (`install/tests/host-freshness.mjs`, extracted from
+  `/Applications/Hermes.app/…/electron-main.mjs:20728–20830`) leaves the fake
+  installation untouched (returns null, never reaches `publishDesktopTree`),
+  while the seconds-precision marker (the old defect) makes the same host code
+  republish — the control that proves the harness bites. Tampered STAGE:
+  refused before ANY write, both trees byte-unchanged, no backup dir claimed.
+  Same-second backup names: never reused or nested (atomic `mkdir`, `-N`
+  suffix; pinned with a date shim). Rollback: restores recorded absence,
+  refuses record-less/corrupt backups before any change, byte-exact + `diff -r`
+  verified after. Neither script calls launchctl or restarts anything.
+- repro: fresh-clone check — see review metadata.
 
 ## Install (for the parent — the worker installed NOTHING)
 
-1. `install/install.sh` — backs up both live dirs to
-   `~/.hermes/backups/genui-live-<ts>/`, copies `install/STAGE` over the plugin
-   dir (merge; nothing outside STAGE is deleted), puts the same bundle bytes at
-   `~/.hermes/desktop-plugins/hermes-genui/plugin.js`, refreshes the package
-   stamp's source mtime, verifies every MANIFEST hash at the installed location.
+1. `install/install.sh` — validates STAGE against MANIFEST.sha256 **before any
+   write**; backs up both live dirs to a freshly claimed
+   `~/.hermes/backups/genui-live-<ts>/` (verified byte-exact against the
+   originals; `EXISTS.txt` records which dirs existed); copies `install/STAGE`
+   over the plugin dir (merge; nothing outside STAGE is deleted); puts the same
+   bundle bytes at `~/.hermes/desktop-plugins/hermes-genui/plugin.js` with a
+   host-accurate stamp (`source` = the plugin's desktop dir, `sourceMtimeMs` =
+   the plugin.js file's mtime in float milliseconds); verifies every MANIFEST
+   hash at the installed location and the stamp invariant.
 2. Restart the gateway + ⌘R (Leo).
-3. Any doubt: `install/rollback.sh` — newest backup, byte-exact, verified.
+3. Any doubt: `install/rollback.sh` — newest backup, existence-aware (a dir that
+   did not exist before is removed, not left installed), verified byte-exact.
