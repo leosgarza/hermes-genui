@@ -136,7 +136,7 @@ Say the new type is `gauge`.
 ## Checks
 
 ```
-uv run --no-project -q --with pytest --with httpx --with fastapi --with psutil pytest -c tests/pytest.ini --rootdir=tests tests
+uv run --no-project -q --with pytest --with httpx --with fastapi --with psutil --with uvicorn pytest -c tests/pytest.ini --rootdir=tests tests
 uvx ruff check --select E,F,W,UP,PTH --line-length 120 --exclude web .
 cd web && npx vitest run && npx tsc --noEmit && npm run build
 ```
