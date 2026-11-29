@@ -28,6 +28,7 @@ For one stock in depth, use `stock-dashboard`; for 5 or more options, a ranked `
    - For stocks, include `{"type": "include", "id": "<market_history id>"}`; do not duplicate its price cards or chart.
    - Tabs are optional deep dives for substantial unique detail, never a home for essential tradeoffs.
    - Use sourced `kpis` only when useful, and charts only for real comparable trends that matter.
+     Never one small bar chart per metric: the table already compares them.
    - State the verdict once, after tradeoffs. Reserve callouts for material risks. Avoid repeating the board in prose.
    - Use concise text or a numbered checklist for short next steps, not decorative cards or a second large board.
 4. **Reply** with one sentence, then the tag on its own line.
