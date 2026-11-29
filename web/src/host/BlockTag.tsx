@@ -35,10 +35,13 @@
 // version word the store answers; no new endpoint, no new model-facing word) every 60 s while the document is
 // visible, and at once on window focus or on visibility→visible. A newer answer takes the poke's own path: the
 // envelope refetches and commits onto the SAME mounted subtree (carryBlocks + the state door), so the reader's
-// tabs, sliders, ticks and scroll ride through; an unchanged answer re-renders nothing; a door that misses
-// keeps the board silently (and after three misses the beat rests five minutes until a success returns it);
-// a hidden page asks nothing at all. A board the door never addresses (a one-shot surface, no REST) and a
-// version the reader reached back into keep drawing exactly what they always drew.
+// tabs, sliders, ticks and scroll ride through; an unchanged answer re-renders nothing; a refresh that fails
+// end to end — a door that says nothing or a board that never lands — keeps the view silent, and three such
+// refreshes rest the beat for five minutes until a commit returns it. A swap is DONE (and the quiet word said)
+// only when the new bytes are actually on screen; a page that hides mid-answer fetches nothing in the dark and
+// applies the held swap when it shows. A hidden page asks nothing at all. A board the door never addresses (a
+// one-shot surface, no REST) and a version the reader reached back into keep drawing exactly what they always
+// drew.
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Blocks } from "../core/Blocks";
 import * as boards from "../core/boardRoster";
@@ -155,6 +158,16 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // same reason the load effect leaves it out of its deps (one stable door behind per-render closures).
   const versionRef = useRef<number | null>(null);
   const restRef = useRef(actions.rest);
+  // The sentinel's two pieces of word that must outlive its closures: the version an armed swap must see
+  // COMMITTED before anything counts as done (and before the quiet word may be said), and how many whole
+  // refreshes in a row never landed. Both are per-view, reset whenever the sentinel re-arms or the tag
+  // re-addresses; the commit path in the load effect above settles them the instant a drawing lands.
+  const swapArmed = useRef<number | null>(null);
+  const pollFails = useRef(0);
+  // The sentinel's own beat, reachable from the commit path: a commit that RESOLVES the backoff question
+  // (a whole refresh actually succeeded) hurries a resting beat back onto the healthy cadence — recovery is
+  // owed to the success, not to the timer that was set before it landed.
+  const pollBeat = useRef<{ hurry: () => void } | null>(null);
   versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
   restRef.current = actions.rest;
   if (previousId.current !== id) {
@@ -167,6 +180,8 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     setLive({});
     setHintAt(0);
     drawn.current = null;
+    swapArmed.current = null;
+    pollFails.current = 0;
   }
 
 
@@ -239,11 +254,23 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
             if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
             drawn.current = blocks;
+            const done = committedVersion(data, boardVersion, viewing);
             setState({ kind: "drawn", blocks, stored: envelope,
-              version: committedVersion(data, boardVersion, viewing),
+              version: done,
               align: boardAlign, textAlign: boardTextAlign, followUps: boardFollowUps,
               asOf: boardAsOf, boardLive: boardLiveWord, density: boardDensity,
               palette: boardPalette, motion: boardMotion });
+            // The living refresh's landing word (round 2): a commit that names the version the sentinel
+            // armed IS the whole refresh succeeding — and ONLY now. At this instant, on this path, the
+            // failure count resets, the quiet word is said over bytes that truly moved, and a resting
+            // beat is hurried back to its cadence: recovery is owed to the success, not to the clock.
+            // (Doing it in a passive effect would flush too late: the act window has already moved on.)
+            if (viewing === null && swapArmed.current !== null && done !== null && done >= swapArmed.current) {
+              swapArmed.current = null;
+              pollFails.current = 0;
+              setHintAt(Date.now());
+              pollBeat.current?.hurry();
+            }
             // Only the LIVE answer says what this address IS now: the live row and the roster's word about
             // the address speak of the current version, whatever older one is being looked at.
             if (viewing === null) {
@@ -292,47 +319,74 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // answers; no new endpoint, no new model-facing word), on a 60 s beat while the document is visible, and at
   // once on window focus or on visibility→visible. A newer answer steps the PROVEN in-place path: it bumps the
   // same refresh counter a poke uses, and the load effect above refetches the envelope and commits it onto
-  // this very subtree (carryBlocks + the state door — same elements, same answers). An unchanged answer sets
-  // nothing: no re-render. A door that misses keeps the board silently, and after three misses in a row the
-  // beat rests for five minutes until the next success returns it. While the page hides, no request leaves;
-  // becoming visible asks once. A surface WITHOUT the door (a one-shot board, a preview) never arms, and a
-  // reader who reached back into an older version is never overwritten under their eyes.
+  // this very subtree (carryBlocks + the state door — same elements, same answers). The swap is only DONE
+  // when the committed drawing actually names the armed version: the quiet word and the failure count both
+  // answer to the COMMIT, never to the ask (round 2). A refresh that never lands — a door that says nothing,
+  // or a board fetch that dies after one that didn't — counts as one failure, and after three in a row the
+  // beat rests for five minutes until a complete refresh succeeds. While the page hides nothing is asked and
+  // nothing is fetched: an answer that lands into a hidden page is HELD, and its swap is applied the moment
+  // the page shows again. And the whole sentinel dies with its view: an answer that arrives after the board
+  // unmounts, re-addresses, or steps back into an archived version changes nothing and schedules nothing.
+  // A surface WITHOUT the door (a one-shot board, a preview) never arms, and a reader who reached back into
+  // an older version is never overwritten under their eyes.
   useEffect(() => {
     if (streaming || !validId || role !== "home" || viewing !== null) return;
     if (state.kind !== "drawn" || !actions.rest) return;
     const boardId = id as string;
     const askPath = `/blocks/${boardId}/versions`;
     let timer = 0;
-    let failures = 0;
     let inFlight = false;
-    let swap: { version: number; at: number } | null = null;
+    let cancelled = false;                // after cleanup this closure owns NOTHING: no asks, no state, no timers
+    let cycleAt = 0;                      // when the armed swap went onto the wire (its whole-refresh clock)
+    let deferred: number | null = null;   // a newer version learned while hidden: swap when the page shows
+    swapArmed.current = null;             // a fresh arm: this view has nothing on the wire and no history
+    pollFails.current = 0;
     const visible = () => document.visibilityState !== "hidden";
-    const schedule = () => {
+    const hurry = () => {              // a complete refresh succeeded: the beat returns to its healthy cadence
+      if (cancelled) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(tick, failures >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+      timer = window.setTimeout(tick, POLL_MS);
+    };
+    pollBeat.current = { hurry };
+    const schedule = () => {
+      if (cancelled) return;              // a resolved ask may NOT re-arm a dead effect
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, pollFails.current >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+    };
+    const armSwap = (v: number) => {      // the poke's own path: the load effect refetches and commits in place
+      swapArmed.current = v;
+      cycleAt = Date.now();
+      setRefresh((r) => r + 1);
     };
     async function check() {
       const door = restRef.current;
-      if (!door || inFlight || !visible()) return;
+      if (cancelled || !door || inFlight || !visible()) return;
       const asked = versionRef.current;
       if (asked === null) return;  // a drawing that names no version has nothing to compare against
-      if (swap !== null) {
-        if (asked >= swap.version) swap = null;            // the swap landed: ordinary checks again
-        else if (Date.now() - swap.at < POLL_MS) return;   // a swap is still on the wire: do not double-ask
-        else swap = null;                                  // it did not land (a dead fetch): the next beat asks
+      if (swapArmed.current !== null && asked >= swapArmed.current) swapArmed.current = null;  // landed
+      if (deferred !== null) {            // the page hid over the answer and shows again: apply the held swap
+        const v = deferred;
+        deferred = null;
+        if (v > asked) armSwap(v);        // no re-ask: the newer version is already known
+        return;
+      }
+      if (swapArmed.current !== null) {
+        if (Date.now() - cycleAt < POLL_MS) return;  // the swap is still on the wire: do not double-ask
+        // A whole refresh that never committed: the door named a newer board and that board never reached
+        // the screen. THAT is the miss to count — the ask alone says nothing about the view.
+        swapArmed.current = null;
+        pollFails.current += 1;
       }
       inFlight = true;
       let answer: unknown;
       try { answer = await door(askPath); } catch { answer = undefined; }
+      if (cancelled) return;              // the answer belongs to a view that no longer exists
       inFlight = false;
       const stored = storedVersion(answer);
-      if (stored === null) { failures += 1; return; }  // said nothing: keep the board, silently
-      failures = 0;
-      if (stored > asked) {
-        swap = { version: stored, at: Date.now() };
-        setHintAt(Date.now());        // a quiet word for an update that actually moved the board in place
-        setRefresh((r) => r + 1);     // the poke's own path: the load effect refetches and commits in place
-      }
+      if (stored === null) { pollFails.current += 1; return; }  // said nothing: keep the board, silently
+      if (stored <= asked) { pollFails.current = 0; return; }   // complete quiet beat: the door answered, nothing to move
+      if (!visible()) { deferred = stored; return; }  // hidden over the wire: nothing fetches in the dark; hold the swap
+      armSwap(stored);
     }
     function tick() { void check().then(schedule); }  // a hidden beat asks nothing; it just waits again
     const nowCheck = () => {
@@ -345,6 +399,8 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     document.addEventListener("visibilitychange", onVisibility);
     schedule();
     return () => {
+      cancelled = true;
+      pollBeat.current = null;
       window.clearTimeout(timer);
       window.removeEventListener("focus", nowCheck);
       document.removeEventListener("visibilitychange", onVisibility);

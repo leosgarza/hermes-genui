@@ -35,10 +35,14 @@ vi.mock("../core/Blocks", async (importOriginal) => {
 type Door = { boards: Map<string, unknown>; state: Map<string, Record<string, unknown>>; puts: unknown[][];
   calls: string[]; loads: string[];
   // The failure levers: N more version checks answered with nothing, and the board fetch itself can die.
-  failVersions: number; failLoad: "reject" | "answerless" | null };
+  failVersions: number; failLoad: "reject" | "answerless" | null;
+  // The RACE lever (round 2): the next N version asks park unresolved until the test hands them an answer —
+  // the window between an ask and its answer, in a test's hands (unmount, hide, or move while it is open).
+  holdVersions: number; pendingVersions: ((answer: unknown) => void)[] };
 
 function door(): Door {
-  return { boards: new Map(), state: new Map(), puts: [], calls: [], loads: [], failVersions: 0, failLoad: null };
+  return { boards: new Map(), state: new Map(), puts: [], calls: [], loads: [],
+    failVersions: 0, failLoad: null, holdVersions: 0, pendingVersions: [] };
 }
 
 afterEach(() => {
@@ -78,7 +82,12 @@ function restFor(d: Door): Rest {
     if (parts[3] === "state") return { state: d.state.get(id) ?? {} };
     if (parts[3] === "versions") {
       // The living-refresh sentinel's door: GET /blocks/{id}/versions. The fixture rows already speak the
-      // door's answer shape (current first, flagged); the door answers nothing while the lever is down.
+      // door's answer shape (current first, flagged); the door answers nothing while the lever is down,
+      // and parks the next asks unresolved while the race lever is up (releaseVersions answers them).
+      if (d.holdVersions > 0) {
+        d.holdVersions -= 1;
+        return new Promise((resolve) => { d.pendingVersions.push(resolve); });
+      }
       if (d.failVersions > 0) { d.failVersions -= 1; return { error: "not found" }; }
       return { versions: (d.boards.get(`${id}.versions`) as unknown[] | undefined) ?? [] };
     }
@@ -116,15 +125,24 @@ function mountTag(id: string, d: Door, scope = "s1") {
 }
 
 /** An external write at the SAME address, exactly as store.update leaves it: version +1, stamped, and the
- *  superseded version archived beside it — told in the door's /versions shape (current row first, older
- *  rows kept for the reach-back routes the same fake serves). */
+ *  board that WAS current archived whole in the sidecar (core/store.py update(): every superseded version
+ *  keeps its bytes — including the original v1). Told in the door's /versions shape (current row first,
+ *  older rows kept for the reach-back routes the same fake serves). */
 function bumpAt(d: Door, id: string, blocks: unknown[]) {
   const prev = d.boards.get(id);
   const archive = (d.boards.get(`${id}.versions`) as { version: number; board: unknown }[] | undefined) ?? [];
   const next = versionWord(prev) + 1;
   const stamp = `2026-11-29T10:0${next}:00+00:00`;
+  const prevVersion = versionWord(prev);
+  const prevBytes = prev === undefined
+    ? null
+    : (Array.isArray(prev) ? prev : (prev as { blocks?: unknown }).blocks ?? null);
+  const superseded = prevBytes === null || archive.some((e) => e.version === prevVersion)
+    ? []
+    : [{ version: prevVersion, updated_at: null, saved_at: null, current: false, board: prevBytes }];
   d.boards.set(`${id}.versions`, [
     { version: next, updated_at: stamp, saved_at: null, current: true, board: blocks },
+    ...superseded,
     ...archive.map((e) => ({ ...e, current: false })),
   ]);
   d.boards.set(id, { blocks, version: next, updated_at: stamp });
@@ -147,9 +165,29 @@ async function drawn(container: Element, words: string) {
 
 const checks = (d: Door, id: string) => d.calls.filter((c) => c === `/blocks/${id}/versions`).length;
 
+/** Hand the parked version asks their answers: the reply arrived AFTER the page moved on (unmounted,
+ *  hidden, reached back, or re-addressed) — exactly the window the round-2 corrections must close. */
+async function releaseVersions(d: Door, answer: unknown, times = 1) {
+  const resolvers = d.pendingVersions.splice(0, times);
+  await act(async () => { resolvers.forEach((r) => r(answer)); });
+}
+
+/** The provider+tag element for one address, so a test can RE-render the same mount to another board. */
+function tagAt(id: string, d: Door, scope = "s1") {
+  return (
+    <BlockActions.Provider value={{ send: async () => "nowhere", fill: () => {}, rest: restFor(d), sessionScope: scope }}>
+      <BlockTag id={id} streaming={false} load={loadFor(d)} />
+    </BlockActions.Provider>
+  );
+}
+
 const HEADING1 = { type: "heading", text: "front door v1" };
 const HEADING2 = { type: "heading", text: "front door v2" };
+const HEADING3 = { type: "heading", text: "front door v3" };
+const OTHER = { type: "heading", text: "a different board" };
+const NOTE = { type: "text", text: "an inserted note" };
 const CHECKLIST = { type: "checklist", items: ["Passport", "Tickets"], ticked: [] };
+const CHECKLIST_B = { type: "checklist", items: ["Umbrella", "Snacks"], ticked: [] };
 const RAIL = { type: "tabs", style: "rail", tabs: [0, 1, 2].map((i) => ({
   label: `P${i}`, children: [{ type: "text", text: `body ${i}` }] })) };
 const CALC = { type: "calculator", title: "Trip",
@@ -292,10 +330,15 @@ describe("open board living refresh", () => {
 
     await tick(61_000);
     expect(checks(d, id)).toBe(3);                                   // backed off: no fourth ask at one minute
-    await tick(300_000);                                             // the fifth minute arrives (t≈484)
-    await drawn(container, "front door v2");                         // it asked, found v2, swapped in place
-    expect(checks(d, id)).toBe(5);                                   // 484→544: back on the 60 s beat
-
+    await tick(300_000);                                             // the rest ends: ask #4 fires (t≈480)
+    expect(checks(d, id)).toBe(4);
+    // Round 2 (finding 3): recovery is owed to the WHOLE refresh — the ask that lands the new bytes on
+    // screen — not to the ask alone. The commit flushes just after the ask's window (the harness renders
+    // on a real task, the clock is virtual), the reset+hurry ride it, and the next beat comes ~60 s later.
+    await drawn(container, "front door v2");                         // found v2, swapped in place — success
+    expect(checks(d, id)).toBe(4);                                   // the ask that failed is not undone by luck
+    await tick(61_000);                                              // the hurried beat returns to the cadence
+    expect(checks(d, id)).toBe(5);
     await tick(61_000);
     expect(checks(d, id)).toBe(6);                                   // and steady
   });
@@ -370,5 +413,167 @@ describe("open board living refresh", () => {
     expect(hint?.textContent).toBe("updated just now");
     await tick(3_000);
     expect(container.querySelector("[data-live-hint]")).toBeNull();  // quiet again after ~3 s
+  });
+});
+
+// Round 2 (review comment 2348 + the parent's ruling of comment 2352): the sentinel's clock must die with
+// its view, a page that hides mid-answer must fetch nothing in the dark, a whole refresh only counts as
+// done when new bytes are ON screen, and a removed block's answer stays filed (active-only removal —
+// reader data is never deleted), so a different block taking its slot can never wear it.
+describe("open board living refresh — round-2 corrections", () => {
+  it("an answer that lands after the board unmounts does nothing — no leak, no swap, no further asks", async () => {
+    const d = door();
+    const id = "b0a0000c";
+    d.boards.set(id, [HEADING1]);
+    const view = mountTag(id, d);
+    await drawn(view.container, "front door v1");
+    bumpAt(d, id, [HEADING2]);
+    d.holdVersions = 1;
+    await tick(61_000);                                   // the beat asks; the answer is slow
+    expect(checks(d, id)).toBe(1);
+
+    view.unmount();                                       // the reader's view is gone mid-answer
+    await releaseVersions(d, { versions: [{ version: 2, current: true }] });
+    await tick(180_000);                                  // three minutes on the old clock
+    expect(checks(d, id)).toBe(1);                        // the chain DIED with the view: no periodic leak
+    expect(d.loads).toEqual([id]);                        // and no refetch was ever triggered by the answer
+  });
+
+  it("an answer that lands after the tag re-addresses cannot swap the new board or announce the old one", async () => {
+    const d = door();
+    const id1 = "b0a0000d";
+    const id2 = "b0a0000e";
+    d.boards.set(id1, [HEADING1]);
+    d.boards.set(id2, [OTHER]);
+    const view = render(tagAt(id1, d));
+    await drawn(view.container, "front door v1");
+    bumpAt(d, id1, [HEADING2]);
+    d.holdVersions = 1;
+    await tick(61_000);                                   // id1's beat asks; the answer parks
+    view.rerender(tagAt(id2, d));                         // the SAME tag now speaks another address
+    await drawn(view.container, "a different board");
+
+    await releaseVersions(d, { versions: [{ version: 2, current: true }] });
+    await tick(120_000);
+    expect(view.container.querySelector("[data-live-hint]")).toBeNull();       // no word for an old answer
+    expect(view.container.textContent).not.toContain("front door v2");         // nothing applied to the new view
+    expect(d.loads.filter((l) => l === id2)).toEqual([id2]);                   // its one honest load, untouched
+    expect(checks(d, id1)).toBe(1);                                            // id1's ask chain is dead
+  });
+
+  it("a page that hides while the answer is on the wire fetches NOTHING until it shows again — then swaps held", async () => {
+    const d = door();
+    const id = "b0a0000f";
+    d.boards.set(id, [HEADING1]);
+    const { container } = mountTag(id, d);
+    await drawn(container, "front door v1");
+    bumpAt(d, id, [HEADING2]);
+    d.holdVersions = 1;
+    await tick(61_000);                                   // the ask is on the wire…
+    setVisibility("hidden");                              // …and the reader switches away
+    await releaseVersions(d, { versions: [{ version: 2, current: true }] });
+    await tick(120_000);                                  // two hidden minutes
+    expect(d.loads).toEqual([id]);                        // ZERO board fetches left the page in the dark
+    expect(checks(d, id)).toBe(1);                        // no further asks while hidden either…
+    expect(container.querySelector("[data-live-hint]")).toBeNull();  // …and no word about a swap not shown
+    expect(container.textContent).toContain("front door v1");        // the newer version is HELD, not lost
+
+    setVisibility("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await tick();
+    await drawn(container, "front door v2");              // visible again: the held swap lands at once
+    expect(checks(d, id)).toBe(1);                        // it did not even need to re-ask — the answer was known
+  });
+
+  it("failed board refetches count as failed refreshes: three back off, recovery commits, and the hint"
+    + " is only ever said over bytes that actually moved", async () => {
+    const d = door();
+    const id = "b0a00010";
+    d.boards.set(id, [HEADING1]);
+    const { container } = mountTag(id, d);
+    await drawn(container, "front door v1");
+
+    bumpAt(d, id, [HEADING2]);
+    d.failLoad = "reject";                                // the door says v2; the board fetch keeps dying
+    await tick(61_000);                                   // cycle 1: ask ok, swap fetch fails (t≈61)
+    expect(container.textContent).toContain("front door v1");
+    expect(container.querySelector("[data-live-hint]")).toBeNull();  // NOTHING landed: the board says nothing
+    await tick(60_000);                                   // cycle 2 fails (t≈121)
+    expect(container.querySelector("[data-live-hint]")).toBeNull();
+    await tick(60_000);                                   // cycle 3 fails (t≈181)
+    expect(checks(d, id)).toBe(3);
+    await tick(60_000);                                   // cycle 4 is counted (t≈241): three failed…
+    expect(checks(d, id)).toBe(4);
+    expect(container.querySelector("[data-live-hint]")).toBeNull();  // …and STILL no word — no lie, ever
+    await tick(60_000);                                   // t≈301: a 60 s beat would ask; the rest must hold
+    expect(checks(d, id)).toBe(4);                        // backed off: failed WHOLE refreshes count
+    d.failLoad = null;                                    // back online
+    await tick(240_000);                                  // the five-minute rest ends (t≈541)
+    expect(checks(d, id)).toBe(5);
+    await drawn(container, "front door v2");              // recovery: the ask fired, and this swap LANDED
+    expect(container.querySelector("[data-live-hint]")?.textContent).toBe("updated just now");
+  });
+
+  it("an answer that lands while the reader looks at an archived version overwrites nothing and says nothing", async () => {
+    const d = door();
+    const id = "b0a00011";
+    d.boards.set(id, [HEADING1]);
+    bumpAt(d, id, [HEADING2]);                            // v2 stands; v1 is archived beside it
+    const { container } = mountTag(id, d);
+    await drawn(container, "front door v2");
+    d.holdVersions = 1;
+    await tick(61_000);                                   // the beat asks; the answer parks
+    bumpAt(d, id, [HEADING3]);                            // the host advances while it is on the wire
+    fireEvent.click(container.querySelector(".hb-live-history")!);  // the reader reaches back into v1
+    await drawn(container, "front door v1");
+    const reach = () => d.calls.filter((c) => c === `/blocks/${id}?version=1`).length;
+    expect(reach()).toBe(1);                              // the reader's own reach-back fetch
+
+    await releaseVersions(d, { versions: [
+      { version: 3, current: true }, { version: 2 }, { version: 1 }] });
+    await tick(120_000);                                  // two minutes of beats over an archived view
+    expect(container.querySelector("[data-live-hint]")).toBeNull();          // no word over old bytes
+    expect(container.textContent).not.toContain("front door v3");            // no overwrite under their eyes
+    expect(reach()).toBe(1);                              // no stale answer triggered any refetch
+    expect(checks(d, id)).toBe(1);                        // and the sentinel stays off while a reach-back shows
+
+    fireEvent.click(container.querySelector(".hb-live-back")!);              // back to current
+    await tick();
+    await drawn(container, "front door v3");              // the re-armed sentinel finds the newer board
+  });
+
+  it("parent ruling (A): a removed block leaves the active board, its answers stay filed, and a"
+    + " different block at its slot never wears them", async () => {
+    const d = door();
+    const id = "b0a00012";
+    d.boards.set(id, [HEADING1, CHECKLIST]);              // the checklist sits at position "1"
+    const { container } = mountTag(id, d);
+    await drawn(container, "front door v1");
+    fireEvent.click([...container.querySelectorAll('[role="checkbox"]')]
+      .find((c) => c.textContent?.includes("Passport"))!);
+    await tick(2_000);                                    // the tick reaches the door
+    const filed = structuredClone(d.state.get(id) ?? {});
+    expect(Object.values(filed).some((v) => JSON.stringify(v) === "[0]")).toBe(true);
+
+    bumpAt(d, id, [HEADING2, CHECKLIST_B]);               // SAME slot, a DIFFERENT block
+    await tick(61_000);
+    await drawn(container, "front door v2");
+    expect(container.textContent).not.toContain("Passport");              // removed: gone honestly, no phantom
+    const boxes = [...container.querySelectorAll('[role="checkbox"]')];
+    expect(boxes.map((b) => b.textContent?.trim())).toEqual(["Umbrella", "Snacks"]);
+    // The behavioral proof the review asked for: the new block reads NOTHING of the old one's answer.
+    expect(boxes.every((b) => b.getAttribute("aria-checked") === "false")).toBe(true);
+    // Ruling (A): retention, not deletion — every answer the board filed is still in the door.
+    const kept = d.state.get(id) ?? {};
+    for (const [key, value] of Object.entries(filed)) {
+      expect(JSON.stringify(kept[key])).toBe(JSON.stringify(value));
+    }
+
+    bumpAt(d, id, [HEADING2, NOTE, CHECKLIST]);           // the ORIGINAL identity returns, elsewhere in the list
+    await tick(61_000);
+    await drawn(container, "Passport");
+    const back = [...container.querySelectorAll('[role="checkbox"]')]
+      .find((c) => c.textContent?.includes("Passport"));
+    expect(back?.getAttribute("aria-checked")).toBe("true");              // restored by identity — intended
   });
 });
