@@ -456,6 +456,13 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
         // the screen. THAT is the miss to count — the ask alone says nothing about the view.
         swapArmed.current = null;
         pollFails.current += 1;
+        // Round 4 (review comment 2373): a board fetch that died or answered with nothing IS the complete
+        // failure — and the tick that learns the THIRD one in a row begins the five-minute rest RIGHT
+        // THERE, asking nothing further. Falling through would put a fourth /versions and a fourth board
+        // fetch on the wire during an outage and rest only after them. schedule() runs the moment this
+        // returns and reads the count, so the rest is owed by the count, never by an extra try; a later
+        // success still hurries the beat back to its 60 s cadence the instant it commits.
+        if (pollFails.current >= POLL_FAIL_LIMIT) return;
       }
       inFlight = true;
       let answer: unknown;

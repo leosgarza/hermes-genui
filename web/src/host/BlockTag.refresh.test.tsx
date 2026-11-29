@@ -519,8 +519,14 @@ describe("open board living refresh — round-2 corrections", () => {
     expect(checks(d, id)).toBe(1);                        // it did not even need to re-ask — the answer was known
   });
 
-  it("failed board refetches count as failed refreshes: three back off, recovery commits, and the hint"
-    + " is only ever said over bytes that actually moved", async () => {
+  // Round 4 (review comment 2373): the rest is owed to the THIRD failure itself, not to a fourth try.
+  // When the count of failed whole refreshes reaches its limit, the tick that learns it must ASK NOTHING —
+  // no extra /versions, no extra board fetch — and the next beat must wait the full five minutes. The
+  // ledger below pins exactly that: three failed attempts, total silence through the rest, one honest
+  // try when it ends, and the healthy 60 s cadence restored by the success that lands.
+  it("failed board refetches back off AT ONCE: three attempts in the ledger, total silence for five"
+    + " minutes, recovery, and the 60 s cadence back — with no word unless bytes actually moved",
+    async () => {
     const d = door();
     const id = "b0a00010";
     d.boards.set(id, [HEADING1]);
@@ -529,23 +535,30 @@ describe("open board living refresh — round-2 corrections", () => {
 
     bumpAt(d, id, [HEADING2]);
     d.failLoad = "reject";                                // the door says v2; the board fetch keeps dying
-    await tick(61_000);                                   // cycle 1: ask ok, swap fetch fails (t≈61)
+    await tick(61_000);                                   // t≈61: attempt 1 — ask ok, the swap fetch dies
     expect(container.textContent).toContain("front door v1");
     expect(container.querySelector("[data-live-hint]")).toBeNull();  // NOTHING landed: the board says nothing
-    await tick(60_000);                                   // cycle 2 fails (t≈121)
-    expect(container.querySelector("[data-live-hint]")).toBeNull();
-    await tick(60_000);                                   // cycle 3 fails (t≈181)
+    await tick(60_000);                                   // t≈121: failure 1 counted, attempt 2 dies
+    await tick(60_000);                                   // t≈181: failure 2 counted, attempt 3 dies
     expect(checks(d, id)).toBe(3);
-    await tick(60_000);                                   // cycle 4 is counted (t≈241): three failed…
-    expect(checks(d, id)).toBe(4);
+    expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // the first draw + exactly three failed swaps
+    await tick(60_000);                                   // t≈241: the THIRD failure is known RIGHT HERE…
+    expect(checks(d, id)).toBe(3);                        // …and NO fourth ask rides this tick…
+    expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // …and no fourth board fetch either
     expect(container.querySelector("[data-live-hint]")).toBeNull();  // …and STILL no word — no lie, ever
-    await tick(60_000);                                   // t≈301: a 60 s beat would ask; the rest must hold
-    expect(checks(d, id)).toBe(4);                        // backed off: failed WHOLE refreshes count
-    d.failLoad = null;                                    // back online
-    await tick(240_000);                                  // the five-minute rest ends (t≈541)
-    expect(checks(d, id)).toBe(5);
-    await drawn(container, "front door v2");              // recovery: the ask fired, and this swap LANDED
+    await tick(240_000);                                  // t≈481: deep in the five-minute rest…
+    expect(checks(d, id)).toBe(3);                        // …ZERO requests leave the page through it…
+    expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // …three attempts, all of them, ever
+    d.failLoad = null;                                    // back online — the beat is owed one honest try
+    await tick(61_000);                                   // t≈541: 300 s after the third failure was known
+    expect(checks(d, id)).toBe(4);                        // the ask the rest was guarding finally fires
+    await drawn(container, "front door v2");              // recovery: this swap LANDS…
     expect(container.querySelector("[data-live-hint]")?.textContent).toBe("updated just now");
+    await tick(61_000);                                   // …and a success restores the 60 s cadence…
+    expect(checks(d, id)).toBe(5);
+    await tick(61_000);
+    expect(checks(d, id)).toBe(6);                        // …and it holds, beat after beat
+    expect(d.loads.filter((l) => l === id)).toHaveLength(5);     // one new board fetch since the rest, ever
   });
 
   it("an answer that lands while the reader looks at an archived version overwrites nothing and says nothing", async () => {
