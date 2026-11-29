@@ -2,11 +2,13 @@
 // placed, a board default from the stored envelope cascades to every block that didn't ask, wherever it sits, and
 // the block's own word beats it. The model's cascade is the whole rule: there is no reader override anywhere.
 // Placement resolves recursively: containers draw their children through the same path, so a nested block is
-// placed inside its own cell and the container keeps the layout it owns. A placed block is drawn inside a .hb-place
-// wrapper; left is how blocks sit already, so an unplaced board keeps the DOM exactly as it was.
+// placed inside its own cell and the container keeps the layout it owns. Live parity (the installed Round-4
+// scheme, which the card says wins over the branch's wrapper-free default): EVERY block sits in ONE stable
+// .hb-place root — a block that never asked carries .hb-bare and generates no box, so the unsaid board lays
+// out exactly as it always did while a flip to or from center is a class change, never a re-wrap.
 // The same block also answers for how the words read (text_align) inside the blocks whose whole draw is words
 // (heading, text, stat, callout); a block wrapped for placement, for its text voice, or for both, gets the one
-// wrapper; a board with no ask anywhere draws the same DOM it always did.
+// wrapper; a board with no ask anywhere renders exactly as it always rendered.
 import { cleanup, render } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import catalog from "../../../core/catalog.json";
@@ -41,12 +43,14 @@ const CALC = { type: "calculator", sliders: [{ name: "p", title: "Loan", max: 10
 describe("block placement", () => {
   afterEach(cleanup);
 
-  it("leaves the board alone when nobody asks: no wrapper, blocks fill the column as they always did", () => {
+  it("gives every block its stable bare root when nobody asks: no box, blocks fill the column as they always did", () => {
     const root = draw([TEXT, CALC]);
-    expect(root.querySelector(".hb-place")).toBeNull();
+    const places = [...root.querySelectorAll(".hb-place")];
+    expect(places.map((p) => p.className)).toEqual(["hb-place hb-bare", "hb-place hb-bare"]);
+    expect(root.querySelector("[data-align], [data-text-align]")).toBeNull();
     const blocks = root.querySelector(".hb-blocks")!;
     expect(blocks.children.length).toBe(2);
-    expect((blocks.firstElementChild as HTMLElement).firstElementChild!.classList.contains("hb-text")).toBe(true);
+    expect((blocks.firstElementChild!.firstElementChild as HTMLElement).firstElementChild!.classList.contains("hb-text")).toBe(true);
   });
 
   it("draws a block that asks for center inside a centered place", () => {
@@ -61,9 +65,11 @@ describe("block placement", () => {
     expect([place.getAttribute("data-align"), place.querySelector(".hb-calc") !== null]).toEqual(["right", true]);
   });
 
-  it("asks for left the way a board already sits, so it needs no place at all", () => {
+  it("asks for left the way a board already sits: the root stays bare, no box, no word", () => {
     const root = draw([{ ...TEXT, align: "left" }]);
-    expect(root.querySelector(".hb-place")).toBeNull();
+    const place = root.querySelector(".hb-place")!;
+    expect(place.className).toBe("hb-place hb-bare");
+    expect(place.hasAttribute("data-align")).toBe(false);
   });
 
   it("cascades the board's default to every block that didn't ask", () => {
@@ -75,8 +81,9 @@ describe("block placement", () => {
 
   it("lets a block's own word override the board's default", () => {
     const root = draw({ align: "center", blocks: [{ ...TEXT, align: "left" }, { ...CALC, align: "right" }, CALC] });
-    const places = [...root.querySelectorAll(".hb-place")];
-    expect(places.map((p) => p.getAttribute("data-align"))).toEqual(["right", "center"]); // left sits unplaced; right beats center
+    const places = [...root.querySelectorAll(".hb-place:not(.hb-bare)")];
+    expect(places.map((p) => p.getAttribute("data-align"))).toEqual(["right", "center"]); // left sits bare; right beats center
+    expect(root.querySelectorAll(".hb-place.hb-bare").length).toBe(1);  // the left ask keeps its no-box root
   });
 
   it("is the model's cascade alone: the block's word, then the board's, then left — nothing else", () => {
@@ -114,14 +121,15 @@ describe("block placement", () => {
     expect([...root.querySelectorAll(".hb-place")].map((p) => p.getAttribute("data-align"))).toEqual(["right", "right"]);
   });
 
-  it("centers one block without centering the board: one wrapper, no board voice", () => {
-    // Sagar's note 1 repro, drawn straight: "center the verdict" is ONE block's ask. Only that block grows a
-    // place; the board speaks no default, and no block anywhere picks up a text voice from an align ask.
+  it("centers one block without centering the board: one placed root, no board voice", () => {
+    // Sagar's note 1 repro, drawn straight: "center the verdict" is ONE block's ask. Only that block's root
+    // leaves bare; the board speaks no default, and no block anywhere picks up a text voice from an align ask.
     const root = draw([TEXT, { ...TEXT, text: "Verdict", align: "center" }, CALC]);
-    const places = [...root.querySelectorAll(".hb-place")];
-    expect(places.length).toBe(1);
-    expect(places[0].getAttribute("data-align")).toBe("center");
-    expect(places[0].textContent).toBe("Verdict");
+    const placed = [...root.querySelectorAll(".hb-place:not(.hb-bare)")];
+    expect(placed.length).toBe(1);
+    expect(placed[0].getAttribute("data-align")).toBe("center");
+    expect(placed[0].textContent).toBe("Verdict");
+    expect([...root.querySelectorAll(".hb-place.hb-bare")].length).toBe(2);  // the others keep their no-box roots
     expect(root.querySelector("[data-text-align]")).toBeNull();
     expect(root.querySelector(".hb-ta-center, .hb-ta-right")).toBeNull();
   });
@@ -150,9 +158,9 @@ describe("placement within the column's widths", () => {
     expect(style(wide, ".hb-blocks > .hb-slot > .hb-place > .hb-chart").maxWidth).toBe("none");
   });
 
-  it("lets a full-width table hug its columns, placed or not", () => {
+  it("keeps a placed table hugging its columns, placed or not", () => {
     expect(style(draw([{ ...example("table"), align: "center" }]), ".hb-blocks > .hb-slot > .hb-place > .hb-table-card").width).toBe("fit-content");
-    expect(style(draw([example("table")]), ".hb-blocks > .hb-slot > .hb-table-card").width).toBe("fit-content");
+    expect(style(draw([example("table")]), ".hb-blocks > .hb-slot > .hb-place > .hb-table-card").width).toBe("fit-content");
   });
 
   it("reaches inside a container without taking over its cells", () => {
@@ -188,9 +196,10 @@ describe("text alignment", () => {
     expect(root.querySelector(".hb-ta-center, .hb-ta-right")).toBeNull();
   });
 
-  it("asks for left text the way words read anyway, so nothing is wrapped", () => {
+  it("asks for left text the way words read anyway: the root stays bare, no voice", () => {
     const root = draw([{ ...TEXT, text_align: "left" }]);
-    expect(root.querySelector(".hb-place")).toBeNull();
+    expect(root.querySelector(".hb-place")!.className).toBe("hb-place hb-bare");
+    expect(root.querySelector("[data-text-align]")).toBeNull();
   });
 
   it("keeps an align-only board byte-identical: places exist, the text voice never does", () => {

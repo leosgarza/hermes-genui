@@ -50,9 +50,12 @@ describe("tiles", () => {
     expect(container.querySelector(".hb-tile img")).toBeNull();
   });
 
-  // The design the cover asks for (PR #12 review): every card keeps its cover shape — its height comes from its
-  // aspect-ratio, never from the text — the reason reads in up to three lines cut between words, and the photo
-  // stays bright because only the caption darkens behind the text. Behaviour checks only: exact pixel sizes and
+  // The design the cover asks for (PR #12 review, then the card's live-wins rule at t_b70149fb): every card
+  // keeps its cover shape — its height comes from its aspect-ratio, never from the text — the reason reads in
+  // up to three lines cut between words, and legibility rides on the installed scrim pair: the full-bleed
+  // .hb-tile-shade fade (live parity — the card: "live wins" and "every live marker present", and this one is
+  // not a rail/phases change) plus the caption block's own darkening that keeps the at-a-glance reason safe.
+  // Behaviour checks only: exact pixel sizes and
   // rgba values went stale at every design tweak, so nothing here pins one.
   describe("reads at a glance without growing the cover", () => {
     const longReason =
@@ -123,13 +126,16 @@ describe("tiles", () => {
       }
     });
 
-    it("darkens only behind the text, so the photo stays bright", () => {
+    it("carries the installed full-bleed scrim and the caption's own darkening", () => {
       const { container } = draw(board);
       const unstyle = withStyles(tilesCss);
       try {
-        expect(container.querySelector(".hb-tile-shade"), "no overlay dims the whole photo").toBeNull();
+        expect(container.querySelector(".hb-tile-shade"), "the live full-bleed fade is drawn").toBeTruthy();
+        const shade = getComputedStyle(container.querySelector(".hb-tile-shade")!);
+        expect(shade.backgroundImage, "the fade covers the whole photo").toMatch(/gradient/i);
+        expect(shade.position).toBe("absolute");
         const style = getComputedStyle(container.querySelector(".hb-tile-text")!);
-        expect(style.backgroundImage, "the scrim sits behind the caption block alone").toMatch(/gradient/i);
+        expect(style.backgroundImage, "the scrim also sits behind the caption block alone").toMatch(/gradient/i);
       } finally {
         unstyle();
       }

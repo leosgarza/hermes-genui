@@ -1710,8 +1710,9 @@ STACK_JS = """(() => {
   const expand = document.querySelector('.hb-expand');
   const menu = document.querySelector('.hb-tag > .hb-export');
   const corners = [...document.querySelectorAll('.hb-export-btn')].map(r);
-  const blocks = [...document.querySelectorAll('.hb-blocks > .hb-slot > *')]
-    .filter((e) => e.matches('.hb-table-card, figure.hb-chart')).map(r);
+  // The stack fixture is three top-level exportable blocks; the installed Round-4 roots stand between the
+  // slots and the cards, so the block boxes are found by class, in draw order, exactly where corners pair.
+  const blocks = [...document.querySelectorAll('.hb-blocks .hb-table-card, .hb-blocks figure.hb-chart')].map(r);
   const pop = document.querySelector('.hb-export-menu');
   return JSON.stringify({ expand: r(expand), menu: r(menu), corners, blocks,
     pop: pop ? r(pop) : null, tag: r(tag),

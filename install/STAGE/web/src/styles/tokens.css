@@ -121,6 +121,11 @@
    left). Placed cards keep the width caps their own rules give them; those are duplicated through the wrapper in
    each block's css. */
 .hb-place { display: flow-root; }
+/* The installed Round-4 rule (live parity): placement is a class change, never a re-wrap. Every block sits in
+   ONE stable .hb-place root; when nothing was asked the root carries .hb-bare and generates no box at all —
+   its block lays out, measures and exports exactly where an unwrapped block has always sat, so an unsaid
+   board renders byte-identically while a flip to or from center cannot remount the live subtree. */
+.hb-place.hb-bare { display: contents; }
 .hb-place.hb-place-center > * { margin-inline: auto; }
 .hb-place.hb-place-right > * { margin-inline-start: auto; margin-inline-end: 0; }
 /* Text voice: how the words inside a block read (the model's `text_align`, the block's word or the board's

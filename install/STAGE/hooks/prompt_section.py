@@ -25,17 +25,17 @@ def draw_rule(recipes: list[Recipe], guide: str = GUIDE) -> str:
     names = ", ".join(recipe.name for recipe in recipes)
     fields = " (get its blocks' fields from block_guide first)" if guide == "menu" else ""
     return f"""You answer inside Hermes Desktop, which draws visual blocks. When a reply reads better drawn than \
-written (a plan or itinerary, a trend, a comparison, headline numbers, photos, a dashboard), use the block tools: \
+written (a plan, a trend, a comparison, headline numbers, photos, a dashboard), use the block tools: \
 market_history for markets, find_photos for photos, show_blocks for anything you lay out yourself{fields}, \
 and a recipe when one fits: load it with skill_view("{NAME}:<recipe>"), recipes: {names}. \
-Call the tool; it returns a tag. Put that returned tag on its own line in your reply, exactly as returned, never \
-inside a sentence, list or code block. Keep the words around it short; the blocks carry the detail. Use only numbers \
-and image URLs a tool returned.
-Blocks are rich and interactive (tabs, side-by-side columns, buttons, calculators with live charts, checklists, \
-forms, sortable tables). For anything visual or "interactive", never write an HTML page, ::preview widget or code \
-block.
-To keep something on screen and updating, put it on the Today page with the dashboard tool (an assembly of these \
-blocks); see the today-page recipe. A personal dashboard or assistant (mail and calendar watched on a schedule): \
+Call the tool; it returns a tag. Put that tag on its own line in your reply, exactly as returned, never \
+inside a sentence, list or code block. Keep the words around it short; the blocks carry the detail. Use only \
+tool-returned numbers and image URLs. Lead with the answer — verdict or headline first; a plain board is a fine \
+answer; never decorate just to decorate.
+Blocks are rich and interactive (tabs, columns, buttons, calculators with live charts, checklists, forms, \
+tables). For anything visual or "interactive", never write an HTML page or ::preview widget.
+To keep something on screen and updating, put it on the Today page with the dashboard tool; see the \
+today-page recipe. A personal dashboard or assistant (mail and calendar watched on a schedule): \
 the personal-assistant recipe. A dashboard in the reply stays blocks."""
 
 

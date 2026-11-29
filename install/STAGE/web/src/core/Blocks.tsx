@@ -88,8 +88,8 @@ function blockKey(b: Block, i: number, carried: boolean): string | number {
 }
 
 /** One block with its identity slot hung on the chain of the blocks above it, drawn inside its place. Context
- *  only for the slot: a placed board wraps the block in a .hb-place box, an unplaced one draws exactly the DOM
- *  it always drew — byte for byte, keys and all. */
+ *  only for the slot: every block sits in its ONE stable .hb-place root (the installed Round-4 scheme; a root
+ *  nothing asked for is .hb-bare and generates no box, so the drawing reads and measures as unwrapped). */
 function Slotted({ block, flat }: { block: Block; flat: string }) {
   const parent = useContext(BlockSlot);
   const slot = parent === null ? flat : `${parent}/${flat}`;
@@ -109,21 +109,25 @@ function drawAll(blocks: Block[]): ReactNode[] {
   });
 }
 
-/** One block wherever it sits: wrapped in its place when it sits away from left, and marked with its text voice
- *  when it carries words and they are asked to read other than left. Either ask grows the one wrapper; nothing
- *  asked for, nothing added — the board draws exactly the DOM it always drew. */
+/** One block wherever it sits, in the installed Round-4 scheme (live parity — the card's rule: where live and
+ *  the fork disagree, live wins): EVERY block sits in ONE stable .hb-place root, so placement is a class change
+ *  and never a re-wrap — a flip to or from center cannot remount the live subtree. Nothing asked is .hb-bare:
+ *  a root that generates no box, so an unsaid board lays out, measures and exports exactly where an unwrapped
+ *  block has always sat. (This is the placement scheme the installed bundle drew; the branch's wrapper-free
+ *  default was dropped at the reconcile that also dropped the Library, and the card keeps live.) */
 function Placed({ block }: { block: Block }) {
   const { board, text } = useContext(AlignScope);
   const at = alignOf(block) ?? board ?? "left";
   const ta = TEXT_BEARING.has(block.type) ? textAlignOf(block) ?? text ?? "left" : "left";
-  const view = <BlockView block={block} />;
-  if (at === "left" && ta === "left") return view;
   const cls = ["hb-place"];
   if (at !== "left") cls.push(`hb-place-${at}`);
   if (ta !== "left") cls.push(`hb-ta-${ta}`);
+  if (at === "left" && ta === "left") cls.push("hb-bare");
   return (
     <div className={cls.join(" ")} {...(at !== "left" ? { "data-align": at } : {})}
-      {...(ta !== "left" ? { "data-text-align": ta } : {})}>{view}</div>
+      {...(ta !== "left" ? { "data-text-align": ta } : {})}>
+      <BlockView block={block} />
+    </div>
   );
 }
 

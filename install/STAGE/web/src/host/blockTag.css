@@ -187,6 +187,7 @@
    otherwise shrink to fit, and a card that clips its overflow (a table) collapses to a thin strip. */
 .hb-board-overlay .hb-blocks > *,
 .hb-board-overlay .hb-blocks > .hb-slot > * { flex-shrink: 0; }  /* a slot draws no box: its block is the item */
+.hb-board-overlay .hb-blocks > .hb-slot > .hb-place > * { flex-shrink: 0; }  /* nor does a bare place root: pass through */
 .hb-overlay-close {
   position: absolute;
   top: 14px;
@@ -484,6 +485,7 @@
    own .hb-blocks rules keep their numbers, so a reopen lays out the way the board laid out inline. */
 .hb-library-board .hb-blocks > * { flex-shrink: 0; }
 .hb-library-board .hb-blocks > .hb-place > * { flex-shrink: 0; }  /* bare contents root: pass through */
+.hb-library-board .hb-blocks > .hb-slot > .hb-place > * { flex-shrink: 0; }  /* ...through the slot too */
 .hb-library-boardhead {
   display: flex;
   flex-wrap: wrap;

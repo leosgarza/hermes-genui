@@ -39,7 +39,10 @@ describe("Blocks", () => {
     const { container } = render(<Blocks blocks={[broken, { type: "text", text: "visible" } as Block]} />);
     const slots = container.querySelectorAll(".hb-blocks > .hb-slot");
     expect(slots).toHaveLength(2);
-    expect(slots[0].firstElementChild).toBeNull();
+    // The installed Round-4 scheme: the block keeps its stable place root even when it draws nothing, and the
+    // root is bare (no box) and empty — the slot is as layout-neutral as an empty one.
+    expect(slots[0].firstElementChild!.classList.contains("hb-bare")).toBe(true);
+    expect(slots[0].firstElementChild!.firstElementChild).toBeNull();
     expect(slots[1].textContent).toContain("visible");
     expect((slots[0] as HTMLElement).style.display).toBe("contents");
   });
