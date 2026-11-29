@@ -106,8 +106,12 @@ def check_chart(block: dict, path: str) -> list[tuple[str, str]]:
         if not has_points and not (kind == "range" and _has_window_arrays(first)):
             rest = series[1:] if isinstance(series, list) else []
             series = [{**first, "points": block["points"]}, *rest]
-    if kind == "scatter":
+    if kind == "scatter" and _is_points_scatter(block, series):
         return _check_scatter(block, path)
+    if kind == "histogram" and not isinstance(x, list):
+        # Live parity: the installed histogram bins the values of one series and needs NO x (the web
+        # reader makes the bins the labels). A histogram WITH x is the branch's counts form, untouched.
+        return _check_histogram_values(block, series, path)
     if kind == "waterfall":
         return _check_waterfall(block, path)
     if kind == "gauge":
@@ -170,6 +174,55 @@ def _check_controls(block: dict, kind: str, path: str) -> list[tuple[str, str]]:
     if block.get("sortDesc") is True and kind not in ("bar", "hbar"):
         problems.append((path, "sortDesc is for a bar or hbar chart"))
     return problems
+
+
+def _is_points_scatter(block: dict, series: object) -> bool:
+    """The branch's scatter shape: at least one series (or the block) carries a points list. The
+    installed shape — dots over the x labels, one plain value per label — carries none, and falls
+    through to the ordinary x-and-data checks, exactly as the installed tree validated it."""
+    if isinstance(block.get("points"), list):
+        return True
+    return isinstance(series, list) and any(isinstance(sd, dict) and isinstance(sd.get("points"), list)
+                                           for sd in series)
+
+
+def _check_histogram_values(block: dict, series: object, path: str) -> list[tuple[str, str]]:
+    """The installed histogram's contract (blocks/chart.py @ installed-baseline, verbatim): a
+    histogram needs no x (the web reader makes the bins the labels); its one series' data list must
+    hold numbers or null gaps, at least one of them a number. Any x left on the block is ignored,
+    not refused."""
+    if not isinstance(series, list) or not series:
+        return [(path, "chart needs 1-6 series")]
+    if len(series) > 1:
+        return [(path, "a histogram bins the values of one series")]
+    data = series[0].get("data") if isinstance(series[0], dict) else None
+    if not isinstance(data, list):
+        return [(f"{path}.series.0", "series needs a data list")]
+    if not all(v is None or is_number(v) for v in data):
+        return [(f"{path}.series.0", "data must be numbers (null for a gap)")]
+    if not any(is_number(v) for v in data):
+        return [(path, "chart needs at least one number")]
+    return _check_tone(block, "histogram", 1, path)
+
+
+def _histogram_line(values: list) -> str:
+    """The values a histogram bins, said plainly (installed words): [3, 40, 40, 70] → "4 values, 3 → 70, median 40"."""
+    data = sorted(v for v in values if is_number(v))
+    if not data:
+        return ""
+    mid = data[len(data) // 2] if len(data) % 2 else (data[len(data) // 2 - 1] + data[len(data) // 2]) / 2
+    return f"{len(data)} values, {fmt_num(data[0])} → {fmt_num(data[-1])}, median {fmt_num(mid)}"
+
+
+def _points_line_legacy(series: dict) -> str:
+    """One installed-shape scatter series, spread rather than trend (installed words): {"name": "Samples",
+    "data": [10, 14, 12]} → "Samples 3 points, y 10 → 14"."""
+    data = [v for v in series.get("data", []) if is_number(v)]
+    if not data:
+        return ""
+    name = safe_text(series.get("name"))
+    line = f"{name} " if name else ""
+    return f"{line}{len(data)} points, y {fmt_num(min(data))} → {fmt_num(max(data))}"
 
 
 def _check_scatter(block: dict, path: str) -> list[tuple[str, str]]:
@@ -587,11 +640,14 @@ def text_chart(block: dict) -> str:
         if body:
             body += _centre_words(block, x)
     elif kind == "histogram":
-        body = _bins_line(x, series[0])
+        body = _bins_line(x, series[0]) if x else _histogram_line(series[0].get("data") or [])
     elif kind == "range":
         body = _windows_line(x, series[0])
     elif kind == "scatter":
         body = _scatter_line(series, title)
+        if not body:
+            # Live parity: dots over the x labels read with the installed spread words.
+            body = "; ".join(line for line in (_points_line_legacy(sd) for sd in series[:3]) if line)
     elif kind == "waterfall":
         body = _waterfall_line(series[0])
     elif kind == "gauge":
