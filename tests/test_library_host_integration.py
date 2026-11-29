@@ -65,7 +65,11 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "2b38b6a2f03480857c256d837bc7c2485ce8d73d9defee959dd64dd622edacdc"  # this rebuild —
+BUNDLE_SHA256 = "09d9e809edc9bbd07a66dce5dd03d387baf33bc347cbba9a3467eab24b6518cf"  # this rebuild —
+# the t_69f43199 ROUND-4 correction (a failed whole refresh is counted the tick it is known, and the
+# THIRD consecutive failure starts the five-minute rest AT ONCE: no fourth /versions ask, no fourth
+# board fetch during an outage; the review-round-3 freeze bytes (2b38b6a2…) differ from these by
+# exactly that effect;
 # the t_69f43199 ROUND-3 correction (a poll-armed board answer that lands on a hidden page commits only
 # when it shows: the held swap keeps its bytes, its promote walks a door that waits for the light, and an
 # unmount/re-address/reach-back that wins first drops the hold; the review-round-2 freeze bytes (09ffe48a…)

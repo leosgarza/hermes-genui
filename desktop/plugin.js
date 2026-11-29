@@ -11439,6 +11439,7 @@ function BlockTag({ id, streaming, load }) {
         if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
         swapArmed.current = null;
         pollFails.current += 1;
+        if (pollFails.current >= POLL_FAIL_LIMIT) return;
       }
       inFlight = true;
       let answer;
