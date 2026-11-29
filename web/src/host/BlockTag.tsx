@@ -39,7 +39,10 @@
 // end to end — a door that says nothing or a board that never lands — keeps the view silent, and three such
 // refreshes rest the beat for five minutes until a commit returns it. A swap is DONE (and the quiet word said)
 // only when the new bytes are actually on screen; a page that hides mid-answer fetches nothing in the dark and
-// applies the held swap when it shows. A hidden page asks nothing at all. A board the door never addresses (a
+// applies the held swap when it shows — and so does one whose BOARD answer arrives after the page hid: the
+// armed commit, the state work it starts, and the promote's async filing all wait for the light (round 3),
+// never re-asking and never losing the refresh, while an unmount, re-address or reach-back that wins first
+// drops the hold with it. A hidden page asks nothing at all. A board the door never addresses (a
 // one-shot surface, no REST) and a version the reader reached back into keep drawing exactly what they always
 // drew.
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
@@ -55,7 +58,7 @@ import { popLayer, pushLayer } from "../core/overlays";
 import type { Density, Motion, Palette } from "../core/fields";
 import type { Align } from "../core/fields";
 import type { Block } from "../registry";
-import { BlockActions } from "./actions";
+import { BlockActions, type Rest } from "./actions";
 import { useExportChrome } from "./ExportChrome";
 
 const ID_PATTERN = /^[0-9a-f]{8}$/;
@@ -84,6 +87,21 @@ function storedVersion(answer: unknown): number | null {
 /** A get_block answer that carries the stored envelope beside its projection (the local door does). */
 function isEnvelopeCarrying(data: unknown): data is { stored: unknown } {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
+}
+
+/** Wrap a door so that calls BEGUN while the page hides wait for its next showing; calls made in the
+ *  light pass straight through (round 3, the promote's async continuation). A hold belongs to the round
+ *  trip that made it: when that round trip is cancelled the held call is abandoned with a rejection —
+ *  indistinguishable from a dead round trip to every caller here (the state read falls back to {}, the
+ *  filing write is swallowed and re-filed by the next promote, an idempotent walk), and it NEVER asks
+ *  from the dark. */
+function holdHiddenDoor(rest: Rest, hold: (run: () => void, abandon: () => void) => void): Rest {
+  return (path, init) => {
+    if (document.visibilityState !== "hidden") return rest(path, init);
+    return new Promise<unknown>((resolve, reject) => {
+      hold(() => { rest(path, init).then(resolve, reject); }, () => reject(new Error("held-door")));
+    });
+  };
 }
 
 /** The version a DRAWING is, said by the answer that committed it:
@@ -164,6 +182,10 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // re-addresses; the commit path in the load effect above settles them the instant a drawing lands.
   const swapArmed = useRef<number | null>(null);
   const pollFails = useRef(0);
+  // Round 3: true while a poll-armed commit is HELD because its bytes came home into a hidden page. The
+  // swap is neither on the wire nor missed — it waits for the light with the reply already in hand — so
+  // the sentinel's stale-swap accounting must treat it as still arriving, never as a miss to retry.
+  const heldDraw = useRef(false);
   // The sentinel's own beat, reachable from the commit path: a commit that RESOLVES the backoff question
   // (a whole refresh actually succeeded) hurries a resting beat back onto the healthy cadence — recovery is
   // owed to the success, not to the timer that was set before it landed.
@@ -216,6 +238,30 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   useEffect(() => {
     if (streaming || !validId || role !== "home") return;
     let alive = true;
+    // Round 3: the holds belonging to THIS round trip — a poll-armed commit whose bytes landed while the
+    // page hid, and any door call the armed promote's async continuation began in the dark. Each waits
+    // for the next visibilitychange→visible; when this run is cancelled first (unmount, re-address,
+    // reach-back, a newer refresh), its cleanup drops every hold: a held commit is simply gone (the
+    // sentinel treats the still-armed version as unfinished business and asks again once visible — the
+    // store holds the truth, so the refresh is late, never lost), and a held door call is abandoned with
+    // a rejection, the same word a dead round trip already speaks to these callers.
+    const holds = new Set<(abandon: boolean) => void>();
+    const holdForShow = (run: () => void, abandon: () => void = () => {}): void => {
+      let settled = false;
+      const onShow = (): void => {
+        if (document.visibilityState === "hidden" || settled) return;
+        release(false);
+        run();
+      };
+      const release = (abandoned: boolean): void => {
+        settled = true;
+        document.removeEventListener("visibilitychange", onShow);
+        holds.delete(release);
+        if (abandoned) abandon();
+      };
+      document.addEventListener("visibilitychange", onShow);
+      holds.add(release);
+    };
     // The live view answers load() (the tag's own door call); an archived version reached back into answers
     // the same door with its number — retrieval by address, never a redraw.
     const ask = viewing === null || !actions.rest
@@ -251,7 +297,16 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             // The update also makes the board LIVING: its interactive answers now file by identity and
             // follow their blocks across moves and reopens. The promote runs synchronously up to the door's
             // first answer, and marks before the swap renders, so every remount mounts from the board.
-            if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
+            // Round 3: on a POLL-ARMED landing the promote walks through a held door — its first round trip
+            // leaves now (the commit itself only runs in the light, per the gate below) but its ASYNC
+            // continuation, the identity filing, may come due after the reader switches away again; those
+            // calls wait for the next showing instead of asking the dark. Poke and first-draw commits get
+            // the accepted door unchanged, byte for byte.
+            const promoteDoor = actions.rest !== undefined
+              && swapArmed.current !== null && viewing === null
+              ? holdHiddenDoor(actions.rest, holdForShow)
+              : actions.rest;
+            if (drawn.current && viewing === null) void promoteOnUpdate(promoteDoor, id, drawn.current, blocks);
             if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
             drawn.current = blocks;
             const done = committedVersion(data, boardVersion, viewing);
@@ -278,19 +333,38 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
               boards.setMeta(address, { version: boardVersion, updatedAt: boardUpdatedAt });
             }
           };
-          if (headless && actions.rest !== undefined) {
-            const rest = actions.rest;
-            void migrateArchived(
-              rest, id,
-              async (v) => {
-                const answer = await rest(`/blocks/${id}?version=${v}`);
-                const read = readBlocksNoted(answer).blocks;
-                return read.length > 0 ? (read as unknown[]) : null;
-              },
-              blocks, boardVersion ?? 2,
-            ).then(commitDraw, commitDraw);  // the walk swallows everything; either way the board draws
+          const dispatchDraw = (): void => {
+            if (headless && actions.rest !== undefined) {
+              const rest = actions.rest;
+              void migrateArchived(
+                rest, id,
+                async (v) => {
+                  const answer = await rest(`/blocks/${id}?version=${v}`);
+                  const read = readBlocksNoted(answer).blocks;
+                  return read.length > 0 ? (read as unknown[]) : null;
+                },
+                blocks, boardVersion ?? 2,
+              ).then(commitDraw, commitDraw);  // the walk swallows everything; either way the board draws
+            } else {
+              commitDraw();
+            }
+          };
+          // Round 3 (review comment 2355): the guard on the /versions answer covered only the first ask.
+          // When THIS answer is the board fetch of a poll-armed swap and it lands on a hidden page, the
+          // commit — which starts the promote's door work and mounts blocks that read their state — waits
+          // for the next showing, applied from the bytes already in hand: no re-ask, no flicker, and the
+          // reader's screen changes only under their eyes. A round trip this gate cancels (cleanup below)
+          // simply never lands — the sentinel asks the door again once visible, so the refresh is late,
+          // never lost. A load the sentinel never armed — first draw, poke, reach-back — passes through
+          // untouched: its behavior stays exactly the accepted one.
+          if (swapArmed.current !== null && viewing === null && document.visibilityState === "hidden") {
+            heldDraw.current = true;
+            holdForShow(
+              () => { heldDraw.current = false; dispatchDraw(); },
+              () => { heldDraw.current = false; },
+            );
           } else {
-            commitDraw();
+            dispatchDraw();
           }
         } else if (viewing !== null) {
           setViewing(null);  // the door had no such version: say nothing false, keep the live board drawn
@@ -310,6 +384,10 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       });
     return () => {
       alive = false;
+      // Round 3: a cancelled round trip drops its holds — the held commit is gone (a dead view or a
+      // newer round trip owns the screen now), and a held door call is abandoned with a rejection.
+      for (const release of [...holds]) release(true);
+      holds.clear();
     };
     // actions.rest is left out of the deps on purpose: it is a per-render closure over the same door.
   }, [address, id, streaming, validId, role, refresh, viewing]);
@@ -371,7 +449,9 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
         return;
       }
       if (swapArmed.current !== null) {
-        if (Date.now() - cycleAt < POLL_MS) return;  // the swap is still on the wire: do not double-ask
+        // Still on the wire — or (round 3) already ANSWERED with its commit held for the next showing:
+        // in both cases the swap is arriving, not missed, and asks here would only double it.
+        if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
         // A whole refresh that never committed: the door named a newer board and that board never reached
         // the screen. THAT is the miss to count — the ask alone says nothing about the view.
         swapArmed.current = null;

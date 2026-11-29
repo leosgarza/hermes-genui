@@ -38,11 +38,17 @@ type Door = { boards: Map<string, unknown>; state: Map<string, Record<string, un
   failVersions: number; failLoad: "reject" | "answerless" | null;
   // The RACE lever (round 2): the next N version asks park unresolved until the test hands them an answer —
   // the window between an ask and its answer, in a test's hands (unmount, hide, or move while it is open).
-  holdVersions: number; pendingVersions: ((answer: unknown) => void)[] };
+  holdVersions: number; pendingVersions: ((answer: unknown) => void)[];
+  // The round-3 RACE levers: the BOARD answer itself parked (a fetch that started in the light resolving
+  // into a page that has since hidden), and the state-door READ parked (the promote's async continuation
+  // crossing a hide). Same shape as holdVersions — the window is the test's to stage.
+  holdLoads: number; pendingLoads: ((answer: unknown) => void)[];
+  holdState: number; pendingState: ((answer: unknown) => void)[] };
 
 function door(): Door {
   return { boards: new Map(), state: new Map(), puts: [], calls: [], loads: [],
-    failVersions: 0, failLoad: null, holdVersions: 0, pendingVersions: [] };
+    failVersions: 0, failLoad: null, holdVersions: 0, pendingVersions: [],
+    holdLoads: 0, pendingLoads: [], holdState: 0, pendingState: [] };
 }
 
 afterEach(() => {
@@ -79,7 +85,15 @@ function restFor(d: Door): Rest {
     const id = parts[2];
     const board = d.boards.get(id);
     if (board === undefined) return { error: "not found" };
-    if (parts[3] === "state") return { state: d.state.get(id) ?? {} };
+    if (parts[3] === "state") {
+      // The state door: parked while the lever is up — the answer arrives whenever the test says, which
+      // is how a promote continuation that crosses a hide gets staged.
+      if (d.holdState > 0) {
+        d.holdState -= 1;
+        return new Promise((resolve) => { d.pendingState.push(resolve); });
+      }
+      return { state: d.state.get(id) ?? {} };
+    }
     if (parts[3] === "versions") {
       // The living-refresh sentinel's door: GET /blocks/{id}/versions. The fixture rows already speak the
       // door's answer shape (current first, flagged); the door answers nothing while the lever is down,
@@ -111,6 +125,12 @@ function loadFor(d: Door) {
     d.loads.push(id);
     if (d.failLoad === "reject") throw new Error("network down");
     if (d.failLoad === "answerless") return { error: "not found" };
+    // The round-3 lever: the next N board loads park unresolved — the fetch left in the light, and the
+    // test decides whether it comes home into a page that has since hidden.
+    if (d.holdLoads > 0) {
+      d.holdLoads -= 1;
+      return new Promise((resolve) => { d.pendingLoads.push(resolve); });
+    }
     const board = d.boards.get(id);
     return board === undefined ? { error: "not found" } : answerOf(board);
   };
@@ -169,6 +189,20 @@ const checks = (d: Door, id: string) => d.calls.filter((c) => c === `/blocks/${i
  *  hidden, reached back, or re-addressed) — exactly the window the round-2 corrections must close. */
 async function releaseVersions(d: Door, answer: unknown, times = 1) {
   const resolvers = d.pendingVersions.splice(0, times);
+  await act(async () => { resolvers.forEach((r) => r(answer)); });
+}
+
+/** Round 3: hand the parked BOARD loads their answers — the door replies with whatever it holds NOW,
+ *  exactly as an in-flight HTTP response carries the bytes that were current when it was served. */
+async function releaseLoads(d: Door, id: string, times = 1) {
+  const resolvers = d.pendingLoads.splice(0, times);
+  const answer = answerOf(d.boards.get(id));
+  await act(async () => { resolvers.forEach((r) => r(answer)); });
+}
+
+/** Round 3: hand the parked state-door reads their answers (the promote's continuation window). */
+async function releaseState(d: Door, answer: unknown, times = 1) {
+  const resolvers = d.pendingState.splice(0, times);
   await act(async () => { resolvers.forEach((r) => r(answer)); });
 }
 
@@ -576,4 +610,168 @@ describe("open board living refresh — round-2 corrections", () => {
       .find((c) => c.textContent?.includes("Passport"));
     expect(back?.getAttribute("aria-checked")).toBe("true");              // restored by identity — intended
   });
+});
+
+// Round 3 (review comment 2355): the visibility guard on the /versions answer only covered the FIRST
+// request. A board fetch it then starts (in the light, as owed) can come home into a page that has since
+// hidden — and commitDraw must NOT commit in the dark: its promote and the state reads of every newly
+// mounted block would leave the page while the reader is away. The armed commit is HELD with its bytes
+// and applied when the page shows — no re-ask, no lost refresh — and an unmount, re-address or reach-back
+// that wins first drops the hold. The same hold covers the promote's ASYNC continuation: a filing write
+// that comes due while the page is dark waits for the light; the round trip never issues in the hidden.
+describe("open board living refresh — round-3: a board answer that lands in the dark commits in the light", () => {
+  it("the reviewer's race: a poll-armed board answer arriving while hidden commits NOTHING in the dark"
+    + " and lands on show without a re-ask", async () => {
+      const d = door();
+      const id = "b0a00013";
+      d.boards.set(id, [HEADING1]);
+      const { container } = mountTag(id, d);
+      await drawn(container, "front door v1");
+      bumpAt(d, id, [HEADING2, CHECKLIST]);          // the scheduled builder rewrites the board
+      d.holdLoads = 1;                               // the board fetch will be on the wire a while
+      fireEvent(window, new Event("focus"));         // visible: the ask answers and ARMS the swap…
+      await tick();
+      expect(d.loads).toEqual([id, id]);             // …the refetch left while the page was still visible
+      expect(checks(d, id)).toBe(1);
+      const mark = d.calls.length;                   // the ledger mark: NOTHING may leave the page past here
+      setVisibility("hidden");                       // …and the reader switches away mid-fetch
+      await releaseLoads(d, id);                     // the v2 bytes come home into the dark
+      await tick();
+      expect(d.calls.slice(mark)).toEqual([]);       // no state-door request in the dark (round-2 hole)
+      expect(container.textContent).toContain("front door v1");   // the commit is HELD, not applied
+      expect(container.querySelector(".hb-checklist")).toBeNull(); // no blocks mounted while nobody watches
+      expect(container.querySelector("[data-live-hint]")).toBeNull();  // and no word about an unseen swap
+      await tick(120_000);                           // two hidden minutes: held bytes are not a miss
+      expect(d.calls.slice(mark)).toEqual([]);
+      expect(checks(d, id)).toBe(1);                 // no second ask, no retry, no accounting churn
+
+      setVisibility("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      await tick();
+      await drawn(container, "front door v2");       // the held commit lands the moment the page shows
+      expect(container.querySelector(".hb-checklist")).toBeTruthy();
+      expect(checks(d, id)).toBe(1);                 // applied WITHOUT re-asking: the bytes were held
+      expect(d.loads).toEqual([id, id]);             // …and without one extra board fetch either
+      expect(container.querySelector("[data-live-hint]")?.textContent).toBe("updated just now");
+      expect(d.calls.slice(mark)).toEqual([`/blocks/${id}/state`]);  // the door reads ran IN THE LIGHT
+    });
+
+  it("an unmount that wins before the show drops the held commit: a dead view never asks the door", async () => {
+    const d = door();
+    const id = "b0a00014";
+    d.boards.set(id, [HEADING1]);
+    const view = mountTag(id, d);
+    await drawn(view.container, "front door v1");
+    bumpAt(d, id, [HEADING2, CHECKLIST]);
+    d.holdLoads = 1;
+    fireEvent(window, new Event("focus"));
+    await tick();
+    const mark = d.calls.length;
+    setVisibility("hidden");
+    await releaseLoads(d, id);
+    await tick();
+    expect(d.calls.slice(mark)).toEqual([]);
+    view.unmount();                                  // the reader closes the chat with the swap still held
+    setVisibility("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await tick(120_000);
+    expect(d.calls.slice(mark)).toEqual([]);         // the held commit died with its view
+    expect(d.loads).toEqual([id, id]);               // and no resurrection refetch was ever owed
+    expect(checks(d, id)).toBe(1);                   // the sentinel died too — no periodic leak
+  });
+
+  it("a re-address while the commit is held: the old board's bytes never reach the new view", async () => {
+    const d = door();
+    const id1 = "b0a00015";
+    const id2 = "b0a00016";
+    d.boards.set(id1, [HEADING1]);
+    d.boards.set(id2, [OTHER]);
+    const view = render(tagAt(id1, d));
+    await drawn(view.container, "front door v1");
+    bumpAt(d, id1, [HEADING2, CHECKLIST]);
+    d.holdLoads = 1;
+    fireEvent(window, new Event("focus"));
+    await tick();
+    setVisibility("hidden");
+    await releaseLoads(d, id1);                      // id1's v2 bytes land into the dark: held
+    view.rerender(tagAt(id2, d));                    // the same tag turns to ANOTHER board while held
+    await drawn(view.container, "a different board");
+    setVisibility("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    await tick(120_000);
+    expect(view.container.textContent).not.toContain("front door v2");   // the held swap never lands here
+    expect(view.container.querySelector("[data-live-hint]")).toBeNull(); // and never announces itself
+    expect(d.calls.filter((c) => c === `/blocks/${id1}/state`)).toEqual([]);  // its door work died too
+    expect(checks(d, id1)).toBe(1);                  // id1's ask chain is dead
+    expect(d.loads.filter((l) => l === id2)).toEqual([id2]);             // the new view keeps its one load
+  });
+
+  it("a reach-back while the commit is held: the archived view stands and the parked bytes die with the run",
+    async () => {
+      const d = door();
+      const id = "b0a00017";
+      d.boards.set(id, [HEADING1]);
+      const { container } = mountTag(id, d);
+      await drawn(container, "front door v1");
+      bumpAt(d, id, [HEADING2]);                       // a first swap lands in the light: history exists
+      fireEvent(window, new Event("focus"));
+      await tick();
+      await drawn(container, "front door v2");
+      bumpAt(d, id, [HEADING3, CHECKLIST]);            // the builder rewrites again…
+      d.holdLoads = 1;
+      fireEvent(window, new Event("focus"));           // …armed, refetch on the wire…
+      await tick();
+      setVisibility("hidden");
+      await releaseLoads(d, id);                       // v3 bytes land into the dark: HELD
+      await tick();
+      expect(container.textContent).toContain("front door v2");   // still not applied
+      fireEvent.click(container.querySelector(".hb-live-history")!);  // the reader reaches back into v1
+      await tick();
+      expect(d.calls.filter((c) => c === `/blocks/${id}?version=1`).length).toBe(1);  // the reader's own ask
+      setVisibility("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      await tick(120_000);
+      expect(container.textContent).toContain("front door v1");   // the archived view stands
+      expect(container.textContent).not.toContain("front door v3"); // the parked swap DIED with its run
+      expect(container.querySelector(".hb-checklist")).toBeNull(); // never mounted over the reader's choice
+      expect(container.querySelector("[data-live-hint]")).toBeNull();  // and said no word
+      expect(checks(d, id)).toBe(2);                   // no ask after the armed one — even over long beats
+      expect(d.loads).toEqual([id, id, id]);           // and no sneak refetch of the current version
+      fireEvent.click(container.querySelector(".hb-live-back")!);      // back to current: the truth stands
+      await tick();
+      await drawn(container, "front door v3");         // never lost — the door still says v3
+    });
+
+  it("the promote's async continuation across a hide: a filing write due in the dark waits for the light",
+    async () => {
+      const d = door();
+      const id = "b0a00018";
+      d.boards.set(id, [HEADING1, CALC]);
+      d.holdState = 1;                               // the mount's state read parks: the board cache is
+      const { container } = mountTag(id, d);         // not ready — the promote's write chains behind it
+      await drawn(container, "front door v1");
+      fireEvent.change(container.querySelector("input[type=range]")!, { target: { value: "6" } });
+      // (no timer advance: the coalesced save itself must not fire before the staged window closes)
+      bumpAt(d, id, [HEADING2, CALC]);               // the SAME carried identity under a new heading
+      fireEvent(window, new Event("focus"));
+      await tick();                                  // visible: arm, refetch, COMMIT in the light;
+      expect(d.loads).toEqual([id, id]);             // the promote's read is on the wire, parked
+      const mark = d.calls.length;                   // its WRITE, however, comes due next… in the dark
+      setVisibility("hidden");
+      await releaseState(d, { state: {} });          // the read answers into a hidden page
+      await tick(100);                               // still inside the coalesce window: only the promote
+      expect(d.calls.slice(mark)).toEqual([]);       // — and its identity filing must NOT write in the dark
+      expect(d.puts).toHaveLength(0);
+
+      setVisibility("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      await tick(200);                               // the held write lands when the page shows
+      expect(d.puts.length).toBeGreaterThanOrEqual(1);
+      const promoted = d.puts[0][1] as Record<string, unknown>;   // row shape: [boardId, stateRecord]
+      // The door answered EMPTY, so the only k: filing there can be the promoted slider answer ({n: 6},
+      // the calculator's stored shape) — the write the hidden continuation owed, delivered in the light.
+      expect(Object.entries(promoted)
+        .some(([k, v]) => k.startsWith("k:") && JSON.stringify(v) === JSON.stringify({ n: 6 }))).toBe(true);
+      expect(d.loads).toEqual([id, id]);             // identity — never lost, never re-fetched
+    });
 });
