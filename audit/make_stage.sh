@@ -9,7 +9,7 @@ REPO="$(dirname "$HERE")"
 STAGE="$REPO/install/STAGE"
 MAN="$REPO/install/MANIFEST.sha256"
 cd "$REPO"
-[ -z "$(git status --porcelain)" ] || { print -u2 "tree is dirty — commit first, then freeze"; exit 1; }
+[ -z "$(git status --porcelain --untracked-files=no)" ] || { print -u2 "tracked tree is dirty — commit first, then freeze"; exit 1; }
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 git ls-files -z | while IFS= read -r -d '' f; do
