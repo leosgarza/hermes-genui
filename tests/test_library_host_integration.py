@@ -65,8 +65,9 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "1ed18317391266a9fd622762001568980328370f1d0cda7b8d70e323bab7f7eb"  # feat/storyboard-live live-safe rebuild —
-# the rail, the phases block and every restored installed half (Library shelf, adaptive look words, local generated images, chart drill-down) ride this bundle;
+BUNDLE_SHA256 = "1ed18317391266a9fd622762001568980328370f1d0cda7b8d70e323bab7f7eb"  # this rebuild —
+# the rail, the phases block and every restored installed half (Library shelf, adaptive look
+# words, local generated images, chart drill-down) ride this bundle;
 # the #9 round-7 bytes (8d252407…) were the installed-era mirror of local-full-stack,
 # edit-time identity filing (blockState door "identity" + forgetBlock that destroys nothing) changed the
 # host bundle; the mirror loads THE frozen bundle of this tree (round-6's 6a2efc63… predates the unification;
