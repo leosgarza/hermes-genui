@@ -591,6 +591,18 @@ def test_tabs_columns_chart_nesting():
     )
 
 
+def test_a_rail_falls_back_to_every_pane_label_and_content_in_order():
+    rail = {"type": "tabs", "style": "rail", "tabs": [
+        {"label": f"P{i}", "children": [{"type": "text", "text": f"body {i}"}]} for i in range(16)]}
+    out = tf.blocks_as_text([rail], limit=None)
+    pos = [out.index(f"**P{i}**") for i in range(16)]
+    assert pos == sorted(pos)                      # every label, in order
+    for i in range(16):
+        assert f"body {i}" in out                  # and its content, present
+        assert out.index(f"body {i}") > out.index(f"**P{i}**")
+    assert "P16" not in out
+
+
 def test_a_broken_child_is_skipped_but_its_siblings_stay():
     row = {"type": "row", "children": [{"type": "stat", "label": "A", "value": 1}, {"type": "chart", "series": 3},
                                        ["junk"], {"type": "badge", "text": "B"}]}
