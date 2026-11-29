@@ -65,6 +65,8 @@ Leo ran the install himself during the owner pause and restarted the gateway. Th
 5. Update the **open-board-refresh** row the moment `t_69f43199` pushes `feat/open-board-refresh` (branch already cut locally at 6ec32e0) and passes review.
 6. Optional: mirror the Dory docs gallery into fork `docs/`.
 
+This ledger is recorded in our fork as **leosgarza/hermes-genui PR #1** (branch `docs/fork-ledger` → `main`), file set `fork-ledger/`.
+
 ## How to re-verify
 
 `python3 ledger_check.py` (same folder) validates the JSON shape, checks every PR number and branch still exists on GitHub, re-checks the states the ledger claims, and recomputes the three counts. It must exit 0.
