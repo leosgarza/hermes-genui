@@ -11,7 +11,7 @@
 // would re-target every `.hb-*-cell > *` rule onto the boxless slot and break equal heights (layout.css) —
 // the geometry parity in tests/test_export_chrome.py pins that this DOM adds no layout anywhere.
 import { isValidElement, useLayoutEffect, useRef, type ReactNode } from "react";
-import { setSlotStatus } from "./slotDraw";
+import { drawnBlock, setSlotStatus } from "./slotDraw";
 
 /** A slot shares the drawn child's identity key, exactly like a cell: on a living board's update that
  *  inserts or reorders, each retained child — and every typed draft, dragged slider and clicked state
@@ -31,7 +31,9 @@ export function DrawSlot({ child }: { child: ReactNode }) {
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    const publish = () => setSlotStatus(node, node.firstElementChild ? "ready" : "skipped", "renderer");
+    // Live parity (Round-4 placement): the slot holds the block's stable .hb-place root; the draw is what
+    // that root holds. Nothing inside means the block drew nothing: skipped, exactly as an empty slot does.
+    const publish = () => setSlotStatus(node, drawnBlock(node) ? "ready" : "skipped", "renderer");
     publish();
     const observer = new MutationObserver(publish);
     observer.observe(node, { childList: true });

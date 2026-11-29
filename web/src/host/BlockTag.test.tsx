@@ -121,12 +121,12 @@ describe("BlockTag", () => {
     expect(place.querySelector(".hb-heading")).toBeTruthy();
   });
 
-  it("threads nothing when the answer carries no words: the board draws the DOM it always drew", async () => {
+  it("threads nothing when the answer carries no words: the board renders as it always rendered", async () => {
     const { container } = render(
       <BlockTag id="7f3a09bc" streaming={false} load={() => Promise.resolve({ blocks: [timeline] })} />,
     );
     await waitFor(() => expect(container.querySelector(".hb-blocks")).toBeTruthy());
-    expect(container.querySelector(".hb-place")).toBeNull();
+    expect(container.querySelector(".hb-place:not(.hb-bare)")).toBeNull();  // the installed bare root: no box, no word
     expect(container.querySelector("[data-align], [data-text-align]")).toBeNull();
   });
 });

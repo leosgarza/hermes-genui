@@ -6750,6 +6750,11 @@ var statuses = /* @__PURE__ */ new WeakMap();
 function setSlotStatus(element, state, origin = "test") {
   statuses.set(element, { state, origin });
 }
+function drawnBlock(node) {
+  let child = node?.firstElementChild ?? null;
+  while (child && child.classList.contains("hb-place")) child = child.firstElementChild;
+  return child;
+}
 function getSlotStatus(element) {
   return statuses.get(element);
 }
@@ -6769,7 +6774,7 @@ function DrawSlot({ child }) {
   useLayoutEffect4(() => {
     const node = ref.current;
     if (!node) return;
-    const publish = () => setSlotStatus(node, node.firstElementChild ? "ready" : "skipped", "renderer");
+    const publish = () => setSlotStatus(node, drawnBlock(node) ? "ready" : "skipped", "renderer");
     publish();
     const observer = new MutationObserver(publish);
     observer.observe(node, { childList: true });
@@ -9035,6 +9040,7 @@ function Tile({ tile, wash }) {
   const colour = `var(--hb-chart-${wash})`;
   const content = /* @__PURE__ */ jsxs55(Fragment15, { children: [
     tile.image && !photoFailed && /* @__PURE__ */ jsx59("img", { src: tile.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
+    /* @__PURE__ */ jsx59("span", { className: "hb-tile-shade" }),
     tile.icon && /* @__PURE__ */ jsx59("span", { className: "hb-tile-icon", children: /* @__PURE__ */ jsx59(Icon, { name: tile.icon, size: 18, stroke: 2.2 }) }),
     /* @__PURE__ */ jsxs55("span", { className: "hb-tile-text", children: [
       /* @__PURE__ */ jsx59("span", { className: "hb-tile-title", children: tile.title }),
@@ -9723,18 +9729,17 @@ function Placed({ block }) {
   const { board, text } = useContext17(AlignScope);
   const at2 = alignOf(block) ?? board ?? "left";
   const ta = TEXT_BEARING.has(block.type) ? textAlignOf(block) ?? text ?? "left" : "left";
-  const view = /* @__PURE__ */ jsx66(BlockView, { block });
-  if (at2 === "left" && ta === "left") return view;
   const cls = ["hb-place"];
   if (at2 !== "left") cls.push(`hb-place-${at2}`);
   if (ta !== "left") cls.push(`hb-ta-${ta}`);
+  if (at2 === "left" && ta === "left") cls.push("hb-bare");
   return /* @__PURE__ */ jsx66(
     "div",
     {
       className: cls.join(" "),
       ...at2 !== "left" ? { "data-align": at2 } : {},
       ...ta !== "left" ? { "data-text-align": ta } : {},
-      children: view
+      children: /* @__PURE__ */ jsx66(BlockView, { block })
     }
   );
 }
@@ -10899,7 +10904,7 @@ function useExportChrome(args) {
     };
     const inspectSlot = (node) => {
       if (getSlotStatus(node)?.state === "loading") return { state: "loading" };
-      const child = node.firstElementChild;
+      const child = drawnBlock(node);
       const result = child ? { state: "ready", value: child } : { state: "skipped" };
       setSlotStatus(node, result.state, "renderer");
       return result;
@@ -10941,7 +10946,7 @@ function useExportChrome(args) {
         }
         const cellClass = block.type === "grid" ? ".hb-grid-cell" : block.type === "row" ? ".hb-row-cell" : ".hb-column";
         const cells = [...root.querySelectorAll(`:scope > ${cellClass}`)];
-        walk(container.children ?? [], drawn(cells.map((c) => c.firstElementChild)));
+        walk(container.children ?? [], drawn(cells.map((c) => drawnBlock(c))));
       });
     };
     walk(blocks, slots(board));
@@ -11868,6 +11873,11 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
    left). Placed cards keep the width caps their own rules give them; those are duplicated through the wrapper in
    each block's css. */
 .hb-place { display: flow-root; }
+/* The installed Round-4 rule (live parity): placement is a class change, never a re-wrap. Every block sits in
+   ONE stable .hb-place root; when nothing was asked the root carries .hb-bare and generates no box at all \u2014
+   its block lays out, measures and exports exactly where an unwrapped block has always sat, so an unsaid
+   board renders byte-identically while a flip to or from center cannot remount the live subtree. */
+.hb-place.hb-bare { display: contents; }
 .hb-place.hb-place-center > * { margin-inline: auto; }
 .hb-place.hb-place-right > * { margin-inline-start: auto; margin-inline-end: 0; }
 /* Text voice: how the words inside a block read (the model's \`text_align\`, the block's word or the board's
@@ -12163,6 +12173,7 @@ var blockTag_default = `/* The block tag's own states */
    otherwise shrink to fit, and a card that clips its overflow (a table) collapses to a thin strip. */
 .hb-board-overlay .hb-blocks > *,
 .hb-board-overlay .hb-blocks > .hb-slot > * { flex-shrink: 0; }  /* a slot draws no box: its block is the item */
+.hb-board-overlay .hb-blocks > .hb-slot > .hb-place > * { flex-shrink: 0; }  /* nor does a bare place root: pass through */
 .hb-overlay-close {
   position: absolute;
   top: 14px;
@@ -12460,6 +12471,7 @@ var blockTag_default = `/* The block tag's own states */
    own .hb-blocks rules keep their numbers, so a reopen lays out the way the board laid out inline. */
 .hb-library-board .hb-blocks > * { flex-shrink: 0; }
 .hb-library-board .hb-blocks > .hb-place > * { flex-shrink: 0; }  /* bare contents root: pass through */
+.hb-library-board .hb-blocks > .hb-slot > .hb-place > * { flex-shrink: 0; }  /* ...through the slot too */
 .hb-library-boardhead {
   display: flex;
   flex-wrap: wrap;
@@ -12702,9 +12714,12 @@ var layout_default = `/* Containers. A row's small cards (stats, badges) end at 
 .hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
 .hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
 .hb-row-cell > * { flex: 1; }
-/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the same
-   height it would have sitting there directly. */
-.hb-row-cell > .hb-place > * { height: 100%; }
+/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the
+   same height it would have sitting there directly. A bare Round-4 root is NOT a box: the block it names is the
+   cell's flex child, so the flex:1 rule above never reaches it \u2014 pass the property through instead, and leave
+   the height rule to the placed wrappers it was written for (installed rule, live parity). */
+.hb-row-cell > .hb-place:not(.hb-bare) > * { height: 100%; }
+.hb-row-cell > .hb-bare > * { flex: 1; }
 /* Grid: each cell keeps its block's own height, top-aligned in its row. */
 .hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }
 .hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }
@@ -13040,7 +13055,7 @@ var streak_default = "/* Streak */\n.hb-streak { padding: 0; overflow: hidden; }
 var actions_default = "/* A row of pill buttons (the pills themselves are in styles/shared.css). */\n.hb-actions { display: flex; flex-wrap: wrap; gap: 8px; }\n";
 
 // src/blocks/tiles/tiles.css
-var tiles_default = "/* Tiles: cover cards. Every card keeps the cover shape \u2014 its height comes from its aspect-ratio, never from the\n   text, so rows stay even however long a reason is. The reason reads in up to three lines (the reader cuts it to\n   about 120 characters between words), in full white with a shadow, and the photo stays bright: only the caption\n   block darkens behind the text, there is no overlay over the whole card. */\n.hb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }\n.hb-tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1.05;\n  margin: 0;\n  padding: 0;\n  overflow: hidden;\n  border: 0;\n  border-radius: 20px;\n  color: #fff;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: transform 0.15s var(--hb-ease-out);\n}\n.hb-tile:hover { transform: translateY(-1px); }\n.hb-tile:active { transform: scale(0.98); }\n.hb-tile:disabled { cursor: default; transform: none; }\n.hb-tile-static { cursor: default; }\n.hb-tile-static:hover,\n.hb-tile-static:active { transform: none; }\n.hb-tile:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\n.hb-tile-icon {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.22);\n  backdrop-filter: blur(8px);\n}\n/* The scrim is localized: it is the caption block's own background, so it fades in over the text and nowhere\n   else \u2014 the photo above the caption keeps its full brightness. It is already dark by the title (the top third of\n   the fade does most of the work), so a title over snow or sky reads as well as the lines under it. */\n.hb-tile-text {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 30px 12px 12px 14px;\n  background: linear-gradient(180deg, rgba(12, 8, 24, 0) 0%, rgba(12, 8, 24, 0.46) 34%, rgba(12, 8, 24, 0.72) 100%);\n}\n.hb-tile-title { font-size: 15.5px; line-height: 20px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }\n.hb-tile-subtitle {\n  display: -webkit-box;\n  -webkit-line-clamp: 3;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 12.5px;\n  line-height: 16px;\n  color: #fff;\n  text-shadow: 0 1px 2px rgba(12, 8, 24, 0.55);\n}\n@media (prefers-reduced-motion: reduce) {\n  .hb-tile { transition: none; }\n}\n";
+var tiles_default = "/* Tiles: cover cards. Every card keeps the cover shape \u2014 its height comes from its aspect-ratio, never from the\n   text, so rows stay even however long a reason is. The reason reads in up to three lines (the reader cuts it to\n   about 120 characters between words), in full white with a shadow. The installed full-bleed scrim (live parity:\n   the bottom-weighted fade over the whole photo) sits under the caption, whose own localized darkening keeps the\n   at-a-glance reason legible. */\n.hb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }\n.hb-tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1.05;\n  margin: 0;\n  padding: 0;\n  overflow: hidden;\n  border: 0;\n  border-radius: 20px;\n  color: #fff;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: transform 0.15s var(--hb-ease-out);\n}\n.hb-tile:hover { transform: translateY(-1px); }\n.hb-tile:active { transform: scale(0.98); }\n.hb-tile:disabled { cursor: default; transform: none; }\n.hb-tile-static { cursor: default; }\n.hb-tile-static:hover,\n.hb-tile-static:active { transform: none; }\n.hb-tile:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\n/* The installed scrim, verbatim (live parity): a bottom-weighted full-bleed fade \u2014 clear over the photo's top,\n   deep under the caption \u2014 exactly the rule the live bundle carried. */\n.hb-tile-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, rgba(12, 8, 24, 0.5) 65%, rgba(12, 8, 24, 0.88) 100%); }\n.hb-tile-icon {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.22);\n  backdrop-filter: blur(8px);\n}\n/* The scrim pair: the installed full-bleed fade (.hb-tile-shade, live parity) sits over the photo, and the\n   caption block darkens behind the text on top of it \u2014 so a three-line reason reads at a glance even on a\n   bright sky, and the title is already covered by the shade's lower half. */\n.hb-tile-text {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 30px 12px 12px 14px;\n  background: linear-gradient(180deg, rgba(12, 8, 24, 0) 0%, rgba(12, 8, 24, 0.46) 34%, rgba(12, 8, 24, 0.72) 100%);\n}\n.hb-tile-title { font-size: 15.5px; line-height: 20px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }\n.hb-tile-subtitle {\n  display: -webkit-box;\n  -webkit-line-clamp: 3;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 12.5px;\n  line-height: 16px;\n  color: #fff;\n  text-shadow: 0 1px 2px rgba(12, 8, 24, 0.55);\n}\n@media (prefers-reduced-motion: reduce) {\n  .hb-tile { transition: none; }\n}\n";
 
 // src/blocks/checklist/checklist.css
 var checklist_default = '/* Checklist */\n.hb-checklist { display: flex; flex-direction: column; }\n.hb-checklist-head { display: flex; align-items: baseline; gap: 8px; }\n.hb-checklist-head .hb-card-title { flex: 1; min-width: 0; }\n.hb-checklist-count {\n  margin-left: auto;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-checklist-count-done { color: var(--hb-good); }\n.hb-checklist-track { display: block; height: 6px; margin: 8px 0 4px; overflow: hidden; border-radius: 999px; background: var(--hb-well); }\n.hb-checklist-fill { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--hb-good); transform-origin: left; transition: transform 0.3s var(--hb-ease-out); }\n.hb-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }\n.hb-checklist-compact { display: flex; gap: 4px; margin: 8px 0 4px; }\n.hb-check-seg {\n  flex: 1 1 0; min-width: 8px; height: 18px; padding: 0; border: 1px solid var(--hb-line-strong);\n  border-radius: 5px; background: var(--hb-well); cursor: pointer; transition: background 0.15s, border-color 0.15s;\n}\n.hb-check-seg.hb-check-active { border-color: var(--hb-accent); background: var(--hb-accent-soft); }\n.hb-check-seg.hb-check-blocked { border-color: var(--hb-warn); background: color-mix(in srgb, var(--hb-warn) 22%, transparent); }\n.hb-check-seg.hb-check-skipped { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-seg.hb-check-on { border-color: var(--hb-good); background: var(--hb-good); }\n.hb-check-seg.hb-check-pointer { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-check-seg:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-checklist-group-label { padding: 10px 0 2px; font-size: 12px; font-weight: 700; color: var(--hb-muted); }\n.hb-check {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  margin: 0;\n  padding: 7px 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n.hb-check:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 8px; }\n.hb-check-mark {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 22px;\n  height: 22px;\n  margin-top: 0.5px;\n  border: 2px solid var(--hb-line-strong);\n  border-radius: 999px;\n  color: var(--hb-muted);\n  font-size: 11px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  transition: background 0.15s, border-color 0.15s;\n}\n/* The state is a shape on the same 22px mark, so no icon has to carry it: a dot for the item being worked on, a bar\n   for one that cannot move, a dashed ring for one dropped on purpose. */\n.hb-check-mark::after { content: ""; display: block; border-radius: 999px; }\n.hb-check-active .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-active .hb-check-mark::after { width: 8px; height: 8px; background: var(--hb-accent); }\n.hb-check-blocked .hb-check-mark { border-color: var(--hb-warn); }\n.hb-check-blocked .hb-check-mark::after { width: 10px; height: 2px; background: var(--hb-warn); }\n.hb-check-skipped .hb-check-mark { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-pointer .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-on .hb-check-mark { border-color: var(--hb-good); background: var(--hb-good); color: var(--hb-surface); }\n.hb-check-text { flex: 1; min-width: 0; font-size: 14.5px; line-height: 21px; transition: color 0.15s; }\n.hb-check-line { display: flex; align-items: baseline; gap: 8px; }\n.hb-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.hb-check-state { flex: none; font-size: 11.5px; font-weight: 600; color: var(--hb-muted); white-space: nowrap; }\n.hb-check-blocked .hb-check-state { color: var(--hb-warn); }\n.hb-check-owner { flex: none; font-size: 11.5px; color: var(--hb-muted); white-space: nowrap; }\n.hb-check-note { display: block; margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-check-source { display: block; margin-top: 1px; font-size: 11px; color: var(--hb-muted); }\n.hb-check-on .hb-check-text { color: var(--hb-muted); }\n.hb-check-on .hb-check-label { text-decoration: line-through; text-decoration-thickness: 1px; }\n@media (prefers-reduced-motion: reduce) {\n  .hb-checklist-fill, .hb-check-mark, .hb-check-text, .hb-check-seg { transition: none; }\n}\n';

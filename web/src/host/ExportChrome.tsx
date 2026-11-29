@@ -30,7 +30,7 @@ import type { ChartSpec } from "../blocks/chart/chartData";
 import type { TableBlock } from "../blocks/table/read";
 import { chartFileBase, chartPng, fileBase, jsonFile, markdownFile, saveBlob, tableCsvBlob } from "../lib/export";
 import { BlockActions } from "./actions";
-import { getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
+import { drawnBlock, getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
 
 /** One exportable block as the walk found it: its data, its drawn element, and where its corner sits (host px). */
 type Candidate = { block: Block; root: HTMLElement; kind: "chart" | "table"; name: string; left: number; top: number };
@@ -166,9 +166,12 @@ export function useExportChrome(args: {
     // The three slotless lists — top level, section bodies, tab panels — expose one identity slot per child:
     // pair each block with the element its slot holds (skipped when nothing drew; the whole list stays
     // provisional while any slot is still loading). This is the cell mechanism, extended — see core/drawSlot.tsx.
+    // Live parity (Round-4 placement): the slot holds the block's stable .hb-place root — the corner belongs
+    // to the CARD the root names, not to a bare root that generates no box (the installed scan had exactly
+    // this unwrap; it also reaches inside a PLACED container, whose :scope children live under its wrapper).
     const inspectSlot = (node: Element): SlotDraw<Element> => {
       if (getSlotStatus(node)?.state === "loading") return { state: "loading" };
-      const child = node.firstElementChild;
+      const child = drawnBlock(node);
       const result: SlotDraw<Element> = child ? { state: "ready", value: child } : { state: "skipped" };
       setSlotStatus(node, result.state, "renderer");
       return result;
@@ -217,7 +220,7 @@ export function useExportChrome(args: {
         }
         const cellClass = block.type === "grid" ? ".hb-grid-cell" : block.type === "row" ? ".hb-row-cell" : ".hb-column";
         const cells = [...root.querySelectorAll(`:scope > ${cellClass}`)];
-        walk(container.children ?? [], drawn(cells.map((c) => c.firstElementChild)));   // nulls KEPT: index = slot
+        walk(container.children ?? [], drawn(cells.map((c) => drawnBlock(c))));   // nulls KEPT: index = slot
       });
     };
     walk(blocks, slots(board));

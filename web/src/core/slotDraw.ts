@@ -13,6 +13,15 @@ export function setSlotStatus(element: Element, state: SlotState, origin: SlotSt
   statuses.set(element, { state, origin });
 }
 
+/** Unwrap one placement root (the installed Round-4 scheme, live parity): every block sits in its .hb-place
+ *  div, and the DRAW is what that div holds — a bare root generates no box, so the block's own element is the
+ *  truth for slots, corners and the pairing walk. An element that is not a place is returned as it stands. */
+export function drawnBlock(node: Element | null | undefined): Element | null {
+  let child = node?.firstElementChild ?? null;
+  while (child && child.classList.contains("hb-place")) child = child.firstElementChild;
+  return child;
+}
+
 export function getSlotStatus(element: Element): Status | undefined {
   return statuses.get(element);
 }
