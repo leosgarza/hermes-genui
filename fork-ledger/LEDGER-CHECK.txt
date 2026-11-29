@@ -1,0 +1,70 @@
+kanban: 46 cited cards, all found
+PR  12: GitHub merged  ledger merged      ok
+PR  16: GitHub merged  ledger merged      ok
+PR  53: GitHub closed  ledger closed      ok
+PR  54: GitHub merged  ledger merged      ok
+PR  55: GitHub merged  ledger merged      ok
+PR  57: GitHub merged  ledger merged      ok
+PR  71: GitHub merged  ledger merged      ok
+PR  72: GitHub merged  ledger merged      ok
+PR  73: GitHub closed  ledger superseded  ok
+PR  74: GitHub merged  ledger merged      ok
+PR  75: GitHub merged  ledger merged      ok
+PR  81: GitHub open    ledger open        ok
+PR  87: GitHub open    ledger open        ok
+PR  88: GitHub open    ledger open        ok
+cited PR 20: MERGED exists
+cited PR 41: MERGED exists
+cited PR 58: MERGED exists
+cited PR 60: MERGED exists
+cited PR 77: MERGED exists
+cited PR 78: CLOSED exists
+cited PR 90: MERGED exists
+cited PR 91: MERGED exists
+cited PR 92: MERGED exists
+cited PR 93: MERGED exists
+PR citations discovered across JSON and Markdown: [12, 16, 20, 41, 53, 54, 55, 57, 58, 60, 71, 72, 73, 74, 75, 77, 78, 81, 87, 88, 90, 91, 92, 93]
+fork PR 1: OPEN docs/fork-ledger -> main ok
+mentioned PR 20: MERGED ok
+mentioned PR 41: MERGED ok
+mentioned PR 58: MERGED ok
+mentioned PR 77: MERGED ok
+mentioned PR 92: MERGED ok
+mentioned issue 11: CLOSED/COMPLETED ok
+mentioned issue 50: CLOSED/COMPLETED ok
+branch blocktag-graceful-hide           ok
+branch chart-drilldown-050              ok
+branch chart-drilldown-evidence-r3      ok
+branch expand-fullscreen-upstream       ok
+branch expand-offer-evidence            ok
+branch export-offer-evidence            ok
+branch export-upstream                  ok
+branch feat/cards-block                 ok
+branch feat/cards-display               ok
+branch feat/storyboard-blocks           ok
+branch feat/storyboard-live             ok
+branch followups-offer-evidence         ok
+branch followups-upstream               ok
+branch installed-baseline               ok
+branch interactive-table-offer-evidence ok
+branch interactive-table-upstream       ok
+branch living-boards-showcase           ok
+branch living-boards-upstream           ok
+branch local-full-stack                 ok
+branch placement-lever-evidence-r2      ok
+branch placement-lever-upstream         ok
+branch pr53-menu-judgment               ok
+branch pr53-verdict-top                 ok
+branch provenance-footer-upstream       ok
+branch provenance-offer-evidence        ok
+branch rebase/cards-block-onto-3c83a1d  ok
+branch tiles-readability-fix            ok
+branch visual-judgment-upstream         ok
+planned branch feat/open-board-refresh    not pushed yet — as the ledger claims
+count on_our_fork     = 21  ok
+count given_to_sagar  = 12  ok
+count not_given_yet   = 9  ok
+count pieces_total    = 23  ok
+superseded/closed (in neither given nor not-given): 2
+
+LEDGER CHECK PASSED — shape, cards, PRs, branches and counts all verified.
