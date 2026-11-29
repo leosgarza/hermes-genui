@@ -65,7 +65,7 @@ grid: 2-6 small blocks in two columns. Use for: Stats, photos or bars. Fields: c
 Example: {"type":"grid","children":[{"type":"bar","label":"Food","value":7200,"max":8000,"unit":"₹"},{"type":"bar","label":"Packed","value":6,"max":9}]}
 columns: 2-3 big blocks side by side; they stack when narrow. Use for: Dashboards: a chart beside a table. Fields: children: 2-3 blocks (no section or columns).
 Example: {"type":"columns","children":[{"type":"chart","kind":"bar","title":"Revenue, $B","x":["Q1","Q2"],"series":[{"name":"Revenue","data":[90.2,102.3]}]},{"type":"table","columns":["Quarter","Margin"],"rows":[["Q2","34%"]]}]}
-tabs: 2-6 labelled tabs. Top level only. Use for: A view per profile, stock or scenario. Fields: tabs: [{label (≤30 chars), children: any blocks but tabs}].
+tabs: 2-6 labelled tabs, or a rail of 2-20 panes. Top level only. Use for: A view per profile, stock or scenario; style rail for more than 6 views, e.g. a portfolio with one pane per project. Fields: tabs: [{label (≤30 chars), children: any blocks but tabs}]. style: "rail" (optional).
 Example: {"type":"tabs","tabs":[{"label":"Rent","children":[{"type":"stat","label":"Monthly","value":45000,"unit":"₹"}]},{"label":"Buy","children":[{"type":"stat","label":"EMI","value":52000,"unit":"₹"}]}]}
 include: A tool's board (market_history, find_photos), placed by its id. Use for: Dashboards around a tool's board. Fields: id from the tool's tag.
 Example: {"type":"include","id":"7f3a09bc"}

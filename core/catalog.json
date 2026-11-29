@@ -930,9 +930,9 @@
   {
    "kind": "tabs",
    "group": "container",
-   "for": "2-6 labelled tabs. Top level only.",
-   "use_when": "A view per profile, stock or scenario.",
-   "fields": "tabs: [{label (≤30 chars), children: any blocks but tabs}].",
+   "for": "2-6 labelled tabs, or a rail of 2-20 panes. Top level only.",
+   "use_when": "A view per profile, stock or scenario; style rail for more than 6 views, e.g. a portfolio with one pane per project.",
+   "fields": "tabs: [{label (≤30 chars), children: any blocks but tabs}]. style: \"rail\" (optional).",
    "example": {
     "type": "tabs",
     "tabs": [

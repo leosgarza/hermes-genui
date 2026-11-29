@@ -39,6 +39,6 @@ Text
 - source: one source, or a numbered list with type and date.
 Layout
 - section: a titled card of blocks, folds. columns: 2-3 big blocks side by side.
-- row: 2-3 small blocks side by side. grid: 2-6 small blocks in two columns. tabs: 2-6 tabs, top level only.
+- row: 2-3 small blocks side by side. grid: 2-6 small blocks in two columns. tabs: 2-6, or a rail of 2-20; top level only.
 - include: a tool's board (market_history, find_photos) by its id.
 - Small pieces: heading, text, stat, divider, badge, link, button, bar, image.
