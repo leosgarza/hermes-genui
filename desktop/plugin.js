@@ -11192,6 +11192,16 @@ function storedVersion(answer) {
 function isEnvelopeCarrying(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
 }
+function holdHiddenDoor(rest, hold) {
+  return (path, init) => {
+    if (document.visibilityState !== "hidden") return rest(path, init);
+    return new Promise((resolve, reject) => {
+      hold(() => {
+        rest(path, init).then(resolve, reject);
+      }, () => reject(new Error("held-door")));
+    });
+  };
+}
 function committedVersion(data, said, viewing) {
   if (said !== void 0) return said;
   if (viewing !== null) return viewing;
@@ -11223,6 +11233,7 @@ function BlockTag({ id, streaming, load }) {
   const restRef = useRef22(actions.rest);
   const swapArmed = useRef22(null);
   const pollFails = useRef22(0);
+  const heldDraw = useRef22(false);
   const pollBeat = useRef22(null);
   versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
   restRef.current = actions.rest;
@@ -11264,6 +11275,24 @@ function BlockTag({ id, streaming, load }) {
   useEffect13(() => {
     if (streaming || !validId || role !== "home") return;
     let alive = true;
+    const holds = /* @__PURE__ */ new Set();
+    const holdForShow = (run, abandon = () => {
+    }) => {
+      let settled = false;
+      const onShow = () => {
+        if (document.visibilityState === "hidden" || settled) return;
+        release2(false);
+        run();
+      };
+      const release2 = (abandoned) => {
+        settled = true;
+        document.removeEventListener("visibilitychange", onShow);
+        holds.delete(release2);
+        if (abandoned) abandon();
+      };
+      document.addEventListener("visibilitychange", onShow);
+      holds.add(release2);
+    };
     const ask = viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
     Promise.resolve(ask).then((data) => {
       const {
@@ -11287,7 +11316,8 @@ function BlockTag({ id, streaming, load }) {
         const commitDraw = () => {
           if (!alive) return;
           if (drawn.current) carryBlocks(drawn.current, blocks);
-          if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
+          const promoteDoor = actions.rest !== void 0 && swapArmed.current !== null && viewing === null ? holdHiddenDoor(actions.rest, holdForShow) : actions.rest;
+          if (drawn.current && viewing === null) void promoteOnUpdate(promoteDoor, id, drawn.current, blocks);
           if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
           drawn.current = blocks;
           const done = committedVersion(data, boardVersion, viewing);
@@ -11316,21 +11346,37 @@ function BlockTag({ id, streaming, load }) {
             setMeta(address, { version: boardVersion, updatedAt: boardUpdatedAt });
           }
         };
-        if (headless && actions.rest !== void 0) {
-          const rest = actions.rest;
-          void migrateArchived(
-            rest,
-            id,
-            async (v) => {
-              const answer = await rest(`/blocks/${id}?version=${v}`);
-              const read = readBlocksNoted(answer).blocks;
-              return read.length > 0 ? read : null;
+        const dispatchDraw = () => {
+          if (headless && actions.rest !== void 0) {
+            const rest = actions.rest;
+            void migrateArchived(
+              rest,
+              id,
+              async (v) => {
+                const answer = await rest(`/blocks/${id}?version=${v}`);
+                const read = readBlocksNoted(answer).blocks;
+                return read.length > 0 ? read : null;
+              },
+              blocks,
+              boardVersion ?? 2
+            ).then(commitDraw, commitDraw);
+          } else {
+            commitDraw();
+          }
+        };
+        if (swapArmed.current !== null && viewing === null && document.visibilityState === "hidden") {
+          heldDraw.current = true;
+          holdForShow(
+            () => {
+              heldDraw.current = false;
+              dispatchDraw();
             },
-            blocks,
-            boardVersion ?? 2
-          ).then(commitDraw, commitDraw);
+            () => {
+              heldDraw.current = false;
+            }
+          );
         } else {
-          commitDraw();
+          dispatchDraw();
         }
       } else if (viewing !== null) {
         setViewing(null);
@@ -11344,6 +11390,8 @@ function BlockTag({ id, streaming, load }) {
     });
     return () => {
       alive = false;
+      for (const release2 of [...holds]) release2(true);
+      holds.clear();
     };
   }, [address, id, streaming, validId, role, refresh, viewing]);
   useEffect13(() => {
@@ -11388,7 +11436,7 @@ function BlockTag({ id, streaming, load }) {
         return;
       }
       if (swapArmed.current !== null) {
-        if (Date.now() - cycleAt < POLL_MS) return;
+        if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
         swapArmed.current = null;
         pollFails.current += 1;
       }
