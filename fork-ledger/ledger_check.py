@@ -130,7 +130,35 @@ def main() -> int:
         else:
             print(f"PR {num:>3}: GitHub {GH_STATE[state]:<7} ledger {ours:<11} ok")
 
-    # 3b. PRs/issues cited inside notes (verified_mentions block)
+    # Discover PR citations in BOTH ledger files, not a manually selected subset.
+    # '#N' denotes an upstream PR except the explicitly identified fork PR #1.
+    # Plain 'PR N' references are also supported, including numeric ranges.
+    texts = [LEDGER.read_text(), (HERE / 'FORK-LEDGER.md').read_text()]
+    citations = set(claims)
+    for text in texts:
+        text = re.sub(r'leosgarza/hermes-genui PR #?1\b', '', text)
+        citations.update(map(int, re.findall(r'(?i)\bPR\s*#?(\d+)', text)))
+        citations.update(map(int, re.findall(r'#(\d+)\b', text)))
+        for start, end in re.findall(r'(?i)\bPR\s*#?(\d+)[–-](\d+)\b', text):
+            citations.update(range(int(start), int(end) + 1))
+    for num in sorted(citations - set(claims)):
+        state = gh(['pr', 'view', str(num), '-R', 'sagarmainkar/hermes-genui', '--json', 'state', '--jq', '.state'])
+        if state not in GH_STATE:
+            fail(f'cited upstream PR {num} not found or invalid state: {state!r}')
+        else:
+            print(f'cited PR {num}: {state} exists')
+    print(f'PR citations discovered across JSON and Markdown: {sorted(citations)}')
+    fork_pr = gh(['pr', 'view', '1', '-R', 'leosgarza/hermes-genui', '--json', 'state,baseRefName,headRefName'])
+    try:
+        fork_pr_data = json.loads(fork_pr or '{}')
+    except ValueError:
+        fork_pr_data = {}
+    if fork_pr_data != {'state': 'OPEN', 'baseRefName': 'main', 'headRefName': 'docs/fork-ledger'}:
+        fail(f'fork ledger PR 1 has unexpected state or target: {fork_pr_data!r}')
+    else:
+        print('fork PR 1: OPEN docs/fork-ledger -> main ok')
+
+    # 3b. Additional explicit state assertions for PRs/issues cited in notes.
     vm = data.get("verified_mentions", {})
     for num in vm.get("upstream_prs_merged", []):
         state = gh(["pr", "view", str(num), "-R", "sagarmainkar/hermes-genui",

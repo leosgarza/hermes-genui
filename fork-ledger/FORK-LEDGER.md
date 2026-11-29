@@ -7,11 +7,11 @@ Built by card `t_d0df6b76`; all claims verified against: kanban.db cards + revie
 
 | number | what it means |
 |---|---|
-| **19 / 21 on our fork** | the piece's code is on `leosgarza/hermes-genui` (main or a branch). Only the Dory docs gallery and the still-running open-board-refresh task are not. |
+| **21 / 23 on our fork** | the piece's code is on `leosgarza/hermes-genui` (main or a branch). Only the Dory docs gallery and the still-running open-board-refresh task are not. |
 | **12 given to Sagar** | 9 merged into his `main` + 3 sitting open for his review (PR 81, 87, 88). |
-| **8 not given yet** | local images, adaptive look, Library, tab badges, project rail, phases, docs, open-board refresh. |
+| **9 not given yet** | local images, scatter/histogram, adaptive look, Library, tab badges, project rail, phases, docs, open-board refresh. |
 
-One honest wrinkle: the **interactive table** was offered (PR 73) and closed unmerged — but the same capability then landed upstream through contributor PR 77. It is counted in neither bucket. Net: everything we ever offered is now in Sagar's product one way or another.
+Two previously offered pieces are in neither bucket: the **interactive table** offer (PR 73) was closed and a similar capability landed via contributor PR 77; the **full visual-judgment skill** offer (PR 53) was closed unmerged and remains unmerged. Narrower excerpts landed separately via PR 57 and PR 58. The full skill still needs a decision; the closed status does not mean it was accepted.
 
 ## Why "on our fork" was murky — and is now fixed
 
@@ -27,14 +27,16 @@ Several working features were installed straight into Leo's Hermes and lived onl
 | Provenance footer | every board says where its data came from and how fresh | yes | passed | yes | main | **merged #71** | keep |
 | Expand / full-screen | one click, whole board fills the screen | yes | passed | yes | main | **merged #72** | keep |
 | Interactive table | search a table, tick rows, send them to chat | yes | passed | yes | main | offered **#73 closed** → upstream shipped it via their #77 | keep |
-| Chart drill-down + scatter/histogram | tap any drawn point → one detail dialog; two new chart kinds | yes | passed | yes | main | **open #81** (against release/0.5.0, his invite) | keep |
+| Chart drill-down | tap a drawn point → one detail dialog | yes | passed | yes | main | **open #81** (tap only) | keep |
+| Scatter and histogram chart kinds | two additional ways to show relationships and distributions | yes | passed | yes | main | **not offered** in PR 81 | keep |
 | Follow-up strip | suggested next questions under the board, one tap sends | yes | passed | yes | main | **merged #74** | keep |
 | Export PNG/CSV/MD | save what you see, honestly versioned | yes | passed | yes | main | **merged #75** | keep |
 | AI-adaptive look | the model sets density / palette / motion to fit the content | yes | passed | yes | main | not offered | keep |
 | Library / pin shelf | pinned boards go to a real library, not chat soup | yes | passed | yes | main | offer prepared 11-25, **never posted** | keep |
 | Living Boards | boards get addresses, update in place, keep history | yes | passed | yes | main | **merged #55** (the capstone) | keep |
 | Placement lever | a block can be centered/left/right on purpose | yes | passed | yes | main | **merged #54** | keep |
-| Visual-judgment skill | answer first, decorate with a reason | yes | passed | yes | main | **#53 closed** → shipped as **merged #57 + #58** | keep |
+| Full visual-judgment skill | answer first, decorate with a reason | yes | passed | yes | main | **#53 closed unmerged**; full skill not accepted | keep |
+| Visual-judgment excerpts | verdict-first dashboard and block-guide advice | yes | passed | yes | main | **merged #57 + #58**; narrower than the skill | keep |
 | Portfolio pack (10 chart kinds + cards/tasks/result/suggestions) | a whole portfolio in one block, 10 business chart kinds | yes | passed | yes | branches only | **open #87** | keep |
 | Cards display pack | spans, shelves, stale marks, trend arrows, 3 columns | yes | passed | yes | branches only | **open #88** | keep |
 | Tab badges | tabs show small counters without opening | yes | candidate-level only | yes (16:05) | branches only | not offered | keep |
@@ -47,7 +49,7 @@ Card trail per piece is in `fork-ledger.json` (the `cards` field).
 
 ## What changed at 16:05: rail / phases / badges went live
 
-Leo ran the install himself during the owner pause and restarted the gateway. The installed bundle `~/.hermes/desktop-plugins/hermes-genui/plugin.js` is sha256 `4a37b5a49da6…` — byte-identical to the `t_b70149fb` round-4 candidate, which the frozen `LIVE-INVENTORY.md` had already proven a superset of everything installed before it (0 missing markers in all five categories) plus rail, phases and badges. Markers re-verified in the installed file (`hb-rail` x2, `tab-badge` x3, `pareto` x24, `hb-card-shelf` x4). The installer card itself remains open — its round-4 review asked for rollback-safety changes that do not alter bundle bytes — so this ledger counts the three pieces as live. **20 of 21 pieces now run on Leo's Hermes**; the only one that does not is open-board-refresh, which is mid-build right now.
+Leo ran the install himself during the owner pause and restarted the gateway. The installed bundle `~/.hermes/desktop-plugins/hermes-genui/plugin.js` is sha256 `4a37b5a49da6…` — byte-identical to the `t_b70149fb` round-4 candidate, which the frozen `LIVE-INVENTORY.md` had already proven a superset of everything installed before it (0 missing markers in all five categories) plus rail, phases and badges. Markers re-verified in the installed file (`hb-rail` x2, `tab-badge` x3, `pareto` x24, `hb-card-shelf` x4). The installer card itself remains open — its round-4 review asked for rollback-safety changes that do not alter bundle bytes — so this ledger counts the three pieces as live. **22 of 23 ledger rows are live on Leo's system**; the only one that does not is open-board-refresh, which is mid-build right now.
 
 ## Also found (deliberately not counted as pieces)
 
