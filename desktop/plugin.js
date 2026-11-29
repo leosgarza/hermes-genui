@@ -11177,6 +11177,18 @@ function IconDownload() {
 // src/host/BlockTag.tsx
 import { jsx as jsx70, jsxs as jsxs65 } from "react/jsx-runtime";
 var ID_PATTERN2 = /^[0-9a-f]{8}$/;
+var POLL_MS = 6e4;
+var POLL_BACKOFF_MS = 3e5;
+var POLL_FAIL_LIMIT = 3;
+var HINT_MS = 3e3;
+function storedVersion(answer) {
+  const rows2 = answer?.versions;
+  if (!Array.isArray(rows2)) return null;
+  if (rows2.length === 0) return 1;
+  const cur = rows2.find((r) => r?.current === true) ?? rows2[0];
+  const v = cur?.version;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
+}
 function isEnvelopeCarrying(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
 }
@@ -11206,6 +11218,11 @@ function BlockTag({ id, streaming, load }) {
   const [refresh, setRefresh] = useState30(0);
   const [, force] = useReducer((x) => x + 1, 0);
   const [live, setLive] = useState30({});
+  const [hintAt, setHintAt] = useState30(0);
+  const versionRef = useRef22(null);
+  const restRef = useRef22(actions.rest);
+  versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
+  restRef.current = actions.rest;
   if (previousId.current !== id) {
     previousId.current = id;
     setState({ kind: "loading" });
@@ -11214,6 +11231,7 @@ function BlockTag({ id, streaming, load }) {
     setRole("unknown");
     setRefresh(0);
     setLive({});
+    setHintAt(0);
     drawn.current = null;
   }
   useLayoutEffect6(() => {
@@ -11302,20 +11320,89 @@ function BlockTag({ id, streaming, load }) {
         } else {
           commitDraw();
         }
-      } else if (viewing === null) {
-        setState({ kind: "failed" });
-      } else {
+      } else if (viewing !== null) {
         setViewing(null);
+      } else if (drawn.current === null) {
+        setState({ kind: "failed" });
       }
     }).catch(() => {
       if (!alive) return;
-      if (viewing === null) setState({ kind: "failed" });
-      else setViewing(null);
+      if (viewing !== null) setViewing(null);
+      else if (drawn.current === null) setState({ kind: "failed" });
     });
     return () => {
       alive = false;
     };
   }, [address, id, streaming, validId, role, refresh, viewing]);
+  useEffect13(() => {
+    if (streaming || !validId || role !== "home" || viewing !== null) return;
+    if (state.kind !== "drawn" || !actions.rest) return;
+    const boardId2 = id;
+    const askPath = `/blocks/${boardId2}/versions`;
+    let timer = 0;
+    let failures = 0;
+    let inFlight = false;
+    let swap = null;
+    const visible = () => document.visibilityState !== "hidden";
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, failures >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+    };
+    async function check() {
+      const door = restRef.current;
+      if (!door || inFlight || !visible()) return;
+      const asked = versionRef.current;
+      if (asked === null) return;
+      if (swap !== null) {
+        if (asked >= swap.version) swap = null;
+        else if (Date.now() - swap.at < POLL_MS) return;
+        else swap = null;
+      }
+      inFlight = true;
+      let answer;
+      try {
+        answer = await door(askPath);
+      } catch {
+        answer = void 0;
+      }
+      inFlight = false;
+      const stored3 = storedVersion(answer);
+      if (stored3 === null) {
+        failures += 1;
+        return;
+      }
+      failures = 0;
+      if (stored3 > asked) {
+        swap = { version: stored3, at: Date.now() };
+        setHintAt(Date.now());
+        setRefresh((r) => r + 1);
+      }
+    }
+    function tick() {
+      void check().then(schedule);
+    }
+    const nowCheck = () => {
+      if (!visible()) return;
+      window.clearTimeout(timer);
+      void check().then(schedule);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") nowCheck();
+    };
+    window.addEventListener("focus", nowCheck);
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", nowCheck);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [address, id, streaming, validId, role, viewing, state.kind]);
+  useEffect13(() => {
+    if (hintAt === 0) return;
+    const t = window.setTimeout(() => setHintAt(0), HINT_MS);
+    return () => window.clearTimeout(t);
+  }, [hintAt]);
   const close = () => {
     setExpanded(false);
     expandRef.current?.focus();
@@ -11421,7 +11508,8 @@ function BlockTag({ id, streaming, load }) {
         onShow: setViewing,
         canReach: Boolean(actions.rest)
       }
-    )
+    ),
+    hintAt !== 0 && /* @__PURE__ */ jsx70("div", { className: "hb-state", role: "status", "data-live-hint": "updated", children: "updated just now" })
   ] });
 }
 function Note({ text, pulse = false }) {
@@ -11651,7 +11739,7 @@ function pageRoutes(register, view) {
 
 // src/live/register.tsx
 import { jsx as jsx73 } from "react/jsx-runtime";
-var POLL_MS = 5e3;
+var POLL_MS2 = 5e3;
 var TODAY_PATH = "/genui-today";
 function registerLive(ctx, fill) {
   let hasDashboard = false;
@@ -11724,7 +11812,7 @@ function registerLive(ctx, fill) {
   ctx.setInterval(() => {
     if (typeof document !== "undefined" && document.hidden) return;
     void poll();
-  }, POLL_MS);
+  }, POLL_MS2);
 }
 
 // src/live/open.ts
