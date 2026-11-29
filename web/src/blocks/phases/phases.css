@@ -1,0 +1,98 @@
+/* Phases: a path of step nodes, joined by connectors, each node wearing its state's mark and word.
+   Wide: one row, the "You are here" marker in a reserved slot above its node (absolute, so the node row
+   stays level). Below 560px the path folds into a list, same order; the marker rides above its row. */
+.hb-phases { container-type: inline-size; }
+.hb-phase-path { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: row; align-items: stretch; }
+.hb-phase {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: 30px;
+}
+.hb-phase-here {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  color: var(--hb-accent-ink);
+}
+.hb-phase-node {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid var(--hb-line);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+/* Connectors run node-edge to node-edge; each li owns its halves, so neighbours meet at the cell edge. */
+.hb-phase-line { position: absolute; top: 43px; height: 2px; background: var(--hb-line); }
+.hb-phase-line-before { left: 0; width: calc(50% - 15px); }
+.hb-phase-line-after { left: calc(50% + 15px); width: calc(50% - 15px); }
+.hb-phase-body { min-width: 0; padding-top: 6px; }
+.hb-phase-word { font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; }
+.hb-phase-label { margin-top: 1px; font-size: 13px; line-height: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.hb-phase-date { margin-top: 2px; font-size: 11px; color: var(--hb-muted); overflow-wrap: anywhere; }
+.hb-phase-note {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--hb-ink-2);
+  overflow-wrap: anywhere;
+}
+/* The state reads by mark AND word; colour only backs them up (semantic tokens, never alone). */
+.hb-phase-done .hb-phase-node { color: var(--hb-good); border-color: color-mix(in srgb, var(--hb-good) 40%, transparent); background: color-mix(in srgb, var(--hb-good) 12%, transparent); }
+.hb-phase-done .hb-phase-word { color: var(--hb-good); }
+.hb-phase-doing .hb-phase-node { color: var(--hb-accent-ink); border-color: var(--hb-accent); background: var(--hb-accent-soft); }
+.hb-phase-doing .hb-phase-word { color: var(--hb-accent-ink); }
+.hb-phase-next .hb-phase-node { color: var(--hb-muted); }
+.hb-phase-next .hb-phase-word { color: var(--hb-muted); }
+.hb-phase-waiting .hb-phase-node { color: var(--hb-warn); border-color: color-mix(in srgb, var(--hb-warn) 45%, transparent); background: color-mix(in srgb, var(--hb-warn) 12%, transparent); }
+.hb-phase-waiting .hb-phase-word { color: var(--hb-warn); }
+.hb-phase-blocked .hb-phase-node { color: var(--hb-bad); border-color: color-mix(in srgb, var(--hb-bad) 45%, transparent); background: color-mix(in srgb, var(--hb-bad) 12%, transparent); }
+.hb-phase-blocked .hb-phase-word { color: var(--hb-bad); }
+/* The fold is asked in the block's own box: below 560px the path becomes a list. A container query reads the
+   container's CONTENT box, and the card pads 16px each side plus a 1px border each, so the rule subtracts
+   34 — a block laid out exactly 560px wide is the last one that still rides the row (measured in
+   tests/test_phases_chrome.py: 560 horizontal, 559 folded). */
+@container (width < calc(560px - 34px)) {
+  .hb-phase-path { flex-direction: column; }
+  .hb-phase {
+    flex-direction: row;
+    align-items: stretch;
+    text-align: left;
+    padding-top: 30px;
+    column-gap: 10px;
+    row-gap: 0;
+  }
+  .hb-phase-here { justify-content: flex-start; }
+  .hb-phase-node { align-self: flex-start; }
+  .hb-phase-body { flex: 1 1 auto; padding-top: 0; padding-bottom: 14px; }
+  .hb-phase-line-before { display: none; }
+  .hb-phase-line-after {
+    top: 58px;
+    left: 13px;
+    width: 2px;
+    height: auto;
+    bottom: -30px;
+  }
+  .hb-phase:last-child .hb-phase-line-after { display: none; }
+  .hb-phase:last-child .hb-phase-body { padding-bottom: 0; }
+}

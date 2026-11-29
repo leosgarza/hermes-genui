@@ -24,6 +24,7 @@ import flow from "../blocks/flow/flow.css";
 import steps from "../blocks/steps/steps.css";
 import layers from "../blocks/layers/layers.css";
 import progress from "../blocks/progress/progress.css";
+import phases from "../blocks/phases/phases.css";
 import streak from "../blocks/streak/streak.css";
 import actions from "../blocks/actions/actions.css";
 import tiles from "../blocks/tiles/tiles.css";
@@ -41,7 +42,7 @@ import dashboard from "../live/dashboard.css";
 
 export const STYLE_PARTS = [
   tokens, shared, blockTag, atoms, source, callout, kpis, cards, tasks, result, suggestions, timeline, layout, chart,
-  images, table, list, heatmap, flip, flow, steps, layers, progress, streak, actions, tiles, checklist, calculator,
+  images, table, list, heatmap, flip, flow, steps, layers, progress, phases, streak, actions, tiles, checklist, calculator,
   simulate, form, briefing, tracker, prepared, calendar, upnext, weather, dashboard,
 ];
 
