@@ -138,10 +138,16 @@ function readStructuredTable(raw: any, here: Trail, caption: string | undefined)
   // without the word keeps reading exactly the way #41 reads it (which disambiguates a repeated id instead).
   const typedColumns = Array.isArray(raw.columns)
     && raw.columns.every((column: any) => isObject(column) && plain(column.id, 40));
-  if (raw.interactive === true && !typedColumns) {
+  // Live parity: four installed boards carry the OLD interactive shape — plain string columns and rows as
+  // cell lists. readStructuredColumns already names such columns c0..cN (ids the tick, the row key and the
+  // message carry), so the shape works as shipped: it is accepted, and only truly broken columns — neither
+  // typed ids nor readable names — are still refused with the newer words.
+  const legacyColumns = Array.isArray(raw.columns) && raw.columns.length > 0
+    && raw.columns.every((column: any) => !isObject(column) && Boolean(plain(column, 40)));
+  if (raw.interactive === true && !typedColumns && !legacyColumns) {
     return here.drop("interactive needs a column object with an id for every column");
   }
-  if (raw.interactive === true) {
+  if (raw.interactive === true && typedColumns) {
     const ids = raw.columns.map((column: any) => plain(column.id, 40));
     if (new Set(ids).size !== ids.length) return here.drop("interactive needs a different id for every column");
   }
@@ -203,8 +209,11 @@ function readStructuredTable(raw: any, here: Trail, caption: string | undefined)
  */
 export function readTable(raw: any, here: Trail): TableBlock | null {
   const caption = firstText([raw.caption, raw.title], 100);
+  // `interactive` also selects the structured form: an installed board's OLD interactive table (plain string
+  // columns, cell-list rows) reads through the work-surface path with ids derived from the column order.
   const structured = (Array.isArray(raw.columns) && raw.columns.some(isObject))
-    || raw.filterable === true || raw.page !== undefined || Array.isArray(raw.aggregates);
+    || raw.filterable === true || raw.page !== undefined || Array.isArray(raw.aggregates)
+    || raw.interactive === true;
   if (structured) return readStructuredTable(raw, here, caption);
 
   const rawRows = firstList([raw.rows, raw.data]) ?? [];

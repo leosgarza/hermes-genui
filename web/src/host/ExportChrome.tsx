@@ -44,8 +44,9 @@ export type ExportBind = {
 
 export type ExportChrome = {
   bind: ExportBind;                 // pointer/focus lighting, on the tag as before
-  menu: ReactNode;                  // the board menu: the tag's own corner control
-  layer: ReactNode;                 // the per-block corner layer: a child of the tag, never of .hb-blocks
+  menu: ReactNode;                  // the board menu: the tag's chrome row at rest
+  dialogMenu: ReactNode;            // …and the dialog's corner while expanded (only one of the two is drawn)
+  layer: ReactNode;                 // the per-block corner layer: a child of the board host, never of .hb-blocks
 };
 
 /** The walk's container kinds, in the shape the READER guarantees (layout/read.ts flattens what it cannot draw). */
@@ -95,8 +96,13 @@ export function useExportChrome(args: {
   blocks: Block[]; stored: unknown;
   boardId: string | undefined; drawnVersion: number | null;
   getBoard: () => HTMLElement | null; getHost: () => HTMLElement | null;
+  /** Live parity (installed bundle): the export pair stays with the board inside the expanded dialog — the
+   *  menu moves to the dialog's own corner beside the close control, and the corner layer rides inside the
+   *  dialog host (BlockTag passes getHost switching to the dialog box). Only one of menu/dialogMenu is ever
+   *  drawn; the focus trap finds the controls because they are inside the dialog element itself. */
+  expanded?: boolean;
 }): ExportChrome {
-  const { blocks, stored, boardId, drawnVersion, getBoard, getHost } = args;
+  const { blocks, stored, boardId, drawnVersion, getBoard, getHost, expanded = false } = args;
   const actions = useContext(BlockActions);
   const [found, setFound] = useState<Candidate[]>([]);
   const foundRef = useRef<Candidate[]>([]);          // the last pairing, so a re-scan that changes nothing changes nothing
@@ -381,7 +387,7 @@ export function useExportChrome(args: {
   };
 
   const menu = (
-    <button ref={menuButtonRef} type="button" className="hb-export"
+    <button ref={menuButtonRef} type="button" className={expanded ? "hb-export hb-export-dialog" : "hb-export"}
       aria-label="Export board" aria-haspopup="menu"
       aria-expanded={open} onClick={() => { menuEpoch.current += 1; setOpen((o) => !o); setFailed(null); }}>
       <IconDownload />
@@ -428,7 +434,7 @@ export function useExportChrome(args: {
       {popover}
     </>
   );
-  return { bind, menu: whole, layer };
+  return { bind, menu: expanded ? null : whole, dialogMenu: expanded ? whole : null, layer };
 }
 
 /** One quiet glyph for every export control: the arrow into the tray. */

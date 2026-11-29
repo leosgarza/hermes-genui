@@ -3,7 +3,7 @@
 // grow in while playing (at once with less motion).
 import { useEffect, useRef } from "react";
 import { colourOf, fitCanvas, useTheme } from "../../lib/canvas";
-import { lessMotion } from "../../lib/motion";
+import { useLessMotion } from "../../lib/motion";
 import { fmt, partColour } from "../chart/chartData";
 import { useWidth } from "../chart/useWidth";
 import type { SimPile } from "./read";
@@ -48,6 +48,7 @@ type PileProps = {
 
 function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }: PileProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const less = useLessMotion();  // the reader's system ask, or this board's own `motion: reduced` word
   const born = useRef<number[]>([]);
   const width = useWidth(canvas);
   const theme = useTheme();
@@ -60,7 +61,7 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }: Pi
   useEffect(() => {
     const el = canvas.current;
     if (!el) return;
-    const grow = playing && !lessMotion();
+    const grow = playing && !less;
     let frame = 0;
     const draw = () => {
       const fit = fitCanvas(el, height);
@@ -83,7 +84,7 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }: Pi
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [count, counts.join(), startDots, width, height, theme]);
+  }, [count, counts.join(), startDots, width, height, theme, less]);
 
   return (
     <div className="hb-sim-pile">

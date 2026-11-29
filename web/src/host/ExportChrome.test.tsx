@@ -28,7 +28,10 @@ const HEAD = { type: "heading", text: "Plan" };
  *  lands in the refuse writes nothing but the honest word. */
 function refusingDoor() {
   const calls: string[] = [];
-  const rest = (path: string) => {
+  const rest = async (path: string) => {
+    // The Library chrome's own mount read (live parity): answered, never recorded, never refused — what this
+    // file pins is the EXPORT doors. The /library seam is pinned by LibraryChrome.test.tsx.
+    if (path.startsWith("/library")) return { entries: [] };
     calls.push(path);
     throw new Error("the door is off: nothing is answered");
   };
@@ -227,7 +230,7 @@ describe("the board menu — JSON from memory, Markdown from the ONE writer", ()
     const files = watchDownloads();
     const calls: string[] = [];
     const rest = async (path: string) => {
-      calls.push(path);
+      if (!path.startsWith("/library")) calls.push(path);  // the Library mount read is not an export act
       return { markdown: "**Plan**\n\n**Revenue**: Ads 4,000 → 5,800 (▲ 45%)" };
     };
     const t = await drawnTag([HEAD, CHART, TABLE], { rest });
@@ -324,7 +327,11 @@ describe("the board menu — JSON from memory, Markdown from the ONE writer", ()
   it("a drawing that never identified its own version is refused — nothing asked, nothing written", async () => {
     const files = watchDownloads();
     const calls: string[] = [];
-    const rest = async (path: string) => { calls.push(path); return { markdown: "**Anything**" }; };
+    const rest = async (path: string) => {
+      if (path.startsWith("/library")) return { entries: [] };  // the Library mount read is not an export act
+      calls.push(path);
+      return { markdown: "**Anything**" };
+    };
     // A BARE-list answer: the blocks draw, but nothing says WHICH version the screen is — no version word,
     // no envelope. Round 4's fail-closed rule: refusing beats downloading "whatever the host is on now".
     render(
@@ -439,7 +446,7 @@ describe("an export never costs a model turn", () => {
     const fill = vi.fn();
     const calls: string[] = [];
     const rest = async (path: string) => {
-      calls.push(path);
+      if (!path.startsWith("/library")) calls.push(path);  // the Library mount read is not an export act
       return { markdown: "**Text**" };
     };
     const t = await drawnTag([CHART, TABLE], { send, fill, rest });

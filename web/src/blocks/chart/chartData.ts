@@ -1,5 +1,6 @@
 // The sums behind the chart kinds: which kind a name means, pie slices, stacking, scales, how a value reads.
 // Shared by the chart reader (read.ts) and the drawings (Chart.tsx, PieChart.tsx, HBarChart.tsx).
+import { niceTicks } from "./geometry";
 import { formatAmount, formatCompact, formatIndian, formatNumber, formatPercent } from "../../lib/format";
 import { usesLakhCrore } from "../../lib/locale";
 
@@ -190,6 +191,23 @@ export function pieSlices(x: string[], data: (number | null)[]): { x: string[]; 
 
 /** One part's band in a stack: from where it starts to where it ends. */
 export type Band = { from: number; to: number };
+
+/** The installed histogram (live parity): a raw numbers list, no x needed. Values are counted into about
+ *  five round bins — the edges come from the same niceTicks the gridlines use, the labels are the bin's
+ *  range written with the chart's own number voice, and the counts are the bars. This is what an installed
+ *  board stored BEFORE the counts contract holds; the counts form (x names the bins) reads unchanged. */
+export function histogramBins(values: number[]): { labels: string[]; counts: number[] } {
+  if (!values.length) return { labels: [], counts: [] };
+  const edges = niceTicks(Math.min(...values), Math.max(...values), 5);
+  const step = edges.length > 1 ? edges[1] - edges[0] : 1;
+  const counts: number[] = new Array(Math.max(edges.length - 1, 1)).fill(0);
+  for (const v of values) {
+    const k = Math.min(counts.length - 1, Math.max(0, Math.floor((v - edges[0]) / step + 1e-9)));
+    counts[k]++;
+  }
+  const labels = counts.map((_, k) => `${fmt(edges[k])}–${fmt(edges[k + 1])}`);
+  return { labels, counts };
+}
 
 /** Stacks the series at each x label, first series at the bottom: positive values pile up from zero, negative ones
  *  down from zero, and a gap (null) adds nothing and has no band.

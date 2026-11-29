@@ -1,5 +1,4 @@
-import { chartKind, isOnRightScale, kindToDraw, maxSeries, pieSlices, scatterPoints, waterfallBars,
-  type ChartKind, type ChartPoint, type ChartSeries, type ChartSpan, type ChartSpec } from "./chartData";
+import { chartKind, isOnRightScale, kindToDraw, maxSeries, pieSlices, scatterPoints, waterfallBars, type ChartKind, type ChartPoint, type ChartSeries, type ChartSpan, type ChartSpec, histogramBins } from "./chartData";
 import { clean, keepFirst, num, str, type Trail } from "../../core/fields";
 
 export type ChartBlock = { type: "chart"; spec: ChartSpec };
@@ -48,7 +47,12 @@ export function readChart(raw: any, here: Trail): ChartBlock | null {
   const type = chartKind(raw?.kind);
   if (type === "gauge") return wrap(readGauge(raw, here));
   if (type === "box") return wrap(readBox(raw, here));
-  const points = type === "scatter" || type === "waterfall";
+  // Live parity: an installed board's scatter is the OLD shape — x labels along the bottom, one value per
+  // series (the base era drew it as dots over the categories). The numeric-axes pack later gave scatter a
+  // points shape of its own; both are shipped: a series array of numbers over given x draws as a legacy
+  // scatter through the ordinary path, anything else reads as points.
+  const legacy = type === "scatter" && legacyScatter(raw);
+  const points = (type === "scatter" && !legacy) || type === "waterfall";
   const spec = points ? readPoints(raw, type, here) : readSpec(raw);
   if (!spec) return points ? null : here.drop("chart needs x labels and at least one series");  // readPoints said why
   return { type: "chart", spec };
@@ -89,6 +93,16 @@ function readSpec(d: any): ChartSpec | null {
       return label === undefined || label === null ? `Point ${i + 1}` : String(label);
     });
   }
+  if (type === "histogram" && !x.length) {
+    // Live parity: an installed board's histogram stored RAW numbers and no x; the reader counts them into
+    // round bins and the bins become the labels (the base rule, restored). A counts-form histogram (x names
+    // the bins) keeps reading exactly as the newer contract describes.
+    const nums = (series[0]?.data ?? []).filter((v): v is number => v !== null);
+    const bins = histogramBins(nums);
+    if (!bins.labels.length) return null;
+    x = bins.labels;
+    series = [{ name: series[0]?.name, data: bins.counts }];
+  }
   if (!x.length) return null;
   if (!series.length || series.every((s) => s.data.every((v) => v === null))) return null;
   if (type === "pie" || type === "donut") {
@@ -108,6 +122,15 @@ function readSpec(d: any): ChartSpec | null {
  *   scatter: 3 series → 2 kept, one note;  a point without an x → dropped, "a point needs a number on both scales"
  *   waterfall: 2 series → 1 kept;  no point with a value or a total → the block is dropped
  */
+/** The installed scatter shape: x labels given, and a plain number list in every first series, no points. */
+function legacyScatter(d: any): boolean {
+  if (!Array.isArray(d.x) || !d.x.length) return false;
+  const series = Array.isArray(d.series) ? d.series : [];
+  if (!series.length) return false;
+  const s0 = series[0];
+  return Boolean(s0) && Array.isArray(s0.data) && !Array.isArray(s0.points) && !Array.isArray(d.points);
+}
+
 function readPoints(d: any, type: "scatter" | "waterfall", here: Trail): ChartSpec | null {
   let rawSeries = Array.isArray(d.series) ? d.series : [];
   if (Array.isArray(d.points)) {

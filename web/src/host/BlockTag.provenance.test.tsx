@@ -94,18 +94,25 @@ describe("provenance across version navigation", () => {
     expect(container.textContent).not.toContain("Snapshot");
   });
 
-  it("a board carrying the WITHDRAWN words draws like any other: unknown envelope words stay silent", async () => {
+  it("the envelope's provenance words are SHIPPED words again (live parity): they speak the footer", async () => {
     const id = "c0ffee12";
     const d: Door = { boards: new Map() };
     d.boards.set(id, { as_of: "Nov 18, 14:05 UTC", live: true, blocks: [HEADING, srcLine("2026-11-18")] });
     const { container } = mountTag(id, d);
     await waitFor(() => expect(container.querySelector(".hb-source")).toBeTruthy());
-    // the source block says its own words once; the stale as_of word joins nothing, the stale live word badges nothing
-    expect(container.querySelector(".hb-provenance")).toBeNull();
+    // A declared board (as_of or live said): the source line is absorbed into the footer, the date part joins
+    // the quiet line, and the board's own word grows the Live badge — exactly the installed bundle's behavior.
+    const footer = container.querySelector(".hb-provenance");
+    expect(footer).toBeTruthy();
+    expect(footer!.querySelector(".hb-provenance-line")).toBeTruthy();
     expect(container.querySelector(".hb-source")!.textContent).toContain("BLS JOLTS");
-    expect(container.textContent).not.toContain("14:05");
-    expect(container.querySelector(".hb-provenance-badge")).toBeNull();
-    expect(container.textContent).not.toContain("Live");
+    expect(footer!.textContent).toContain("14:05");
+    const badge = container.querySelector(".hb-provenance-badge");
+    expect(badge).toBeTruthy();
+    expect(badge!.getAttribute("data-live")).toBe("live");
+    expect(badge!.textContent).toBe("Live");
+    // the absorbed source is NOT also left in the flow: it is drawn once, in the footer
+    expect(container.querySelectorAll(".hb-blocks > .hb-source, .hb-blocks > .hb-place > .hb-source")).toHaveLength(0);
   });
 
   it("a sourceless board's tag keeps every node it always had — and no others", async () => {

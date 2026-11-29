@@ -36,6 +36,10 @@ import { carryBlocks } from "../core/living-identity";
 import { forgetBlock, markLiving, migrateArchived, promoteOnUpdate } from "../blocks/checklist/savedState";
 import { LivePointer, LiveRow } from "../core/LivingBoards";
 import { readBlocksNoted, type BoardLink, type FollowUp } from "../core/readBlocks";
+import { useLibraryChrome } from "./LibraryChrome";
+import { dialogKeys } from "./tabbable";
+import { popLayer, pushLayer } from "../core/overlays";
+import type { Density, Motion, Palette } from "../core/fields";
 import type { Align } from "../core/fields";
 import type { Block } from "../registry";
 import { BlockActions } from "./actions";
@@ -72,7 +76,8 @@ function committedVersion(data: unknown, said: number | undefined, viewing: numb
 const NO_BLOCKS: Block[] = [];
 
 type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unknown;
-  version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
+  version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[];
+  asOf?: string; boardLive?: boolean; density?: Density; palette?: Palette; motion?: Motion }
   | { kind: "failed" };
 
 /**
@@ -164,7 +169,8 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       .then((data) => {
         const {
           blocks, version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks, followUps: boardFollowUps,
-          align: boardAlign, textAlign: boardTextAlign,
+          align: boardAlign, textAlign: boardTextAlign, asOf: boardAsOf, live: boardLiveWord,
+          density: boardDensity, palette: boardPalette, motion: boardMotion,
         } = readBlocksNoted(data);
         if (!alive) return;
         if (blocks.length) {
@@ -194,7 +200,9 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             drawn.current = blocks;
             setState({ kind: "drawn", blocks, stored: envelope,
               version: committedVersion(data, boardVersion, viewing),
-              align: boardAlign, textAlign: boardTextAlign, followUps: boardFollowUps });
+              align: boardAlign, textAlign: boardTextAlign, followUps: boardFollowUps,
+              asOf: boardAsOf, boardLive: boardLiveWord, density: boardDensity,
+              palette: boardPalette, motion: boardMotion });
             // Only the LIVE answer says what this address IS now: the live row and the roster's word about
             // the address speak of the current version, whatever older one is being looked at.
             if (viewing === null) {
@@ -244,25 +252,17 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
 
   useEffect(() => {
     if (!expanded) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // A photo opened from inside this dialog sits above it; the key answers the topmost layer first.
-        if (document.querySelector(".hb-photo-overlay")) return;
-        close();
-        return;
-      }
-      if (e.key !== "Tab" || !hostRef.current) return;
-      const items = tabbableIn(hostRef.current);
-      if (!items.length) return;
-      e.preventDefault();  // the dialog owns the keyboard: Tab steps only through its own eligible controls
-      const active = document.activeElement as HTMLElement | null;
-      const at = active === null ? -1 : items.indexOf(active);
-      const step = e.shiftKey ? -1 : 1;
-      const next = at === -1 ? (e.shiftKey ? items.length - 1 : 0) : (at + step + items.length) % items.length;
-      items[next].focus();
-    };
+    const root = hostRef.current;
+    if (!root) return;
+    const layer = pushLayer();  // the board holds the keys until something opens over it
+    // One Escape steps the reader down exactly one layer; the trap belongs to the topmost dialog alone.
+    // The rules themselves are host/tabbable.ts, shared with the Library dialog word for word.
+    const onKey = dialogKeys(root, layer, close);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popLayer(layer);
+    };
   }, [expanded]);
   // The export affordance (host/ExportChrome.tsx): chrome around the board, never inside it. Its corner buttons
   // pair the one drawn instance's elements with the read blocks by walking both trees together; the board's
@@ -271,12 +271,26 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // address is on now", so a host advance the view has not seen, or a selection whose load has not landed,
   // cannot move the file out from under the screen; a drawing that names no version is refused, not guessed.
   // The tag's OWN id rides in too: an enclosing provider's blockId must never name this board.
+  // Live parity: the pair follows the board into the dialog. The host anchor switches to the dialog box while
+  // expanded (the layer is a child of that box, so its coordinates are the dialog's own), and the menu moves
+  // to the dialog's corner beside the close control (host/ExportChrome.tsx `expanded`).
   const chrome = useExportChrome({
     blocks: state.kind === "drawn" ? state.blocks : NO_BLOCKS,
     stored: state.kind === "drawn" ? state.stored : null,
     boardId: id, drawnVersion: state.kind === "drawn" ? state.version : null,
     getBoard: () => tagRef.current?.querySelector<HTMLElement>(".hb-blocks") ?? null,
-    getHost: () => tagRef.current,
+    getHost: () => (expanded ? hostRef.current : tagRef.current),
+    expanded,
+  });
+
+  // The Library (host/LibraryChrome.tsx): a pin beside the board's other chrome and the shelf dialog the
+  // pin feeds. The controls live OUTSIDE .hb-blocks, exactly like the expand and export pair, so an inline
+  // board still draws the markup it always drew; the dialog is the one established window-covering
+  // pattern, answering its own Escape/Tab on the shared layer stack.
+  const library = useLibraryChrome({
+    id,
+    drawn: state.kind === "drawn",
+    expanded,
   });
 
   if (!validId && !streaming) return null;
@@ -291,8 +305,8 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
           onClick={() => setExpanded(true)}>
           <IconExpand />
         </button>
-        {/* Export lives in the inline view: in full screen its corners would sit under the dialog's backdrop. */}
-        {!expanded && chrome.menu}
+        {chrome.menu}
+        {library.controls}
         <div ref={hostRef} className={expanded ? "hb-board-host hb-board-overlay" : "hb-board-host"}
           {...(expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {})}
           onClick={expanded ? (e) => e.target === e.currentTarget && close() : undefined}>
@@ -302,35 +316,19 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
               <IconClose />
             </button>
           )}
+          {chrome.dialogMenu}
           <Blocks blocks={state.blocks} boardAlign={state.align} boardTextAlign={state.textAlign}
-            boardFollowUps={state.followUps} />
+            boardFollowUps={state.followUps} boardAsOf={state.asOf} boardLive={state.boardLive}
+            boardDensity={state.density} boardPalette={state.palette} boardMotion={state.motion} />
+          {chrome.layer}
         </div>
-        {!expanded && chrome.layer}
+        {library.dialog}
       </div>
       {(live.version != null || live.links) && (
         <LiveRow id={id as string} version={live.version} updatedAt={live.updatedAt} links={live.links}
           viewing={viewing} onShow={setViewing} canReach={Boolean(actions.rest)} />
       )}
     </BlockActions.Provider>
-  );
-}
-
-/** The controls a real Tab press can reach inside the open dialog, in tab order. The focusable set minus the
- *  controls that are not actually stops: anything disabled (own .disabled or a disabled fieldset — Steps and
- *  Layers end on a spent Next, and a form's Send sits behind its fieldset once sent), anything asking not to be
- *  (negative tabindex, hidden inputs), anything not shown. The layout half of that read (rects, visibility)
- *  only counts where layout is real; jsdom reports a zero rect for every element, so there the attribute
- *  shape governs and Chrome measures the rest (tests/test_expand_fullscreen.py). */
-function tabbableIn(root: HTMLElement): HTMLElement[] {
-  const laidOut = root.getClientRects().length > 0;
-  return [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")].filter(
-    (el) =>
-      el.tabIndex >= 0 &&
-      el.getAttribute("type") !== "hidden" &&
-      (el as HTMLButtonElement).disabled !== true &&
-      !el.closest("fieldset[disabled]") &&
-      !el.closest("[hidden]") &&
-      (!laidOut || (el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible")),
   );
 }
 

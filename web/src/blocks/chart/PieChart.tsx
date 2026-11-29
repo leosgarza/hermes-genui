@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { chartLabel, fmt, partColour, seriesName, shareNote, sharePct, type ChartSpec } from "./chartData";
 import { ChartTip, type Tip } from "./ChartTip";
+import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { pickKeys } from "./pick";
 
 const BOX = 168, C = BOX / 2, OUTER = 80, HOLE = 52;  // the drawing's size and centre, the outer radius, a donut's hole
@@ -49,6 +50,8 @@ function sliceColour(label: string, i: number): string {
 export function PieChart({ spec }: { spec: ChartSpec }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
+  const [drill, setDrill] = useState<{ at: number; detail: Detail } | null>(null);
+  const drilled = useRef(false);  // once a dialog has stood on this drawing, its blur-retention rule applies
   const svg = useRef<SVGSVGElement>(null);
   const box = spec.height ?? BOX;
   const scale = box / BOX;
@@ -88,7 +91,27 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
       rows: [{ colour: sliceColour(label, i), name: seriesName(spec.series, 0), value: fmt(values[i], unit, { full: true }) }],
       note: valuesAreShares ? undefined : shareNote(values, values[i]) });
   }
-  const toggle = (i: number) => pick(picked === i ? null : i);
+  /** One slice, read closely: the same full value and share the hover card says, held still. */
+  function open(i: number) {
+    drilled.current = true;
+    pick(i);
+    setDrill({ at: i, detail: { datum: String(spec.x[i]), chartTitle: spec.title, kind: KIND_WORDS[spec.type],
+      rows: [{ colour: sliceColour(String(spec.x[i]), i), name: seriesName(spec.series, 0), value: fmt(values[i], unit, { full: true }) }],
+      note: valuesAreShares ? undefined : shareNote(values, values[i]), source: spec.source } });
+  }
+  const close = () => {
+    setDrill(null);
+    svg.current?.focus();  // the dialog hands the keyboard back to the drawing it opened from
+  };
+  // Losing focus to the dialog is not leaving the pie: the picked slice must survive open and close.
+  const pickKeep = (i: number | null) => { if (i !== null || !drill) pick(i); };
+  // The tip's toggle lifecycle stays: a click on the already-picked slice clears it. A click on any other
+  // slice picks it AND drills into it (live parity): the dialog is one click from any slice, and the pick
+  // it leaves behind is the same pick the fade shows after the dialog closes.
+  const toggle = (i: number) => {
+    if (picked === i) { setDrill(null); return pick(null); }
+    open(i);
+  };
   // A slice is faded when another is pointed at; without a pointer (or keyboard pick) the model's highlighted slice
   // is the one that stays lit, so a lifecycle wheel shows its current stage at rest.
   const faded = (i: number) => {
@@ -96,9 +119,10 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
     if (spec.highlight !== undefined) return spec.highlight === i ? 1 : 0.55;
     return 1;
   };
-  const mouse = (i: number | null) => (e: { pointerType: string }) => e.pointerType === "mouse" && pick(i);
+  const mouse = (i: number | null) => (e: { pointerType: string }) => e.pointerType === "mouse" && pickKeep(i);
 
   return (
+    <>
     <figure className="hb-card hb-chart hb-pie">
       <figcaption className="hb-chart-title">{spec.title ?? spec.series[0].name ?? "Chart"}</figcaption>
       {!donut && (
@@ -109,7 +133,7 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
       )}
       <div className="hb-pie-body">
         <svg ref={svg} width={box} height={box} viewBox={`0 0 ${BOX} ${BOX}`} className="hb-pie-svg" role="img"
-          aria-label={chartLabel(spec)} {...pickKeys(values.length, picked, pick)}>
+          aria-label={chartLabel(spec)} {...pickKeys(values.length, picked, pickKeep, false, () => picked !== null && open(picked), () => drilled.current)}>
           {slices.map((s, i) => (
             <path key={i} d={slicePath(s.start, s.end, hole)} fill={sliceColour(String(spec.x[i]), i)} opacity={faded(i)}
               className="hb-slice" onClick={() => toggle(i)} onPointerEnter={mouse(i)} onPointerLeave={mouse(null)} />
@@ -138,5 +162,7 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
       {spec.caveat && <div className="hb-chart-caveat">{spec.caveat}</div>}
       {spec.source && <div className="hb-chart-source">{spec.source}</div>}
     </figure>
+    {drill && <ChartDetail detail={drill.detail} onClose={close} />}
+    </>
   );
 }

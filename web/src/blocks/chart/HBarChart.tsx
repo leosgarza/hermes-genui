@@ -4,6 +4,7 @@ import { Fragment, useRef, useState } from "react";
 import { chartLabel, fmt, partColour, seriesName, type ChartSpec } from "./chartData";
 import { hbarBarOf, hbarSpan } from "./hbarLayout";  // the shared layout math — the export measures what this draws
 import { ChartTip, type Tip } from "./ChartTip";
+import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { ChartLegend } from "./Legend";
 import { pickKeys } from "./pick";
 
@@ -16,6 +17,8 @@ import { pickKeys } from "./pick";
 export function HBarChart({ spec }: { spec: ChartSpec }) {
   const [tip, setTip] = useState<Tip | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
+  const [drill, setDrill] = useState<{ at: number; detail: Detail } | null>(null);
+  const drilled = useRef(false);  // once a dialog has stood on this drawing, its blur-retention rule applies
   const box = useRef<HTMLDivElement>(null);
   const tracks = useRef<(HTMLDivElement | null)[]>([]);
 
@@ -29,17 +32,39 @@ export function HBarChart({ spec }: { spec: ChartSpec }) {
   const unitOf = (k: number) => spec.series[k].unit ?? spec.unit;
   const barOf = (v: number) => hbarBarOf(v, span, zeroAt);
 
+  /** The row's full values, in series order: what the hover card says and what the drill holds still. */
+  function rowsAt(i: number): Tip["rows"] {
+    const rows: Tip["rows"] = [];
+    for (let k = 0; k < spec.series.length; k++) {
+      const v = spec.series[k].data[i] ?? null;
+      if (v === null) continue;
+      rows.push({ colour: colourOf(k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf(k), { full: true }) });
+    }
+    return rows;
+  }
+  function open(i: number) {
+    drilled.current = true;
+    pick(i);
+    setDrill({ at: i, detail: { datum: String(spec.x[i]), chartTitle: spec.title, kind: KIND_WORDS.hbar,
+      rows: rowsAt(i), source: spec.source } });
+  }
+  const close = () => {
+    setDrill(null);
+    box.current?.focus();  // the dialog hands the keyboard back to the drawing it opened from
+  };
+  // Losing focus to the dialog is not leaving the rows: the picked row must survive open and close.
+  const pickKeep = (i: number | null) => { if (i !== null || !drill) pick(i); };
+
   /** Picks row i (or none) and points the hover card at the far end of its longest bar. */
   function pick(i: number | null) {
     setPicked(i);
     const track = i === null ? null : tracks.current[i];
     if (i === null || !track || !box.current) return setTip(null);
-    const rows: Tip["rows"] = [];
+    const rows = rowsAt(i);
     let end = zeroAt;
-    spec.series.forEach((s, k) => {
+    spec.series.forEach((s) => {
       const v = s.data[i] ?? null;
       if (v === null) return;
-      rows.push({ colour: colourOf(k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf(k), { full: true }) });
       const { left, width } = barOf(v);
       end = Math.max(end, left + width);
     });
@@ -49,15 +74,16 @@ export function HBarChart({ spec }: { spec: ChartSpec }) {
   }
 
   const shade = (i: number) => (picked === null || picked === i ? 1 : 0.55);
-  const rowEvents = (i: number) => ({ onPointerEnter: () => pick(i), onPointerDown: () => pick(i) });
+  const rowEvents = (i: number) => ({ onPointerEnter: () => pickKeep(i), onPointerDown: () => pickKeep(i), onClick: () => open(i) });
   return (
+    <>
     <figure className="hb-card hb-chart">
       <figcaption className="hb-chart-title">{spec.title ?? spec.series[0].name ?? "Chart"}</figcaption>
       {!single && <ChartLegend series={spec.series} />}
       <div ref={box} className="hb-hbar-box">
         <div className={`hb-hbar-grid${single ? "" : " hb-hbar-many"}`} role="img" aria-label={chartLabel(spec)}
           style={spec.height ? { minHeight: spec.height } : undefined}
-          {...pickKeys(spec.x.length, picked, pick, true)} onPointerLeave={() => pick(null)}>
+          {...pickKeys(spec.x.length, picked, pickKeep, true, () => picked !== null && open(picked), () => drilled.current)} onPointerLeave={() => pickKeep(null)}>
           {spec.x.map((label, i) => (
             <Fragment key={i}>
               <div className="hb-hbar-label" {...rowEvents(i)}>{label}</div>
@@ -92,5 +118,7 @@ export function HBarChart({ spec }: { spec: ChartSpec }) {
       {spec.caveat && <div className="hb-chart-caveat">{spec.caveat}</div>}
       {spec.source && <div className="hb-chart-source">{spec.source}</div>}
     </figure>
+    {drill && <ChartDetail detail={drill.detail} onClose={close} />}
+    </>
   );
 }
