@@ -11221,6 +11221,9 @@ function BlockTag({ id, streaming, load }) {
   const [hintAt, setHintAt] = useState30(0);
   const versionRef = useRef22(null);
   const restRef = useRef22(actions.rest);
+  const swapArmed = useRef22(null);
+  const pollFails = useRef22(0);
+  const pollBeat = useRef22(null);
   versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
   restRef.current = actions.rest;
   if (previousId.current !== id) {
@@ -11233,6 +11236,8 @@ function BlockTag({ id, streaming, load }) {
     setLive({});
     setHintAt(0);
     drawn.current = null;
+    swapArmed.current = null;
+    pollFails.current = 0;
   }
   useLayoutEffect6(() => {
     if (streaming || !validId) return;
@@ -11285,11 +11290,12 @@ function BlockTag({ id, streaming, load }) {
           if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
           if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
           drawn.current = blocks;
+          const done = committedVersion(data, boardVersion, viewing);
           setState({
             kind: "drawn",
             blocks,
             stored: envelope,
-            version: committedVersion(data, boardVersion, viewing),
+            version: done,
             align: boardAlign,
             textAlign: boardTextAlign,
             followUps: boardFollowUps,
@@ -11299,6 +11305,12 @@ function BlockTag({ id, streaming, load }) {
             palette: boardPalette,
             motion: boardMotion
           });
+          if (viewing === null && swapArmed.current !== null && done !== null && done >= swapArmed.current) {
+            swapArmed.current = null;
+            pollFails.current = 0;
+            setHintAt(Date.now());
+            pollBeat.current?.hurry();
+          }
           if (viewing === null) {
             setLive({ version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks });
             setMeta(address, { version: boardVersion, updatedAt: boardUpdatedAt });
@@ -11340,23 +11352,45 @@ function BlockTag({ id, streaming, load }) {
     const boardId2 = id;
     const askPath = `/blocks/${boardId2}/versions`;
     let timer = 0;
-    let failures = 0;
     let inFlight = false;
-    let swap = null;
+    let cancelled = false;
+    let cycleAt = 0;
+    let deferred = null;
+    swapArmed.current = null;
+    pollFails.current = 0;
     const visible = () => document.visibilityState !== "hidden";
-    const schedule = () => {
+    const hurry = () => {
+      if (cancelled) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(tick, failures >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+      timer = window.setTimeout(tick, POLL_MS);
+    };
+    pollBeat.current = { hurry };
+    const schedule = () => {
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, pollFails.current >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+    };
+    const armSwap = (v) => {
+      swapArmed.current = v;
+      cycleAt = Date.now();
+      setRefresh((r) => r + 1);
     };
     async function check() {
       const door = restRef.current;
-      if (!door || inFlight || !visible()) return;
+      if (cancelled || !door || inFlight || !visible()) return;
       const asked = versionRef.current;
       if (asked === null) return;
-      if (swap !== null) {
-        if (asked >= swap.version) swap = null;
-        else if (Date.now() - swap.at < POLL_MS) return;
-        else swap = null;
+      if (swapArmed.current !== null && asked >= swapArmed.current) swapArmed.current = null;
+      if (deferred !== null) {
+        const v = deferred;
+        deferred = null;
+        if (v > asked) armSwap(v);
+        return;
+      }
+      if (swapArmed.current !== null) {
+        if (Date.now() - cycleAt < POLL_MS) return;
+        swapArmed.current = null;
+        pollFails.current += 1;
       }
       inFlight = true;
       let answer;
@@ -11365,18 +11399,22 @@ function BlockTag({ id, streaming, load }) {
       } catch {
         answer = void 0;
       }
+      if (cancelled) return;
       inFlight = false;
       const stored3 = storedVersion(answer);
       if (stored3 === null) {
-        failures += 1;
+        pollFails.current += 1;
         return;
       }
-      failures = 0;
-      if (stored3 > asked) {
-        swap = { version: stored3, at: Date.now() };
-        setHintAt(Date.now());
-        setRefresh((r) => r + 1);
+      if (stored3 <= asked) {
+        pollFails.current = 0;
+        return;
       }
+      if (!visible()) {
+        deferred = stored3;
+        return;
+      }
+      armSwap(stored3);
     }
     function tick() {
       void check().then(schedule);
@@ -11393,6 +11431,8 @@ function BlockTag({ id, streaming, load }) {
     document.addEventListener("visibilitychange", onVisibility);
     schedule();
     return () => {
+      cancelled = true;
+      pollBeat.current = null;
       window.clearTimeout(timer);
       window.removeEventListener("focus", nowCheck);
       document.removeEventListener("visibilitychange", onVisibility);

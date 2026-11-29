@@ -65,7 +65,11 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "2b0cf7707b677df784045021ae355787fa0c62d17f2dd4a9a808ddff6c346e6a"  # this rebuild —
+BUNDLE_SHA256 = "09ffe48a9ec30915c838273c5e9d3634f19402ed687b18b8745b6b20f00a30f0"  # this rebuild —
+# the t_69f43199 ROUND-2 sentinel corrections (a late answer dies with its view; a page that hides
+# mid-answer holds its swap and fetches nothing in the dark; the failure count and the quiet word
+# answer to the COMMIT, never the ask) ride on top; the review-round-1 freeze bytes (2b0cf770…) differ
+# from these by exactly that effect;
 # the t_69f43199 living-refresh sentinel (an open, visible board re-asks GET /blocks/<id>/versions on a
 # 60 s beat, on focus and on visibility, and swaps the newer envelope onto the SAME mounted subtree) rides
 # on top; the previous freeze's bytes (4a37b5a4…) differ from these by exactly that effect;
