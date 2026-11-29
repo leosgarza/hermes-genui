@@ -6379,9 +6379,11 @@ function readContainer(raw, here, depth, readChild) {
 
 // src/blocks/layout/readTabs.ts
 var MAX_TABS = 6;
+var MAX_RAIL_TABS = 20;
 var MAX_LABEL = 30;
 var MAX_BADGE = 999;
 function readTabs(raw, here, depth, readChild, inTab = false) {
+  const rail = raw.style === "rail";
   const list = firstList([raw.tabs, raw.items]) ?? [];
   const flatten = depth > 0 || inTab;
   const tabs = [];
@@ -6403,7 +6405,8 @@ function readTabs(raw, here, depth, readChild, inTab = false) {
     here.drop("tabs has only one tab; drawn in place");
     return tabs[0].children;
   }
-  return [{ type: "tabs", tabs: keepFirst(tabs, MAX_TABS, here, "tabs") }];
+  const kept = keepFirst(tabs, rail ? MAX_RAIL_TABS : MAX_TABS, here, "tabs");
+  return [rail ? { type: "tabs", tabs: kept, style: "rail" } : { type: "tabs", tabs: kept }];
 }
 function readTab(item, here, depth, readChild) {
   if (!item || typeof item !== "object" || Array.isArray(item)) return here.drop("tab is not an object");
@@ -6427,12 +6430,12 @@ function readTabChildren(list, here, depth, readChild) {
 // src/blocks/layout/Tabs.tsx
 import { useId as useId5, useRef as useRef10 } from "react";
 import { jsx as jsx44, jsxs as jsxs40 } from "react/jsx-runtime";
-function tabAfterKey(current, count2, key) {
-  if (key === "ArrowRight") return (current + 1) % count2;
-  if (key === "ArrowLeft") return (current - 1 + count2) % count2;
+function tabAfterKey(current, count2, key, rail = false) {
+  if (key === "ArrowRight" || rail && key === "ArrowDown") return (current + 1) % count2;
+  if (key === "ArrowLeft" || rail && key === "ArrowUp") return (current - 1 + count2) % count2;
   return current;
 }
-function Tabs({ labels: labels2, badges = [], panel }) {
+function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
   const [answer, pick] = useStoredValue({
     door: "identity",
     initial: () => 0,
@@ -6443,14 +6446,15 @@ function Tabs({ labels: labels2, badges = [], panel }) {
   const buttons = useRef10([]);
   const base = useId5().replace(/[^a-zA-Z0-9]/g, "");
   const onKey = (e) => {
-    const next = tabAfterKey(picked, labels2.length, e.key);
+    const next = tabAfterKey(picked, labels2.length, e.key, rail);
     if (next === picked) return;
     e.preventDefault();
     pick(next);
     buttons.current[next]?.focus();
   };
-  return /* @__PURE__ */ jsxs40("div", { className: "hb-tabs", children: [
-    /* @__PURE__ */ jsx44("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, children: labels2.map((label, i) => /* @__PURE__ */ jsxs40(
+  const bar = rail ? { "aria-orientation": "vertical" } : {};
+  const tree = /* @__PURE__ */ jsxs40("div", { className: rail ? "hb-tabs hb-tabs-rail" : "hb-tabs", children: [
+    /* @__PURE__ */ jsx44("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, ...bar, children: labels2.map((label, i) => /* @__PURE__ */ jsxs40(
       "button",
       {
         type: "button",
@@ -6474,6 +6478,7 @@ function Tabs({ labels: labels2, badges = [], panel }) {
     )) }),
     /* @__PURE__ */ jsx44("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: slotList2(panel(picked)) }, picked)
   ] });
+  return rail ? /* @__PURE__ */ jsx44("div", { className: "hb-rail", children: tree }) : tree;
 }
 
 // src/blocks/list/List.tsx
@@ -8884,7 +8889,7 @@ var REGISTRY = {
   section: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx61(Section, { title: block.title, collapsed: block.collapsed, children: draw(block.children) }) },
   grid: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx61(Grid, { children: draw(block.children) }) },
   columns: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx61(Columns, { children: draw(block.children) }) },
-  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx61(Tabs, { labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
+  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx61(Tabs, { rail: block.style === "rail", labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
 };
 
 // src/core/FollowUps.tsx
@@ -11283,7 +11288,128 @@ var suggestions_default = "/* Suggestions: proposed changes to accept or skip. *
 var timeline_default = "/* Timeline */\n.hb-timeline { display: flex; flex-direction: column; gap: 14px; }\n.hb-timeline-group { display: flex; flex-direction: column; }\n.hb-timeline-group > .hb-chip { margin-bottom: 10px; }\n.hb-stop { display: grid; grid-template-columns: 46px 22px 1fr; column-gap: 8px; }\n.hb-stop-time {\n  padding-top: 2px;\n  text-align: right;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-stop-rail { display: flex; flex-direction: column; align-items: center; }\n.hb-stop-dot {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 22px;\n  height: 22px;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n}\n.hb-stop-pip { width: 6px; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-stop-line { flex: 1; width: 1px; margin: 4px 0; background: var(--hb-line); }\n.hb-stop-body { min-width: 0; }\n.hb-stop-body-gap { padding-bottom: 14px; }\n.hb-stop-title { font-size: 14.5px; line-height: 21px; font-weight: 600; }\n.hb-stop-place {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  margin-top: 1px;\n  font-size: 12.5px;\n  color: var(--hb-muted);\n}\n.hb-stop-note { margin-top: 3px; font-size: 13px; line-height: 18px; color: var(--hb-ink-2); }\n";
 
 // src/blocks/layout/layout.css
-var layout_default = "/* Containers. A row's small cards (stats, badges) end at the same height; a tall block never sits in a row\n   (layout/read.ts draws that row as a stack). */\n.hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }\n.hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }\n.hb-row-cell > * { flex: 1; }\n/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the same\n   height it would have sitting there directly. */\n.hb-row-cell > .hb-place > * { height: 100%; }\n/* Grid: each cell keeps its block's own height, top-aligned in its row. */\n.hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }\n.hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }\n.hb-row-cell-own { flex: none; align-self: center; }\n.hb-section { display: flex; flex-direction: column; gap: 8px; }\n.hb-section-body { display: flex; flex-direction: column; gap: 10px; }\n.hb-section .hb-card { background: var(--hb-well); border-color: transparent; }\n.hb-section-toggle {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n.hb-section-toggle .hb-card-title { flex: 1; min-width: 0; }\n.hb-chevron { flex: none; color: var(--hb-muted); transition: transform 0.2s var(--hb-ease-out); }\n.hb-chevron-open { transform: rotate(90deg); }\n/* Tabs: underlined tab buttons in a bar that scrolls sideways when they don't fit, above one panel of blocks. */\n.hb-tabs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.hb-tab-bar {\n  display: flex;\n  gap: 2px;\n  overflow-x: auto;\n  scrollbar-width: none;\n  border-bottom: 1px solid var(--hb-line);\n}\n.hb-tab-bar::-webkit-scrollbar { display: none; }\n.hb-tab {\n  flex: none;\n  margin-bottom: -1px;\n  padding: 7px 12px 8px;\n  border: 0;\n  border-bottom: 2px solid transparent;\n  border-radius: 8px 8px 0 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: 13.5px;\n  font-weight: 600;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: color 0.15s, border-color 0.15s, background 0.15s;\n}\n.hb-tab:hover { color: var(--hb-ink-2); background: var(--hb-well); }\n.hb-tab-on, .hb-tab-on:hover { color: var(--hb-accent-ink); border-bottom-color: var(--hb-accent); background: none; }\n.hb-tab:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }\n.hb-tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px;\n  background: var(--hb-well); color: var(--hb-ink-2); font-size: 11px; line-height: 18px; text-align: center;\n  font-variant-numeric: tabular-nums; vertical-align: 1px; }\n.hb-tab-on .hb-tab-badge { background: var(--hb-accent); color: #fff; }\n.hb-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n\n/* Columns: dashboards side by side, each block at its own height (a short card beside a tall one stays short). */\n.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; align-items: start; }\n.hb-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; }\n/* Beside other blocks a table's card fills its column or cell (on its own it hugs its columns); a place around it\n   changes nothing about that. */\n:is(.hb-column, .hb-grid-cell) > .hb-table-card,\n:is(.hb-column, .hb-grid-cell) > .hb-place > .hb-table-card { width: auto; }\n";
+var layout_default = `/* Containers. A row's small cards (stats, badges) end at the same height; a tall block never sits in a row
+   (layout/read.ts draws that row as a stack). */
+.hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
+.hb-row-cell > * { flex: 1; }
+/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the same
+   height it would have sitting there directly. */
+.hb-row-cell > .hb-place > * { height: 100%; }
+/* Grid: each cell keeps its block's own height, top-aligned in its row. */
+.hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }
+.hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }
+.hb-row-cell-own { flex: none; align-self: center; }
+.hb-section { display: flex; flex-direction: column; gap: 8px; }
+.hb-section-body { display: flex; flex-direction: column; gap: 10px; }
+.hb-section .hb-card { background: var(--hb-well); border-color: transparent; }
+.hb-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hb-section-toggle .hb-card-title { flex: 1; min-width: 0; }
+.hb-chevron { flex: none; color: var(--hb-muted); transition: transform 0.2s var(--hb-ease-out); }
+.hb-chevron-open { transform: rotate(90deg); }
+/* Tabs: underlined tab buttons in a bar that scrolls sideways when they don't fit, above one panel of blocks. */
+.hb-tabs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hb-tab-bar {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--hb-line);
+}
+.hb-tab-bar::-webkit-scrollbar { display: none; }
+.hb-tab {
+  flex: none;
+  margin-bottom: -1px;
+  padding: 7px 12px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: none;
+  color: var(--hb-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.hb-tab:hover { color: var(--hb-ink-2); background: var(--hb-well); }
+.hb-tab-on, .hb-tab-on:hover { color: var(--hb-accent-ink); border-bottom-color: var(--hb-accent); background: none; }
+.hb-tab:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }
+.hb-tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px;
+  background: var(--hb-well); color: var(--hb-ink-2); font-size: 11px; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.hb-tab-on .hb-tab-badge { background: var(--hb-accent); color: #fff; }
+.hb-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* Rail (tabs with style "rail"): the bar is a vertical, scrollable pane list and the panel sits beside it.
+   The host carries the inline-size container so the grid can flip itself below ~560px without touching the
+   viewport; a narrow board gets a horizontally scrollable strip above the panel \u2014 no label is ever clipped. */
+.hb-rail { container-type: inline-size; min-width: 0; }
+.hb-tabs-rail {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.hb-tabs-rail .hb-tab-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(65vh, 560px);
+  border-bottom: 0;
+  border-right: 1px solid var(--hb-line);
+  padding-right: 5px;
+  scrollbar-width: thin;
+}
+.hb-tabs-rail .hb-tab {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-bottom: 0;
+  border-radius: 8px;
+  margin-bottom: 0;
+}
+.hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: var(--hb-well); box-shadow: inset 2px 0 0 var(--hb-accent); }
+@container (max-width: 560px) {
+  .hb-tabs-rail { grid-template-columns: minmax(0, 1fr); }
+  .hb-tabs-rail .hb-tab-bar {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--hb-line);
+    padding-right: 0;
+    scrollbar-width: none;
+  }
+  .hb-tabs-rail .hb-tab { white-space: nowrap; }
+  .hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: none; box-shadow: none; border-bottom: 2px solid var(--hb-accent); border-radius: 8px 8px 0 0; }
+}
+
+/* Columns: dashboards side by side, each block at its own height (a short card beside a tall one stays short). */
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; align-items: start; }
+.hb-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* Beside other blocks a table's card fills its column or cell (on its own it hugs its columns); a place around it
+   changes nothing about that. */
+:is(.hb-column, .hb-grid-cell) > .hb-table-card,
+:is(.hb-column, .hb-grid-cell) > .hb-place > .hb-table-card { width: auto; }
+`;
 
 // src/blocks/chart/chart.css
 var chart_default = "/* Charts are drawn at their real width and fill their place inside a layout block (a column, a cell, a tab). At the\n   top of a reply, placed or not, they stop at 720px; a long line (60+ points) takes the board's full width. */\n.hb-chart { margin: 0; padding: 14px 16px 10px; }\n.hb-blocks > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-place > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-place > .hb-chart:not(.hb-chart-wide) { max-width: 720px; }\n.hb-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }\n.hb-chart-title {\n  display: block;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--hb-muted);\n}\n.hb-chart-figure { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; min-width: 0; }\n.hb-chart-big {\n  font-size: 28px;\n  line-height: 1.15;\n  font-weight: 800;\n  letter-spacing: -0.03em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-at {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-other { margin-left: 8px; }\n.hb-chart-plot { position: relative; margin-top: 8px; }\n.hb-chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }\n.hb-chart-svg:focus-visible, .hb-pie-svg:focus-visible, .hb-hbar-grid:focus-visible {\n  outline: 2px solid var(--hb-accent);\n  outline-offset: 4px;\n  border-radius: 4px;\n}\n.hb-chart-source { margin-top: 2px; text-align: right; font-size: 11px; color: var(--hb-muted); }\n.hb-chart-caveat { margin-top: 6px; font-size: 11px; line-height: 1.35; color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-chart-axis-note { margin-top: 4px; font-size: 11px; color: var(--hb-muted); }\n\n/* Marks and text inside the drawings */\n.hb-chart-axis, .hb-chart-tick { font-size: 11px; fill: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-chart-value { font-size: 11.5px; font-weight: 500; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n.hb-chart-end { font-size: 11.5px; font-weight: 600; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n/* Text drawn over lines (a change line's Start label): a rim of the page's colour behind the letters. */\n.hb-chart-halo { paint-order: stroke; stroke: var(--hb-surface); stroke-width: 3px; stroke-linejoin: round; }\n.hb-chart-rule { stroke: var(--hb-line); }\n.hb-chart-rule-strong { stroke: var(--hb-line-strong); }\n/* A waterfall's connector: the balance carried across to the next bar. A guide, so the gridline's colour, not the\n   darker one an axis takes. */\n.hb-waterfall-link { stroke: var(--hb-line); stroke-width: 1; }\n.hb-chart-dot { stroke: var(--hb-surface); stroke-width: 2; }\n/* A spot where several points coincide: a small \xD7n badge beside the dot (the dots never move; a repeated\n   click cycles the spot's points \u2014 ScatterChart.tsx). A rim of the page colour keeps it readable over the dots. */\n.hb-chart-cluster { font-size: 9.5px; font-weight: 700; pointer-events: none; paint-order: stroke;\n  stroke: var(--hb-surface); stroke-width: 3px; stroke-linejoin: round; }\n/* Where a column has no value: a tick on the baseline in the no-data colour, so an unknown is not read as a zero. */\n.hb-chart-gap { fill: var(--hb-well); }\n/* A range's band: its series colour, soft, with the line colour as its edge. */\n.hb-chart-band { fill-opacity: 0.2; stroke: var(--hb-line-strong); stroke-width: 1.25; }\n.hb-chart-svg g, .hb-hbar-bar { transition: opacity 0.15s var(--hb-ease-out); }\n.hb-chart-draw { animation: hb-chart-draw 1.2s var(--hb-ease-out) forwards; }\n@keyframes hb-chart-draw { to { stroke-dashoffset: 0; } }\n\n/* The hover card (ChartTip) */\n.hb-tip {\n  position: absolute;\n  top: 0;\n  left: 0;\n  z-index: 5;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 120px;\n  padding: 8px 10px;\n  border: 1px solid var(--hb-line);\n  border-radius: 8px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n  font-size: 12.5px;\n  line-height: 1.35;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  pointer-events: none;\n  opacity: 0;\n  transition: opacity 120ms var(--hb-ease-out);\n}\n.hb-tip-on { opacity: 1; }\n.hb-tip-title, .hb-tip-note { font-size: 11.5px; color: var(--hb-muted); }\n.hb-tip-row { display: flex; align-items: center; gap: 8px; }\n.hb-tip-row i { flex: none; width: 8px; height: 8px; border-radius: 2px; }\n.hb-tip-name { flex: 1; color: var(--hb-ink-2); }\n.hb-tip-value { margin-left: 12px; font-weight: 600; }\n\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-draw { animation: none; stroke-dashoffset: 0; }\n  .hb-tip, .hb-chart-svg g, .hb-hbar-bar, .hb-slice, .hb-pie-legend tr { transition: none; }\n}\n\n.hb-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px 12px;\n  margin-top: 6px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--hb-muted);\n}\n.hb-legend-item { display: inline-flex; align-items: center; gap: 6px; }\n.hb-legend-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; }\n.hb-legend-value { color: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n\n/* Pie and donut: the legend sits beside the drawing from 440px wide, below it when narrower. It stops at 420px so\n   amounts stay near their names when the donut fills a wide section. */\n.hb-pie { container-type: inline-size; }\n.hb-pie-body { position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }\n@container (min-width: 440px) {\n  .hb-pie-body { flex-direction: row; align-items: center; gap: 20px; }\n  .hb-pie-body .hb-pie-svg { margin: 0; }\n}\n.hb-pie-svg { display: block; flex: none; margin: 0 auto; user-select: none; }\n.hb-pie-total { font-size: 17px; font-weight: 650; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-slice { cursor: pointer; stroke: var(--hb-surface); stroke-width: 2; stroke-linejoin: round; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend { flex: 1; min-width: 0; max-width: 420px; border-collapse: collapse; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }\n.hb-pie-legend tr { cursor: pointer; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend td { padding: 3px 12px 3px 0; vertical-align: top; }\n.hb-pie-legend td:last-child { padding-right: 0; }\n.hb-pie-swatch { width: 10px; }\n.hb-pie-swatch i { display: block; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; }\n.hb-pie-name { width: 100%; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-pie-value { text-align: right; font-weight: 600; white-space: nowrap; }\n.hb-pie-share { text-align: right; color: var(--hb-muted); white-space: nowrap; }\n\n/* Horizontal bars: label | bar | value on each row. */\n.hb-hbar-box { position: relative; margin: 10px 0 4px; }\n.hb-hbar-grid {\n  display: grid;\n  grid-template-columns: fit-content(40%) minmax(0, 1fr) max-content;\n  gap: 8px 12px;\n  align-items: center;\n  font-size: 13px;\n}\n.hb-hbar-label { min-width: 64px; line-height: 17px; color: var(--hb-ink-2); }\n.hb-hbar-tracks, .hb-hbar-values { display: flex; flex-direction: column; gap: 4px; }\n.hb-hbar-track { position: relative; height: 14px; }\n.hb-hbar-zero { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--hb-line-strong); }\n.hb-hbar-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; }\n.hb-hbar-value { line-height: 14px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.hb-hbar-many .hb-hbar-track { height: 12px; }\n.hb-hbar-many .hb-hbar-value { font-size: 12px; line-height: 12px; }\n.hb-hbar-up { color: var(--hb-good); }\n.hb-hbar-down { color: var(--hb-warn); }\n\n/* The drill-down detail (ChartDetail.tsx): one datum, focused, over the whole window \u2014 the same scrim, the same\n   z and appear as the photo strip's full-size view and the host's expanded board, and the same close control. It\n   mounts BESIDE the chart figure, never inside the card: a card that transforms or contains its own box \u2014 every\n   entrance animation does, and Chrome measures a fixed descendant then resolving to that box, not the window\n   (probed on Chrome 157; the container-type the pie already carries alone does NOT contain fixed) \u2014 would shrink\n   an inside-mounted overlay to the card. Out of flow, the sibling mount costs the board's widths nothing \u2014\n   Chrome measures exactly that (tests/test_chart_drilldown_overlay.py). */\n.hb-chart-detail {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 32px;\n  background: rgba(0, 0, 0, 0.82);\n  animation: hb-appear 0.18s ease-out;\n}\n/* Gate its own entrance AFTER the rule that declares it, so the cascade actually settles it: with reduced\n   motion the scrim rests at the window's true corner (Chrome measures the -4px the animation starts at). */\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-detail { animation: none; }\n}\n.hb-chart-detail-card {\n  box-sizing: border-box;\n  width: min(440px, 100%);\n  max-height: 100%;\n  overflow: auto;\n  padding: 20px 22px 18px;\n  border-radius: 16px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n}\n.hb-chart-detail-where { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hb-muted); }\n.hb-chart-detail-title { margin-top: 2px; font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }\n.hb-detail-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--hb-line);\n  font-size: 14px;\n  font-variant-numeric: tabular-nums;\n}\n.hb-detail-row i { flex: none; width: 10px; height: 10px; border-radius: 3px; }\n.hb-detail-name { flex: 1; min-width: 0; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-detail-value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }\n.hb-detail-note { margin-top: 10px; font-size: 12.5px; color: var(--hb-muted); }\n.hb-detail-source { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--hb-line); font-size: 11.5px; text-align: right; color: var(--hb-muted); }\n\n\n/* Gauge: one value on a half-circle scale against a target. */\n.hb-gauge { margin: 0; padding: 14px 16px 10px; }\n.hb-gauge-svg { display: block; width: 100%; max-width: 240px; height: auto; }\n.hb-gauge-big { font-size: 20px; font-weight: 700; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-gauge-sub { font-size: 10.5px; fill: var(--hb-muted); }\n.hb-gauge-min, .hb-gauge-max { font-size: 10px; fill: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-gauge-value { transition: stroke-dashoffset 0.6s ease; }\n.hb-gauge-hit { stroke: var(--hb-good); }\n\n/* Bullet: actual vs target strips with qualitative bands. */\n.hb-bullet { margin: 0; padding: 14px 16px 10px; }\n.hb-bullet-rows { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }\n.hb-bullet-row { display: grid; grid-template-columns: minmax(72px, 30%) 1fr auto; align-items: center; gap: 10px; }\n.hb-bullet-label { font-size: 12px; color: var(--hb-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-bullet-track { position: relative; display: block; height: 14px; border-radius: 4px; background: var(--hb-well); overflow: hidden; }\n.hb-bullet-band { position: absolute; top: 0; height: 100%; background: var(--hb-line); }\n.hb-bullet-value { position: absolute; left: 0; top: 4px; height: 6px; border-radius: 3px; background: var(--hb-accent); }\n.hb-bullet-target { position: absolute; top: 0; width: 2px; height: 100%; background: var(--hb-ink); transform: translateX(-1px); }\n.hb-bullet-num { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--hb-ink); white-space: nowrap; }\n.hb-bullet-goal { color: var(--hb-muted); }\n\n@media (prefers-reduced-motion: reduce) { .hb-gauge-value { transition: none; } }\n\n\n/* Funnel: ordered stages, each narrowed, step conversion between rows. */\n.hb-funnel { margin: 0; padding: 14px 16px 10px; }\n.hb-funnel-rows { margin: 8px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }\n.hb-funnel-row { display: grid; grid-template-columns: minmax(72px,26%) 1fr auto; align-items: center; gap: 10px; }\n.hb-funnel-label { font-size: 12px; color: var(--hb-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-funnel-track { display: block; }\n.hb-funnel-bar { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 34px; height: 22px; padding: 0 8px; border-radius: 5px; background: var(--hb-accent-soft); border-left: 3px solid var(--hb-accent); }\n.hb-funnel-value { font-size: 11.5px; font-weight: 600; color: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-funnel-conv { font-size: 11px; color: var(--hb-muted); font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }\n\n/* Pareto: sorted bars with a cumulative-share line. */\n.hb-pareto { margin: 0; padding: 14px 16px 10px; }\n.hb-pareto-plot { position: relative; height: 160px; margin-top: 10px; }\n.hb-pareto-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }\n.hb-pareto-bars { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: space-around; }\n.hb-pareto-bar { position: relative; display: flex; align-items: flex-end; }\n.hb-pareto-bar-fill { display: block; width: 100%; height: 100%; border-radius: 3px 3px 0 0; background: var(--hb-accent-soft); border-top: 2px solid var(--hb-accent); }\n.hb-pareto-axis, .hb-pareto-cum { display: flex; justify-content: space-around; margin-top: 4px; }\n.hb-pareto-label { font-size: 10px; color: var(--hb-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-pareto-cum-cell { font-size: 10px; color: var(--hb-muted); text-align: center; font-variant-numeric: tabular-nums; }\n\n\n/* Waterfall: a bridge of signed steps. */\n.hb-waterfall { margin: 0; padding: 14px 16px 10px; }\n.hb-waterfall-svg { display: block; width: 100%; height: 150px; }\n.hb-waterfall-axis { display: flex; margin-top: 4px; }\n.hb-waterfall-label { font-size: 10px; color: var(--hb-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-waterfall-net { margin-top: 4px; font-size: 11.5px; color: var(--hb-muted); text-align: right; }\n\n/* Radar: measures on shared axes. */\n.hb-radar { margin: 0; padding: 14px 16px 10px; }\n.hb-radar-svg { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; }\n.hb-radar-legend { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; justify-content: center; }\n.hb-radar-key { font-size: 11px; color: var(--hb-ink-2); display: inline-flex; align-items: center; gap: 5px; }\n.hb-radar-key i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }\n.hb-radar-axes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 6px; }\n.hb-radar-axis-label { font-size: 10.5px; color: var(--hb-muted); }\n\n\n/* Control chart (SPC). */\n.hb-control { margin: 0; padding: 14px 16px 10px; }\n.hb-control-svg { display: block; width: 100%; height: 150px; }\n.hb-control-note { margin-top: 4px; font-size: 11px; color: var(--hb-muted); font-variant-numeric: tabular-nums; }\n\n/* Bubble. */\n.hb-bubble { margin: 0; padding: 14px 16px 10px; }\n.hb-bubble-svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 0 auto; }\n.hb-bubble-legend { margin-top: 4px; font-size: 11px; color: var(--hb-muted); text-align: center; }\n\n\n/* Box plot. */\n.hb-box { margin: 0; padding: 14px 16px 10px; }\n.hb-box-svg { display: block; width: 100%; height: 150px; }\n.hb-box-axis { display: flex; margin-top: 4px; }\n.hb-box-label { font-size: 10.5px; color: var(--hb-muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-box-note { margin-top: 4px; font-size: 11px; color: var(--hb-muted); text-align: right; }\n\n/* Treemap. */\n.hb-treemap { margin: 0; padding: 14px 16px 10px; }\n.hb-treemap-field { position: relative; width: 100%; aspect-ratio: 16 / 10; }\n.hb-treemap-cell { position: absolute; overflow: hidden; padding: 4px 5px; border: 1px solid var(--hb-surface); border-radius: 3px; display: flex; flex-direction: column; gap: 1px; color: #fff; }\n.hb-treemap-label { font-size: 10.5px; font-weight: 600; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.35); }\n.hb-treemap-value { font-size: 10px; opacity: 0.9; }\n";
