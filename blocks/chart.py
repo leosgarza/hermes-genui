@@ -180,10 +180,11 @@ def _is_points_scatter(block: dict, series: object) -> bool:
     """The branch's scatter shape: at least one series (or the block) carries a points list. The
     installed shape — dots over the x labels, one plain value per label — carries none, and falls
     through to the ordinary x-and-data checks, exactly as the installed tree validated it."""
-    if isinstance(block.get("points"), list):
+    if "points" in block:
         return True
-    return isinstance(series, list) and any(isinstance(sd, dict) and isinstance(sd.get("points"), list)
-                                           for sd in series)
+    if not isinstance(series, list) or not series:
+        return True  # degenerate scatter keeps the branch's "needs 1-2 series with points" words
+    return any(isinstance(sd, dict) and "points" in sd for sd in series)
 
 
 def _check_histogram_values(block: dict, series: object, path: str) -> list[tuple[str, str]]:
