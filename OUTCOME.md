@@ -85,24 +85,32 @@ LIVE-INVENTORY.md): `hb-bare` (wrapper-free placement + slot identity), full-ble
 `lib/markdown.ts` exporter (the one host writer replaced it, same words from
 Python).
 
-## Verification ledger
+## Verification ledger (final HEAD, bundle `1ed18317…`)
 
 - web: `npx vitest run` → 109 files / 1170 tests green; `npx tsc --noEmit` clean.
-- python: full suite `pytest -c tests/pytest.ini --rootdir=tests tests` — result
-  recorded in the handoff metadata; the single `test_prompts_file.py` catalog
+- python: full suite `pytest -c tests/pytest.ini --rootdir=tests tests` →
+  **1651 passed, 2 skipped, exit 0**; the single `test_prompts_file.py` catalog
   string check passes because the `describe()` budget was left alone (the five
   new show_blocks words live in its parameter description, not the catalog).
 - ruff (`E,F,W,UP,PTH`, line 120, excluding web): clean.
-- bundle: built twice byte-identical; marker audit vs the installed bundle in
+- bundle: built twice byte-identical (`1ed18317391266a9…f7eb`, matching HEAD);
+  marker audit re-run against these final bytes vs the installed bundle in
   LIVE-INVENTORY.md §1/§4 (0 missing registrations/REST/strings; 2 class families
   ruled superseded).
-- real Chrome: shelf (28-test suite green), rail 16-pane draw (PNG), phases 8-step
-  draw (PNG), live boards `1074bee3`/`75dfe8a3`/`6eb10bba` validated by the real
-  checker + drawn (PNG), drill-down + cluster suites green (15 tests).
+- real Chrome: shelf (28-test suite green), rail 16-pane draw
+  (`evidence-r4/rail-16-wide.png`/`-narrow.png`), phases 8-step draw
+  (`evidence-r4/phases-8-wide.png`/`-narrow.png`), live boards validated by the
+  real door and drawn (`evidence-r4/old-live-cards-board.png` 1074bee3,
+  `old-live-charts-board.png` 6eb10bba — scatter dots inside the plot, the
+  y-scale fix proven, `old-live-table-board.png` 75dfe8a3), the shelf pinned,
+  opened and reopened live (`shelf-open.png`, `shelf-reopened.png`), drill-down +
+  cluster suites green (15 tests).
 - repro: `git clone --shared` of this tree, `HEAD^{tree}` compared (see metadata).
-- install rehearsal (fake `$HOME`): install.sh exit 0 with 550 files hash-verified;
-  rollback.sh restores both dirs byte-exactly vs pristine copies; tampered STAGE
-  → exit 1; neither script calls launchctl or restarts anything.
+- install rehearsal (fake `$HOME` seeded with copies of both live dirs):
+  install.sh exit 0 with 550 files hash-verified, installed bundle bytes equal
+  the candidate in BOTH dirs; rollback.sh restores both dirs byte-exactly vs
+  pristine copies; tampered STAGE → exit 1; neither script calls launchctl or
+  restarts anything.
 
 ## Install (for the parent — the worker installed NOTHING)
 

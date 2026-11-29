@@ -26,7 +26,7 @@ and `hermes-genui-shelf` (CHAT_EMPTY_AREA). The a0d7f39 build registered the tag
 Today (`hermes-genui-today` + `-nav`, routes/sidebar.nav), and per-board pages
 (`hermes-genui-page-*`), and LOST the shelf.
 
-| marker class | live count | a0d7f39 | candidate `1e37a198` |
+| marker class | live count | a0d7f39 | candidate `1ed18317` |
 |---|---|---|---|
 | `hermes-genui-shelf` / `CHAT_EMPTY_AREA` | present | **0 (lost)** | present (ported from 7e04bc5-era) |
 | Library chrome (`hb-library*` 28 classes, `hb-lib*`, `hb-pin`, strings "Save to Library", "Open Library", "Board Library", "Unfiled", "Favorites"…) | present | **0 (lost)** | present |
@@ -116,7 +116,9 @@ differences DO, grouped (full per-file list in the audit log, r4-audit/):
 
 ## 4. Re-inventory of the candidate bundle
 
-Rebuild twice, byte-identical: `1e37a19802a245864f25fa48501e36f34b123f2b5a8f7d17659dc0fe5751f342`.
+Rebuild twice, byte-identical: `1ed18317391266a9fd622762001568980328370f1d0cda7b8d70e323bab7f7eb`
+(the shipped candidate after `75fbef8`'s scatter y-scale fix rebuilt the earlier
+`1e37a198…` build; the marker audit below was re-run against these final bytes).
 
 Against the installed bundle: **0 missing registration ids, 0 missing REST paths,
 0 missing area strings, 0 missing feature strings** except the documented

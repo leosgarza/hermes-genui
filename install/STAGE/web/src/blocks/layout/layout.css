@@ -1,0 +1,121 @@
+/* Containers. A row's small cards (stats, badges) end at the same height; a tall block never sits in a row
+   (layout/read.ts draws that row as a stack). */
+.hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
+.hb-row-cell > * { flex: 1; }
+/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the same
+   height it would have sitting there directly. */
+.hb-row-cell > .hb-place > * { height: 100%; }
+/* Grid: each cell keeps its block's own height, top-aligned in its row. */
+.hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }
+.hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }
+.hb-row-cell-own { flex: none; align-self: center; }
+.hb-section { display: flex; flex-direction: column; gap: 8px; }
+.hb-section-body { display: flex; flex-direction: column; gap: 10px; }
+.hb-section .hb-card { background: var(--hb-well); border-color: transparent; }
+.hb-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hb-section-toggle .hb-card-title { flex: 1; min-width: 0; }
+.hb-chevron { flex: none; color: var(--hb-muted); transition: transform 0.2s var(--hb-ease-out); }
+.hb-chevron-open { transform: rotate(90deg); }
+/* Tabs: underlined tab buttons in a bar that scrolls sideways when they don't fit, above one panel of blocks. */
+.hb-tabs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hb-tab-bar {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--hb-line);
+}
+.hb-tab-bar::-webkit-scrollbar { display: none; }
+.hb-tab {
+  flex: none;
+  margin-bottom: -1px;
+  padding: 7px 12px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: none;
+  color: var(--hb-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.hb-tab:hover { color: var(--hb-ink-2); background: var(--hb-well); }
+.hb-tab-on, .hb-tab-on:hover { color: var(--hb-accent-ink); border-bottom-color: var(--hb-accent); background: none; }
+.hb-tab:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }
+.hb-tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px;
+  background: var(--hb-well); color: var(--hb-ink-2); font-size: 11px; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.hb-tab-on .hb-tab-badge { background: var(--hb-accent); color: #fff; }
+.hb-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* Rail (tabs with style "rail"): the bar is a vertical, scrollable pane list and the panel sits beside it.
+   The host carries the inline-size container so the grid can flip itself below ~560px without touching the
+   viewport; a narrow board gets a horizontally scrollable strip above the panel — no label is ever clipped. */
+.hb-rail { container-type: inline-size; min-width: 0; }
+.hb-tabs-rail {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.hb-tabs-rail .hb-tab-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(65vh, 560px);
+  border-bottom: 0;
+  border-right: 1px solid var(--hb-line);
+  padding-right: 5px;
+  scrollbar-width: thin;
+}
+.hb-tabs-rail .hb-tab {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-bottom: 0;
+  border-radius: 8px;
+  margin-bottom: 0;
+}
+.hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: var(--hb-well); box-shadow: inset 2px 0 0 var(--hb-accent); }
+@container (max-width: 560px) {
+  .hb-tabs-rail { grid-template-columns: minmax(0, 1fr); }
+  .hb-tabs-rail .hb-tab-bar {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--hb-line);
+    padding-right: 0;
+    scrollbar-width: none;
+  }
+  .hb-tabs-rail .hb-tab { white-space: nowrap; }
+  .hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: none; box-shadow: none; border-bottom: 2px solid var(--hb-accent); border-radius: 8px 8px 0 0; }
+}
+
+/* Columns: dashboards side by side, each block at its own height (a short card beside a tall one stays short). */
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; align-items: start; }
+.hb-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* Beside other blocks a table's card fills its column or cell (on its own it hugs its columns); a place around it
+   changes nothing about that. */
+:is(.hb-column, .hb-grid-cell) > .hb-table-card,
+:is(.hb-column, .hb-grid-cell) > .hb-place > .hb-table-card { width: auto; }
