@@ -1,0 +1,68 @@
+# evidence-r9 — capture + suite logs for t_69f43199 ROUND 2 (review-comment-2348 corrections)
+
+## genui_capture before/after pair (capture_pair.py UNMODIFIED from round 1, two full passes)
+
+Driver: ONE mounted real page over the REAL door (dashboard/plugin_api.py in-process, tmp store,
+board b10c0001); frame 1 extracted from the live DOM at v1; then core/store.py update() ran
+mid-session (no reopen) and a window focus stepped the swap; frame 2 = the SAME page's DOM,
+byte-verbatim, after the in-place update. genui_capture.render() imported UNMODIFIED from
+~/.hermes/skills/software-development/hermes-genui-enhancement/scripts/genui_capture.py; host CSS
+(blockTag.css + checklist.css, shipped relative order) spliced because the tool's fixed CSS list
+predates host chrome; HB_CHROME = wrapper adding --force-prefers-reduced-motion (harness fact;
+settles strokes, no product bytes involved).
+
+pass1/before-v1.png         a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1
+pass2/before-v1.png         a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1  (identical)
+pass1/after-v2-inplace.png  bc03392b4b83d1c7699b4987748fc97f77f323fc4758efc22848f2595715c2e4
+pass2/after-v2-inplace.png  bc03392b4b83d1c7699b4987748fc97f77f323fc4758efc22848f2595715c2e4  (identical)
+
+DISCLOSED: both PNG hashes are byte-identical to the round-1 freeze pair. That is the intended
+witness — round 2 changed WHEN the swap may happen (cancellation, hidden-hold, commit-driven
+accounting), not WHAT the mounted board looks like after one. The visible contract is unchanged,
+pixel for pixel.
+
+Both frames vision-checked again on this round: readable at normal scale, no blank/black artifacts.
+The after frame shows the inserted "builder pass 16:40" line, KPIs moved 12/3 → 14/1, the live row
+(↻ v2 · 2026-11-29 · #b10c0001 · v1 ↩) and the quiet "updated just now" line — the mounted board
+after an external update, with no reopen. The before frame carries no live row and no word (a
+never-updated board says nothing — unchanged by construction).
+
+## Bundle determinism
+
+npm run build ×3 → sha256 09ffe48a9ec30915c838273c5e9d3634f19402ed687b18b8745b6b20f00a30f0 (all),
+cmp byte-identical; the BUNDLE_SHA256 pin and its rebuild-chain comment updated in the same build
+commit; a rebuild on the frozen tree leaves git status clean.
+
+## Real-Chrome suite (tests/test_open_board_refresh_chrome.py) on the round-2 sentinel
+
+Full-file run: 3 passed in 135.54s (logs/chrome-refresh-r2.txt), repeated twice with the same
+result (first repeat unsaved):
+  focus+store.update mid-session redraws in place (same elements, rail pick lit, one /versions,
+    one board refetch, loopback-only ledger, same __boot)
+  the 60 s beat alone redraws; an unchanged further beat asks /versions once and fetches NO board
+  a no-door (one-shot) page never asks anything after an update + focus
+
+## Suites
+
+Focused refresh file: 17/17 (11 round-1 pins with ONE disclosed expectation update — the
+door-miss test's recovery beat now rides the COMMIT, per review finding 3 — plus 6 round-2
+cases, each RED against the round-1 tree for exactly its finding's reason).
+Full web suite: vitest 1187/1187 (110 files; baseline 1170) + tsc --noEmit clean.
+Full Python suite: 1656 passed / 0 failed / 0 errors / 2 skipped in 230.7 s, exit 0
+(logs/final-py.txt + final-py-junit.xml). This run overlapped the capture passes on the same
+machine and stayed clean; the round-1 disclosed pre-existing test_export_chrome .crdownload
+prefix-race flake did not recur.
+
+## Live-marker inventory (audit/inventory.py on the round-2 tree)
+
+missing_live_registry_names = 0, missing_live_classes = 0, missing_live_rest_paths = 0,
+missing_live_python_routes = 0 — ALL missing-marker lists EMPTY: zero live markers missing,
+same as the base tree's run (full summary: evidence-r9/inventory-summary-r2.json).
+
+## Parent ruling (comment 2352, option A) — retention semantics pinned
+
+No state-door or identity code changed. The behavior is pinned in the unit suite: a removed block
+leaves the ACTIVE board and its DOM; every answer the board filed remains in the door (retention,
+never deletion); a DIFFERENT block (different identity) at the SAME position never inherits the
+removed block's answer; a same-identity reintroduction restores its own answer — intended per the
+ruling, not a defect.
