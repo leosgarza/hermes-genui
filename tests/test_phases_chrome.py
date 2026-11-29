@@ -24,7 +24,9 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / "web" / "src"
+from phases_dom import PROJECT8 as PROJECT, marker_index, phases
+
+SRC = Path(__file__).resolve().parent.parent / "web" / "src"
 
 CHROME = next(
     (str(p) for p in map(Path, [
@@ -46,25 +48,6 @@ NEG_CSS = """
 .nc-c .hb-phase-note { width: 520px; }       /* a note too wide for its box */
 """
 
-MARKS = {"done": "✓", "doing": "●", "next": "→", "waiting": "⏸", "blocked": "⛔"}
-
-# An 8-step project with every state, both optional fields, one long unbroken word, and the marker asked by
-# label onto the doing step. The same data drives the geometry frame and the rendered evidence PNGs.
-PROJECT = {
-    "title": "Website rebuild",
-    "here": "Build",
-    "steps": [
-        {"label": "Audit", "state": "done", "date": "2026-11-03", "note": "Old pages inventoried"},
-        {"label": "Design", "state": "done", "date": "2026-11-14"},
-        {"label": "Build", "state": "doing", "date": "Nov 28", "note": "Forms ported, CMS left"},
-        {"label": "Write the copy people actually read", "state": "next"},
-        {"label": "Review", "state": "waiting", "note": "Awaiting DNS owner"},
-        {"label": "Launch", "state": "blocked", "note": "Needs vendor contract"},
-        {"label": "Retro", "state": "done", "date": "2026-12-12", "note": "Booked"},
-        {"label": "Archive", "state": "next", "note": "Bleed the CDN edge cache and purge the whole worldstring"},
-    ],
-}
-
 SMALL = {"title": "Pilot", "steps": [
     {"label": "Plan", "state": "done"},
     {"label": "Fly", "state": "doing", "note": "Watch the wind"},
@@ -80,46 +63,6 @@ MAX16 = {"title": "Sixteen", "steps": (
     + [{"label": f"S{i}", "state": "blocked", "note": "Blocked"} for i in range(3)]
     + [{"label": f"T{i}", "state": "next"} for i in range(5)]
 )}
-
-
-def marker_index(spec: dict) -> int | None:
-    """Where the marker sits for this spec, the way read.ts resolves it: the label or index asked for, else
-    the first doing step, else none."""
-    here, steps = spec.get("here"), spec["steps"]
-    if isinstance(here, int):
-        return here
-    if isinstance(here, str):
-        return next((i for i, s in enumerate(steps) if s["label"].strip() == here.strip()), None)
-    return next((i for i, s in enumerate(steps) if s["state"] == "doing"), None)
-
-
-def phases(pid: str, spec: dict, width: int, cls: str = "") -> str:
-    """The DOM the renderer draws for `spec`, at a given container width, ids prefixed by `pid`."""
-    steps, marked = spec["steps"], marker_index(spec)
-    last = len(steps) - 1
-    items = []
-    for i, s in enumerate(steps):
-        inner = ""
-        if marked == i:
-            inner += '<span class="hb-phase-here" data-role="here">You are here</span>'
-        if i > 0:
-            inner += f'<span class="hb-phase-line hb-phase-line-before" data-role="i:{i}|in" aria-hidden="true"></span>'
-        if i < last:
-            inner += f'<span class="hb-phase-line hb-phase-line-after" data-role="i:{i}|out" aria-hidden="true"></span>'
-        inner += f'<span class="hb-phase-node" aria-hidden="true">{MARKS[s["state"]]}</span>'
-        body = f'<div class="hb-phase-word">{s["state"]}</div><div class="hb-phase-label">{s["label"]}</div>'
-        if s.get("date"):
-            body += f'<div class="hb-phase-date">{s["date"]}</div>'
-        if s.get("note"):
-            body += f'<div class="hb-phase-note">{s["note"]}</div>'
-        inner += f'<div class="hb-phase-body">{body}</div>'
-        items.append(f'<li class="hb-phase hb-phase-{s["state"]}" data-role="i:{i}" data-state="{s["state"]}">{inner}</li>')
-    title = spec.get("title")
-    here_attr = f' data-here="{marked}"' if marked is not None else ""
-    root_cls = (cls + " " if cls else "") + "hb-card hb-phases"
-    return (f'<div class="{root_cls}" id="{pid}" data-root style="width:{width}px" data-steps="{len(steps)}">'
-            + (f'<div class="hb-card-title">{title}</div>' if title else "")
-            + f'<ol class="hb-phase-path"{here_attr} id="{pid}-path">{"".join(items)}</ol></div>')
 
 
 def fixture_html() -> str:
