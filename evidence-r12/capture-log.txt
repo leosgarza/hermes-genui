@@ -1,0 +1,69 @@
+# evidence-r12 — capture + suite logs for t_69f43199 ROUND 5 (review-comment-2393 correction, final round)
+
+## RED-first evidence (fake-timer ledgers, logs/refresh-r5-RED*.txt + refresh-r5-GREEN*.txt)
+
+Against the round-4 freeze `7b6a0d8`, before any product edit:
+
+- REWRITTEN headline test ("failed board refetches rest five full minutes from the THIRD
+  rejection — focus and shows cannot wake the beat early"): RED at exactly
+  `AssertionError: expected 4 to be 3` — a `focus` dispatched inside the promised five-minute
+  silence asked a FOURTH time (comment 2393 finding 2, the reviewer's reproduced bypass).
+- NEW "three EMPTY board answers (not just rejections) rest the beat — zero requests until
+  exactly t0+5 min": RED at `expected 3 to be 4` — no recovery ask had fired by t0+300 s
+  (finding 1: round 4's restart rode the next coarse beat at ≈ t0+360 s).
+- NEW "a second outage earns a FRESH five-minute rest from its own third rejection": RED at the
+  same `expected 3 to be 4` line of its first rest.
+- All 21 other focused tests stayed GREEN on the untouched baseline throughout (24 total:
+  21 passed, 3 failed-for-the-right-reason).
+
+GREEN on the round-5 tree: focused 24/24; the ledgers pin three failed attempts, ZERO requests
+through the rest (focus dispatched twice inside it, plus a full hide/show cycle — nothing added),
+silence re-asserted at EXACTLY t0+299.999 s, ONE recovery ask at EXACTLY t0+300.000 s (askTimes
+ledger), the swap landing with the hint, focus asking again immediately after (normal restored),
+60 s cadence holding beat after beat, exactly one new board fetch since the rest; the empty
+(answerless) variant rests identically; the second outage earns a fresh deadline measured from its
+own third rejection (r2 - t1 = 300.000 s exactly).
+
+## genui_capture before/after pair (capture_pair.py UNMODIFIED from round 1, two full passes)
+
+Driver: ONE mounted real page over the REAL door (dashboard/plugin_api.py in-process, tmp store,
+board b10c0001); frame 1 extracted from the live DOM at v1; then core/store.py update() ran
+mid-session (no reopen) and a window focus stepped the swap; frame 2 = the SAME page's DOM,
+byte-verbatim, after the in-place update. genui_capture.render() imported UNMODIFIED from
+~/.hermes/skills/software-development/hermes-genui-enhancement/scripts/genui_capture.py; host CSS
+(blockTag.css + checklist.css, shipped relative order) spliced because the tool's fixed CSS list
+predates host chrome; HB_CHROME = wrapper adding --force-prefers-reduced-motion (harness fact;
+settles strokes, no product bytes involved).
+
+pass1/before-v1.png         a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1
+pass2/before-v1.png         a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1  (identical)
+pass1/after-v2-inplace.png  a92f4e02832fda7e8fb94d11efd515a8c56069fa874dbd4ec44176c34f00836c
+pass2/after-v2-inplace.png  a92f4e02832fda7e8fb94d11efd515a8c56069fa874dbd4ec44176c34f00836c  (identical)
+
+DISCLOSED — the pair is byte-identical to the ROUND-4 freeze pair (before-v1 also equals rounds
+1–4; after-v2-inplace equals round 4's, which differs from rounds 1–3 only by the live row's UTC
+date cell — the rollover disclosed in evidence-r11). Both round-5 captures fall on 2026-11-30 UTC
+(pass store stamps: 00:46:45Z and 00:47:20Z), the same UTC date round 4 captured under, so the
+date cell did not move this round. This is the intended WHEN-not-WHAT witness: round 5 changed
+only the timing of requests during an outage (event-time counting, one shared gate, aligned
+wake-up); the capture page stays visible and nothing visible moved.
+
+Both frames vision-checked this round: before = v1 board (heading, KPIs 12/3, checklist 0 of 2),
+no live row, no word; after = builder note on top, KPIs 14/1, same checklist, live row
+`↻ v2 · 2026-11-30 · #b10c0001 · v1 ↩`, "updated just now" present inside its 3 s — the same
+mounted board, updated in place, no reopen.
+
+## Gates on the frozen round-5 tree (see freeze logs)
+
+- Focused refresh suite: 24/24 (headline test rewritten + 2 new round-5 cases; RED lines above).
+- Full vitest: 1194/1194 (110 files; round-4 baseline 1192 + 2 new), tsc --noEmit clean.
+- Real Chrome (tests/test_open_board_refresh_chrome.py): 3/3 in 136.48 s (logs/chrome-refresh-r5.txt).
+- Bundle: npm run build x3 byte-identical 3f772b6fbbe020dd57e88d162815af6ece037170f0643b20e7a4159745955bc0;
+  a 4th rebuild leaves the committed tree clean; BUNDLE_SHA256 pin updated in the build commit.
+- Full Python suite: 1656 passed / 0 failed / 0 errors / 2 skipped in 228.1 s, exit 0
+  (final-py-junit.xml authoritative; logs/final-py.txt).
+- Live-marker inventory (audit/inventory.py re-run): all missing-marker lists EMPTY
+  (registry names 0, classes 0, REST paths 0, Python routes 0) — zero live markers missing, same
+  as the base; unclassified/disposition-drift set identical to round 4's (56 pre-existing rows,
+  set-equality verified). The script's exit 1 reflects those same pre-existing drift lines.
+- candidate.patch rehearsal: clone --shared + git apply onto 6ec32e0 reproduces HEAD^{tree} exactly.
