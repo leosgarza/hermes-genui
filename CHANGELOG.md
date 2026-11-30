@@ -4,6 +4,14 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+### A board's buttons work outside a chat
+
+- **A board shown outside a chat (a page such as Mission Control) now acts.** Its buttons, "Go deeper", "What's
+  next?", tasks, follow-ups and suggestions used to do nothing there, because they only know the composer of an open
+  chat. Now a tap opens a new chat and drafts the message in it ("In the composer — press Send."); nothing is sent
+  from there. A command or file message is drafted only ("Blocked from sending"). A host without the new-chat API
+  says "No chat here.". Inside a chat the buttons behave exactly as before.
+
 ### A board can say where its blocks sit
 
 - **`align`: left | center | right — per block, and as a board default.** `show_blocks` takes `align` and
