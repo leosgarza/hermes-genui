@@ -1,7 +1,8 @@
-# OUTCOME — open boards refresh themselves (t_69f43199, round 4)
+# OUTCOME — open boards refresh themselves (t_69f43199, round 5 — final round)
 
 Branch `feat/open-board-refresh` on the fork (`origin`), base `feat/storyboard-live` @ `6ec32e0`.
-Rigor: STANDARD (one independent review; this is the round-4 correction freeze).
+Rigor: STANDARD (one independent review; this is the round-5 correction freeze — the parent's
+final authorized round, design prescribed in comment 2396).
 Builder routing: `qwen3.8-flash/alibaba`.
 
 ## In plain words (for Leo)
@@ -17,23 +18,22 @@ only appear when new content **actually reached your screen** — never when an 
 likely. Nothing else changes:
 
 - If the version hasn't moved, the screen does nothing at all (no flicker, no re-render).
-- If the page is hidden in another tab, it asks **nothing**. And this round closes the last gap in
-  that promise: when a refresh legitimately started while you were watching — the new board's
-  bytes were still traveling to your screen when you switched away — those bytes now **wait for
-  you**. Nothing redraws, and no follow-up question to the store fires, while the tab is hidden;
-  the update lands the moment you come back, without asking the door again.
+- If the page is hidden in another tab, it asks **nothing**. A refresh that legitimately started
+  while you were watching but whose bytes came home after you switched away **waits for you**:
+  nothing redraws and no follow-up question fires in the dark; the update lands the moment you
+  come back, without asking the door again.
 - If a close-and-reopen or a switch to another board happens mid-answer, the late answer is
   thrown away: it can no longer keep asking in the background or paste an old board's news onto
-  whatever you opened next. The same now holds for an update that had already arrived but was
-  waiting in the dark: closing the view or switching boards before you return drops it — your
-  next look at that board still finds the newer version at the door, so the refresh is late,
-  never lost.
+  whatever you opened next. The refresh is late, never lost.
 - If the machine is offline — whether the version-check fails or the new board itself fails to
-  load — your board simply stays as it is, silently; after three such failed refreshes the
-  checking goes **completely quiet for five minutes** — no fourth attempt in the middle of the
-  outage, and no request at all during the rest — then makes one honest try, and resumes the
-  one-minute beat the moment a refresh genuinely succeeds. An update that is merely waiting for
-  you to come back is **not** counted as a failure.
+  load — your board simply stays as it is, silently. After three such failed refreshes the
+  checking goes **completely quiet for five full minutes measured from the third failure
+  itself** (round 5): not one request leaves the page during that rest — **not even when you
+  click into the window or switch to the tab**, which is what this round fixes — and exactly one
+  honest retry fires the instant the five minutes are up. When a refresh genuinely succeeds, the
+  one-minute beat and the click-in immediacy come back at once. A second outage earns a fresh
+  five-minute rest from its own third failure. An update that is merely waiting for you to come
+  back is **not** counted as a failure.
 - When a rewrite drops a block you had answered (a checklist you ticked), the block leaves the
   live board honestly, but **your answer is never deleted**: it stays filed with the board, as
   the accepted store has always kept it. A *different* block placed at the same spot can never
@@ -47,9 +47,9 @@ likely. Nothing else changes:
 ## What was built (technical)
 
 One seam: `web/src/host/BlockTag.tsx` — the live view of an addressed board carries a **sentinel**.
-Round 1 shipped the mechanism; round 2 closed the four findings of comment 2348 inside it; round 3
-closed the single finding of comment 2355; round 4 closes the single finding of comment 2373 —
-the backoff off-by-one for failed board refetches:
+Round 1 shipped the mechanism; round 2 closed comment 2348's four findings; round 3 closed comment
+2355's board-fetch race; round 4 closed comment 2373's backoff off-by-one; round 5 closes comment
+2393's two timing defects exactly per the parent's prescribed design of comment 2396:
 
 - **Trigger set (unchanged):** a 60 s `setTimeout` chain while `document.visibilityState !==
   "hidden"`, plus an immediate check on `window` `focus` and on `visibilitychange`→visible.
@@ -60,40 +60,37 @@ the backoff off-by-one for failed board refetches:
   visibility guard AFTER the `/versions` await (an answer learned while hidden is HELD and its
   swap applied on show without re-ask); whole-refresh accounting resolved by the COMMIT; the
   ruling-(A) retention pins.
-- **Round 3 — the board fetch's own race (comment 2355):** the round-2 guard covered the FIRST
-  request only. A poll-armed swap then starts the board refetch (in the light, as owed); its
-  answer used to be able to come home into a page that had since hidden, where `commitDraw` would
-  run `promoteOnUpdate`'s state-door work and mount new interactive blocks that read their state
-  — all in the dark. The load effect now owns a **per-round-trip hold registry**:
-  - an armed landing whose bytes arrive while hidden is HELD: the commit — and every request it
-    would start — waits for the next `visibilitychange`→visible and is applied from the bytes
-    already in hand (no re-ask, no refetch, no lost refresh, no flicker under the reader's eyes);
-  - cancellation wins: an unmount, a re-address, or a reach-back that changes the round trip
-    first drops the hold with the run (the store still says the newer version; the sentinel
-    re-arms and asks again once visible — late, never lost);
-  - a held commit is neither on the wire nor missed: the sentinel's stale-swap accounting
-    (`heldDraw`) treats it as still-arriving, so a long hide earns zero retry asks and zero
-    false failures, and the 3→5-minute backoff stays honest;
-  - the promote's **async continuation across a hide** (the review's "also consider" item): every
-    poll-armed landing walks `promoteOnUpdate` through `holdHiddenDoor`, a renderer-local wrapper
-    in which a call BEGUN while hidden waits for the light instead of asking the dark; a
-    cancelled round trip abandons its held call with a rejection — the same word these callers
-    already speak for dead round trips (the state read falls back to `{}`; the filing write is
-    swallowed and re-filed by the next promote, which is an idempotent walk). Core `savedState.ts`
-    and the identity contract are untouched.
-- **Scope discipline:** poke, first-draw and reach-back commits never see the gate or the wrapper
-  (`swapArmed.current === null` on those paths) — the accepted behavior stays byte-for-byte.
-- **Round 4 — backoff at the third known failure (comment 2373):** a board fetch that dies (or
-  answers with nothing) after the door said "newer" IS the complete failed refresh — and it is
-  counted at the sentinel's next beat, which is when it BECOMES known. The round-3 code counted
-  the third miss and then fell through on the same tick: a fourth `/versions` ask and a fourth
-  board fetch went onto the wire in the middle of the outage, and the five-minute rest started
-  only after them. The counting tick now RETURNS as soon as the increment reaches the limit;
-  `schedule()` runs the moment it returns and reads the fresh count, so the next beat waits the
-  full five minutes and the ledger holds **exactly three attempts throughout the rest**. A
-  still-armed-but-not-yet-known case (a fetch that hangs past its beat) counts on the same
-  guard and rests the same way; a later success still resets the count and hurries the beat
-  back to 60 s at its commit, unchanged. One line of behavior; nothing else moved.
+- **Round 3 (still intact):** the per-round-trip hold registry — a poll-armed board answer that
+  lands while the page hides is HELD at the commit edge (its promote's door work and every newly
+  mounted block's state read cannot start in the dark) and applied from the bytes in hand on the
+  next showing; `heldDraw` keeps a held commit out of the failure accounting; the promote's async
+  tail walks the renderer-local `holdHiddenDoor`. Poke, first-draw and reach-back commits never
+  see the gate — accepted behavior byte-for-byte.
+- **Round 5 — the rest is a DEADLINE from the third failure's own instant (comment 2393):**
+  - *Event-time counting.* A poll-armed board fetch that **rejects** (the load's `.catch`) or
+    **answers with nothing drawable** (the empty-`blocks` branch of the load's `.then`) is the
+    complete failed refresh, KNOWN the moment it lands: the load callback itself clears the armed
+    swap and calls the new `notePollMiss()` helper — the failure count moves to the event, not to
+    a later beat. The sentinel's stale-swap branch keeps the same helper as the safety net for a
+    fetch that HANGS past its beat (nothing else changed on that path), and the door-says-nothing
+    ask counts through it too.
+  - *One gate, no separate path.* The third consecutive miss sets `pollRest = Date.now() + 5 min`
+    (a per-board ref, 0 = none). `check()` returns immediately — before any ask, any swap, any
+    held-apply — while `Date.now() < pollRest`. The 60 s timer, `focus`, and `visibilitychange`→
+    visible all flow through that same `check()`, so no event, however eager, can wake the beat
+    early. This closes the reviewer's reproduced focus-bypass (a fourth ask one minute into the
+    promised silence).
+  - *The wake-up aligns to the deadline.* `schedule()` no longer picks a coarse 5-minute interval
+    from the failure count; while resting it sleeps exactly `pollRest − Date.now()`, so the first
+    tick at/after the deadline makes ONE honest recovery request — at t₀+300 s, never a minute
+    late (round 4's restart rode the next coarse beat at ≈ t₀+360 s). An awake beat keeps its
+    ordinary 60 s cadence.
+  - *The commit owns the word.* A landed refresh clears the streak AND the deadline and hurries
+    the cadence back — recovery is owed to the success, not to the clock. A new witness `lastArmed`
+    (set at every arm, cleared only by a landing commit or a fresh arm/re-address) keeps a swap
+    whose bytes arrive while the beat is mid-timeout-count from losing its credit: the commit that
+    names the armed version still resets, still says "updated just now", still restores the beat.
+    A second outage after a recovery earns a fresh deadline from its own third rejection.
 - **Swap path (unchanged):** bumping the same `refresh` counter the roster's poke uses; the load
   effect refetches and `commitDraw` runs `carryBlocks` + `promoteOnUpdate` + `markLiving` — the
   accepted update-in-place machinery; rail/tab/slider/tick state preserved on the SAME elements.
@@ -104,72 +101,70 @@ the backoff off-by-one for failed board refetches:
 
 Accepted behavior changes, disclosed: (1) round 1's — a REFETCH failure on an already-drawn board
 keeps the board (first-load failure still renders nothing); (2) round 2's — the "updated just now"
-word and the backoff/recovery clock now answer to the COMMIT rather than the ask (exactly what
-finding 3 requires), and the round-1 door-miss unit test's expectation was updated to match;
-(3) round 3's — a poll-armed swap's commit (and the promote tail it chains) may now LAND up to
-one hide-cycle later than the bytes arrived, instead of committing unseen: that is the requested
-fix itself, and it touches only sentinel-armed landings; (4) round 4's — none visible: the fix
-only REMOVES traffic during an outage (the rest begins at the third known failure instead of
-after a fourth try); what the reader sees is unchanged. The round-2 backoff unit test codified
-the old off-by-one timing and was rewritten to the correct contract — a disclosed expectation
-change on that test, exactly per comment 2373. No store, state-door, or identity
+word and the backoff/recovery clock answer to the COMMIT rather than the ask, and the round-1
+door-miss unit test's expectation was updated to match; (3) round 3's — a poll-armed swap's commit
+(and the promote tail it chains) may LAND up to one hide-cycle later than the bytes arrived,
+instead of committing unseen; (4) round 4's — none visible (traffic removed during an outage);
+(5) round 5's — the five-minute rest now begins at the third rejection's OWN instant and the
+recovery ask fires exactly at t₀+300 s instead of riding the next coarse beat, and focus/show
+events no longer pierce the rest: what the reader SEES during an outage is unchanged (a silent,
+kept board), and the only ledger difference is fewer late retries. The round-4 backoff unit test
+codified the counting-tick timing (the defect comment 2393 reports) and was REWRITTEN to the
+prescribed deadline contract — the mandated expectation change, disclosed — plus two new round-5
+tests (the empty-answer variant and the second-outage case). No store, state-door, or identity
 semantics changed anywhere; no Python product code, no model-facing word. `desktop/plugin.js`
 rebuilt from source.
 
 ## How it was verified (all green on this frozen tree)
 
-1. **Unit (RED first):** `web/src/host/BlockTag.refresh.test.tsx` — 22 tests: the 11 round-1 pins,
-   the 6 round-2 cases (one rewritten, below), and the 5 round-3 cases. The round-4 fix is pinned
-   by REWRITING the round-2 backoff test to the reviewer's exact contract (fake-timer timing
-   ledger): three failed attempts (three asks, three board fetches), the tick that learns the
-   THIRD failure asks nothing — the old test had codified a fourth ask there and the rewritten
-   one reddened on the round-3 tree at `expected 4 to be 3` — total silence through the rest
-   (asserted again deep inside it), one honest try at 300 s, the swap lands with the hint, and
-   the healthy 60 s cadence returns (asks #5 and #6 at 60 s spacing, exactly one new board fetch
-   since the rest). Disclosed: that rewritten test is the one expectation change, mandated by
-   comment 2373. New levers: none — the existing door fakes already stage it.
-2. **Full web suite:** vitest **1192/1192** (110 files; total unchanged — one test rewritten,
-   none added), `tsc --noEmit` clean. Disclosure: the FIRST full run after the fix showed one
-   failure whose NAME the truncated log did not capture; it never reproduced in the 21 subsequent
-   full runs (including three under deliberate CPU load) and the refresh file passed all 7 of
-   its isolated GREEN runs; the suite is reported as green with that one-off honestly flagged.
-3. **Real Chrome** (`tests/test_open_board_refresh_chrome.py`, **3/3 pass** in 136.00 s on this
-   tree, log `logs/chrome-refresh-r4.txt`): the REAL `dashboard/plugin_api.py` over a tmp store,
+1. **Unit (RED first):** `web/src/host/BlockTag.refresh.test.tsx` — 24 tests: the 11 round-1 pins,
+   the 6 round-2 cases (the backoff one rewritten, below), the 5 round-3 cases, and 2 NEW round-5
+   cases. Against `7b6a0d8` (the round-4 freeze) the rewritten headline test reddened at exactly
+   `expected 4 to be 3` — a focus dispatched inside the promised silence asked a fourth time, the
+   reviewer's reproduced symptom — and both new tests reddened at `expected 3 to be 4` — no
+   recovery ask by t₀+300 s (finding 1: the restart rode ≈ t₀+360 s). GREEN, the fake-timer
+   ledgers pin: three failed attempts, then ZERO requests — focus and hide/show dispatched inside
+   the rest add nothing — silence re-asserted at exactly t₀+299.999 s, ONE honest recovery ask at
+   EXACTLY t₀+300 s (an ask-time ledger `askTimes` on the door fake measures the deadline to the
+   virtual millisecond), the swap lands with the hint, focus asks immediately again after (normal
+   behavior restored), the 60 s cadence holds beat after beat; the empty-board-answer variant
+   rests identically (counted at its landing, not at a beat); and a SECOND outage earns a fresh
+   five-minute rest measured from its own third rejection. Disclosed: the rewritten r4 test is the
+   one mandated expectation change; the new `askTimes` field is test-side fixture only.
+2. **Full web suite:** vitest **1194/1194** (110 files; round-4 baseline 1192 + the 2 new cases),
+   `tsc --noEmit` clean.
+3. **Real Chrome** (`tests/test_open_board_refresh_chrome.py`, **3/3 pass** in 136.48 s on this
+   tree, log `logs/chrome-refresh-r5.txt`): the REAL `dashboard/plugin_api.py` over a tmp store,
    the REAL renderer bundled from source, scripted `store.update()` mid-session with the page
    open; focus redraws in place (same `__boot`, expando-stamped rail node survives, one
    `/versions` ask + one board refetch, loopback-only); the 60 s beat redraws unprompted; an
    unchanged beat fetches NO board; a no-door page never arms.
 4. **Bundle:** `npm run build` three times → byte-identical, sha256
-   `09d9e809edc9bbd07a66dce5dd03d387baf33bc347cbba9a3467eab24b6518cf`; `BUNDLE_SHA256` pin and its
-   rebuild-chain comment updated in the same build commit; the tree stays clean after rebuild.
-   (The bundle diff from the round-3 bytes is exactly the one sentinel line: esbuild strips the
-   prose comments.)
-5. **Full Python suite:** **1656 passed / 0 failed / 0 errors / 2 skipped** in 218.4 s, exit 0
+   `3f772b6fbbe020dd57e88d162815af6ece037170f0643b20e7a4159745955bc0`; a fourth rebuild leaves the
+   committed tree clean; `BUNDLE_SHA256` pin and its rebuild-chain comment updated in the same
+   build commit. (esbuild strips the prose comments: the bundle moves only with the sentinel's
+   actual lines.)
+5. **Full Python suite:** **1656 passed / 0 failed / 0 errors / 2 skipped** in 228.1 s, exit 0
    (`logs/final-py.txt` + `final-py-junit.xml`) — includes the 3-test real-Chrome file, the
    updated bundle-pin test, and every accepted baseline pin. The round-1 disclosed pre-existing
-   `test_export_chrome` `.crdownload` prefix-race flake did not recur.
+   `test_export_chrome` `.crdownload` prefix-race flake did not recur in any run this round.
 6. **Live-marker inventory:** `python3 audit/inventory.py` re-run — all missing-marker lists EMPTY
    (`missing_live_registry_names/classes/rest_paths/python_routes = 0`): zero live markers missing,
-   same as the base tree. (The script's exit 1 reflects the same 42 pre-existing `OUTCOME-MISMATCH`
-   disposition-drift lines the round-3 freeze log carries — identical count, untouched by this
-   work; the marker lists are the contract the card pins.)
-7. **Before/after captures (genui_capture):** the SAME driver as rounds 1–3 (`capture_pair.py`,
-   unmodified) on the round-4 bundle: ONE mounted real page, v1 → `store.update()` → focus → v2,
-   no reopen. Two full passes produced byte-identical PNGs. The `before-v1` row is byte-identical
-   to the round-1/2/3 freeze rows. The `after-v2-inplace` row CHANGED versus rounds 1–3 by exactly
-   one pixel region — the live row's date cell, `2026-11-29` → `2026-11-30`: the capture ran at
-   00:02 UTC (19:02 EST) and `store.update()` stamps the REAL wall clock, so the board's stored
-   date legitimately rolled over. Everything else in the frame is bit-identical to the round-3
-   witness (verified by pixel diff: masking the date cell leaves zero residual difference) —
-   round 4 removed requests during an outage and changes nothing visible, disclosed:
+   same as the base tree. The unclassified/disposition-drift line SET is byte-identical to round
+   4's (56 pre-existing rows, set-equality verified against the r4 summary.json) — untouched by
+   this work; the marker lists are the contract the card pins.
+7. **Before/after captures (genui_capture):** the SAME driver as rounds 1–4 (`capture_pair.py`,
+   unmodified) on the round-5 bundle: ONE mounted real page, v1 → `store.update()` → focus → v2,
+   no reopen. Two full passes produced byte-identical PNGs, and both rows are byte-identical to
+   the ROUND-4 freeze rows — `before-v1` also equals rounds 1–4 and `after-v2-inplace` equals
+   round 4 (rounds 1–3 differ from it only by the live row's UTC date cell, the rollover disclosed
+   in round 4: both captures fall on 2026-11-30 UTC). Disclosed as the intended WHEN-not-WHAT
+   witness: round 5 changes request TIMING during outages and nothing visible:
    `before-v1.png  a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1`
    `after-v2-inplace.png  a92f4e02832fda7e8fb94d11efd515a8c56069fa874dbd4ec44176c34f00836c`
    Both frames vision-checked again this round: before = v1 board, no live row, no word; after =
    builder note on top, KPIs 12/3 → 14/1, live row `↻ v2 · 2026-11-30 · #b10c0001 · v1 ↩`,
    "updated just now" line present inside its 3 s — the same mounted board, updated in place.
-   (Harness note: the external volume suffered transient blips during this session; two early
-   capture attempts died at page boot with the volume unavailable and left a stale debug Chrome
-   behind — killed. The freeze rows come from two clean, byte-equal passes after that.)
 
 ## Commits (base → HEAD)
 
@@ -187,7 +182,12 @@ rebuilt from source.
 - `3e973c8` living refresh(r4): the third known board-refetch failure starts the five-minute rest
   AT ONCE (one-line sentinel return + the round-2 timing test rewritten to the correct ledger)
 - `ae94696` build: desktop/plugin.js round-4 ×3 byte-identical + BUNDLE_SHA256 pin
-- (docs) this OUTCOME.md + evidence-r11 logs
+- `7b6a0d8` docs(live,r11): round-4 OUTCOME + evidence
+- `939af0f` living refresh(r5): the rest is a DEADLINE from the third rejection itself —
+  event-time counting in the load callback, one gate shared by every door into check(), the
+  aligned wake-up, the lastArmed commit witness (headline test rewritten + 2 new RED-first cases)
+- `4db0109` build: desktop/plugin.js round-5 ×3 byte-identical + BUNDLE_SHA256 pin
+- (docs) this OUTCOME.md + evidence-r12 logs
 
 ## Decisions, costs, risks
 
@@ -197,14 +197,16 @@ rebuilt from source.
   (round 2); bytes that were already traveling land held at the commit edge (round 3). Both
   apply on show without re-asking; both die honestly with a cancelled round trip.
 - **Per-tag sentinel:** each mounted live view checks its own address; pointers never double-ask.
-- **Commit-driven honesty:** the hint, the failure count, and the recovery cadence all answer to
-  the drawing that reaches the screen. The cost: a swap's outcome is resolved at the next beat at
-  the latest (a cycle gets one beat of grace), and the five-minute rest is measured from that
-  KNOWING tick — which is exactly the contract comment 2373 pins ("the third failure immediately
-  causes the next attempt to wait 5 minutes"). During a sustained board-fetch failure the probe
-  lands on alternating beats (one try per full rest, never a fourth try inside one).
-- **Backoff is per-board** and silent; a permanently-dead door costs one small ask per rest beat;
-  a held (waiting-for-you) commit never counts against it.
+- **Commit-driven honesty, event-known failures:** the hint and the reset answer to the drawing
+  that reaches the screen; a failed whole refresh is counted the instant its fetch dies or says
+  nothing (round 5) — the two moments are different by nature and each is now measured where it
+  is known. The cost of the late-landing case: a beat may count a swap as missed while its bytes
+  are mid-render (the accepted POLL-window timeout), and the landing commit then CLEARS that count
+  and says the word anyway — the streak never over-counts past one beat of grace, and a success
+  is never silently swallowed (the `lastArmed` witness).
+- **Backoff is per-board** and silent; a permanently-dead door costs one small ask per rest;
+  a held (waiting-for-you) commit never counts against it; focus/show events cannot pierce the
+  rest, and the wake-up is the deadline itself — no drift, no coarse-beat rounding.
 - **Retention, never deletion** (ruling A): removed blocks' answers stay in the door; identity is
   the only key that moves them; a stranger at the slot never reads them (pinned behaviorally).
 - **Promote-tail boundary:** the visibility wrapper covers the armed swap's promote chain (its
