@@ -34,6 +34,10 @@ vi.mock("../core/Blocks", async (importOriginal) => {
 
 type Door = { boards: Map<string, unknown>; state: Map<string, Record<string, unknown>>; puts: unknown[][];
   calls: string[]; loads: string[];
+  // Round 5 (comment 2393): WHEN did each version ask actually leave the page? The backoff contract is a
+  // DEADLINE (five full minutes from the third rejection itself), so the ledger needs timestamps, not just
+  // counts — the test clock is virtual, so these are exact.
+  askTimes: number[];
   // The failure levers: N more version checks answered with nothing, and the board fetch itself can die.
   failVersions: number; failLoad: "reject" | "answerless" | null;
   // The RACE lever (round 2): the next N version asks park unresolved until the test hands them an answer —
@@ -46,7 +50,7 @@ type Door = { boards: Map<string, unknown>; state: Map<string, Record<string, un
   holdState: number; pendingState: ((answer: unknown) => void)[] };
 
 function door(): Door {
-  return { boards: new Map(), state: new Map(), puts: [], calls: [], loads: [],
+  return { boards: new Map(), state: new Map(), puts: [], calls: [], loads: [], askTimes: [],
     failVersions: 0, failLoad: null, holdVersions: 0, pendingVersions: [],
     holdLoads: 0, pendingLoads: [], holdState: 0, pendingState: [] };
 }
@@ -95,6 +99,7 @@ function restFor(d: Door): Rest {
       return { state: d.state.get(id) ?? {} };
     }
     if (parts[3] === "versions") {
+      d.askTimes.push(Date.now());           // the WHEN ledger of finding 1: when did this ask leave?
       // The living-refresh sentinel's door: GET /blocks/{id}/versions. The fixture rows already speak the
       // door's answer shape (current first, flagged); the door answers nothing while the lever is down,
       // and parks the next asks unresolved while the race lever is up (releaseVersions answers them).
@@ -519,47 +524,83 @@ describe("open board living refresh — round-2 corrections", () => {
     expect(checks(d, id)).toBe(1);                        // it did not even need to re-ask — the answer was known
   });
 
-  // Round 4 (review comment 2373): the rest is owed to the THIRD failure itself, not to a fourth try.
-  // When the count of failed whole refreshes reaches its limit, the tick that learns it must ASK NOTHING —
-  // no extra /versions, no extra board fetch — and the next beat must wait the full five minutes. The
-  // ledger below pins exactly that: three failed attempts, total silence through the rest, one honest
-  // try when it ends, and the healthy 60 s cadence restored by the success that lands.
-  it("failed board refetches back off AT ONCE: three attempts in the ledger, total silence for five"
-    + " minutes, recovery, and the 60 s cadence back — with no word unless bytes actually moved",
+  // Round 5 (review comment 2393 + the parent's final ruling of comment 2396): the five-minute rest is
+  // owed to the THIRD rejection ITSELF, and NOTHING may wake the beat early. A rejected board fetch is a
+  // complete failure KNOWN the moment it lands — the load callback reports it then, the third in a row sets
+  // the deadline (now + 5 min), and every door into check() — the 60 s timer, window focus, visibility→
+  // visible — passes the same single gate (the reviewer's repro dispatched focus inside the silence and
+  // found a fourth ask; the ledger below pins that this can never happen again). When the deadline passes,
+  // ONE honest recovery request fires at EXACTLY t₀+5 min (the wake-up aligns to the deadline, not to the
+  // next coarse beat), and the success it lands restores the ordinary 60 s/focus behavior.
+  // (Disclosed: this REPLACES the round-4 test, whose ledger codified the late-restart timing — asking at
+  // t₀+360 s and letting focus wake the beat — which is exactly the defect comment 2393 reports.)
+  it("failed board refetches rest five full minutes from the THIRD rejection — focus and shows cannot wake the beat early",
     async () => {
-    const d = door();
-    const id = "b0a00010";
-    d.boards.set(id, [HEADING1]);
-    const { container } = mountTag(id, d);
-    await drawn(container, "front door v1");
+      const d = door();
+      const id = "b0a00010";
+      d.boards.set(id, [HEADING1]);
+      const { container } = mountTag(id, d);
+      await drawn(container, "front door v1");
 
-    bumpAt(d, id, [HEADING2]);
-    d.failLoad = "reject";                                // the door says v2; the board fetch keeps dying
-    await tick(61_000);                                   // t≈61: attempt 1 — ask ok, the swap fetch dies
-    expect(container.textContent).toContain("front door v1");
-    expect(container.querySelector("[data-live-hint]")).toBeNull();  // NOTHING landed: the board says nothing
-    await tick(60_000);                                   // t≈121: failure 1 counted, attempt 2 dies
-    await tick(60_000);                                   // t≈181: failure 2 counted, attempt 3 dies
-    expect(checks(d, id)).toBe(3);
-    expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // the first draw + exactly three failed swaps
-    await tick(60_000);                                   // t≈241: the THIRD failure is known RIGHT HERE…
-    expect(checks(d, id)).toBe(3);                        // …and NO fourth ask rides this tick…
-    expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // …and no fourth board fetch either
-    expect(container.querySelector("[data-live-hint]")).toBeNull();  // …and STILL no word — no lie, ever
-    await tick(240_000);                                  // t≈481: deep in the five-minute rest…
-    expect(checks(d, id)).toBe(3);                        // …ZERO requests leave the page through it…
-    expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // …three attempts, all of them, ever
-    d.failLoad = null;                                    // back online — the beat is owed one honest try
-    await tick(61_000);                                   // t≈541: 300 s after the third failure was known
-    expect(checks(d, id)).toBe(4);                        // the ask the rest was guarding finally fires
-    await drawn(container, "front door v2");              // recovery: this swap LANDS…
-    expect(container.querySelector("[data-live-hint]")?.textContent).toBe("updated just now");
-    await tick(61_000);                                   // …and a success restores the 60 s cadence…
-    expect(checks(d, id)).toBe(5);
-    await tick(61_000);
-    expect(checks(d, id)).toBe(6);                        // …and it holds, beat after beat
-    expect(d.loads.filter((l) => l === id)).toHaveLength(5);     // one new board fetch since the rest, ever
-  });
+      bumpAt(d, id, [HEADING2]);
+      d.failLoad = "reject";                              // the door says v2; the board fetch keeps dying
+      await tick(60_000);                                 // beat 1: ask ok, swap fetch DIES — failure 1 now
+      expect(container.textContent).toContain("front door v1");
+      expect(container.querySelector("[data-live-hint]")).toBeNull();  // nothing landed: board says nothing
+      await tick(60_000);                                 // beat 2: failure 2 known at its rejection…
+      await tick(60_000);                                 // beat 3: failure 3 known RIGHT THEN, not at beat 4
+      const t0 = Date.now();                              // the instant the third rejection actually landed
+      expect(checks(d, id)).toBe(3);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // first draw + exactly three failed swaps
+
+      // The reviewer's repro (finding 2), staged twice over: a focus dispatched INSIDE the promised
+      // silence — once while the third failure is still raw, once right after the tick that round 4
+      // made its counting tick — must add NOTHING to the ledger. (On the frozen round-4 tree the
+      // SECOND focus is the bypass: that counting tick had just cleared the armed swap, so the focus
+      // asked a fourth time one minute into the five-minute rest.)
+      fireEvent(window, new Event("focus"));
+      await tick(1);
+      expect(checks(d, id)).toBe(3);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);
+      await tick(60_000);                                 // one minute into the rest…
+      fireEvent(window, new Event("focus"));
+      await tick(1);
+      expect(checks(d, id)).toBe(3);                      // …and a focus still wakes NOTHING
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);
+
+      // Nor does a hide/show cycle inside the rest: the visibility handler is the same gated check().
+      setVisibility("hidden");
+      await tick(60_000);
+      setVisibility("visible");
+      fireEvent(document, new Event("visibilitychange"));
+      await tick(1);
+      expect(checks(d, id)).toBe(3);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);
+      expect(container.textContent).toContain("front door v1");   // silent keep…
+      expect(container.textContent).not.toContain("Couldn't");    // …no error box…
+      expect(container.querySelector("[data-live-hint]")).toBeNull();  // …and still no word, ever, per ask
+
+      await tick(179_996);                                // one second SHORT of t₀+5 min…
+      expect(Date.now() - t0).toBe(299_999);              // (virtual clock, exact: t0 read at the flush)
+      expect(checks(d, id)).toBe(3);                      // …and ZERO requests left the page until then…
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);   // …three attempts, all of them, ever
+      d.failLoad = null;                                  // back online: the deadline owes ONE honest try
+      await tick(1_001);                                  // past t₀+300 s: the aligned wake-up fires…
+      const recovery = d.askTimes.filter((t) => t > t0)[0];
+      expect(recovery - t0).toBe(300_000);                        // EXACTLY the promise: never early, never late
+      expect(checks(d, id)).toBe(4);
+      await drawn(container, "front door v2");            // recovery: this swap LANDS…
+      expect(container.querySelector("[data-live-hint]")?.textContent).toBe("updated just now");
+      // …and the success restored NORMAL behavior: focus asks again at once…
+      fireEvent(window, new Event("focus"));
+      await tick(1);
+      expect(checks(d, id)).toBe(5);
+      await tick(60_000);                                 // …and the 60 s cadence holds, beat after beat
+      expect(checks(d, id)).toBe(6);
+      await tick(60_000);
+      expect(checks(d, id)).toBe(7);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(5);   // one new board fetch since the rest, ever
+    });
 
   it("an answer that lands while the reader looks at an archived version overwrites nothing and says nothing", async () => {
     const d = door();
@@ -786,5 +827,90 @@ describe("open board living refresh — round-3: a board answer that lands in th
       expect(Object.entries(promoted)
         .some(([k, v]) => k.startsWith("k:") && JSON.stringify(v) === JSON.stringify({ n: 6 }))).toBe(true);
       expect(d.loads).toEqual([id, id]);             // identity — never lost, never re-fetched
+    });
+});
+
+// Round 5 (review comment 2393 + the parent's final design of comment 2396): the five-minute rest is a
+// DEADLINE measured from the third failure ITSELF, shared by every entry into check() (timer, focus,
+// visibility→visible — one gate, no separate path). Two clauses the headline test does not stage:
+// an EMPTY board answer (not only a rejection) is a complete failure known the moment it lands, and a
+// re-earned triple failure after a recovery sets ANOTHER five-minute rest from its own third rejection.
+describe("open board living refresh — round-5: the rest is a deadline from the third failure itself", () => {
+  it("three EMPTY board answers (not just rejections) rest the beat — zero requests until exactly t₀+5 min",
+    async () => {
+      const d = door();
+      const id = "b0a0001b";
+      d.boards.set(id, [HEADING1]);
+      const { container } = mountTag(id, d);
+      await drawn(container, "front door v1");
+
+      bumpAt(d, id, [HEADING2]);
+      d.failLoad = "answerless";                            // the fetch ANSWERS — with nothing drawable
+      await tick(60_000);                                   // failure 1 known as it lands…
+      await tick(60_000);                                   // …failure 2…
+      await tick(60_000);                                   // …and the third: the rest is owed RIGHT THEN
+      const t0 = Date.now();
+      expect(checks(d, id)).toBe(3);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);
+      expect(container.textContent).toContain("front door v1");   // the board keeps standing, silently
+      expect(container.querySelector("[data-live-hint]")).toBeNull();
+
+      await tick(299_999);                                  // one second short of the deadline…
+      expect(Date.now() - t0).toBe(299_999);
+      expect(checks(d, id)).toBe(3);                        // …and still nothing has left the page
+      expect(d.loads.filter((l) => l === id)).toHaveLength(4);
+      d.failLoad = null;
+      await tick(1_001);                                    // past t₀+300 s: the aligned wake-up
+      expect(checks(d, id)).toBe(4);
+      expect(d.askTimes.filter((t) => t > t0)[0] - t0).toBe(300_000);  // EXACTLY the deadline, to the ms
+      await drawn(container, "front door v2");
+      expect(container.querySelector("[data-live-hint]")?.textContent).toBe("updated just now");
+    });
+
+  it("a second outage earns a FRESH five-minute rest from its own third rejection, then recovers",
+    async () => {
+      const d = door();
+      const id = "b0a0001c";
+      d.boards.set(id, [HEADING1]);
+      const { container } = mountTag(id, d);
+      await drawn(container, "front door v1");
+
+      // First outage: three rejections → rest → the recovery ask lands v2 (the headline test's contract).
+      bumpAt(d, id, [HEADING2]);
+      d.failLoad = "reject";
+      await tick(60_000);
+      await tick(60_000);
+      await tick(60_000);
+      const t0 = Date.now();
+      await tick(299_999);
+      d.failLoad = null;
+      await tick(1_001);                                    // past t₀+300 s: the aligned wake-up
+      expect(checks(d, id)).toBe(4);
+      expect(d.askTimes.filter((t) => t > t0)[0] - t0).toBe(300_000);  // the first deadline, EXACT
+      await drawn(container, "front door v2");              // success: count AND deadline reset
+
+      // Second outage: three FRESH rejections must rest five full minutes from the NEW third one.
+      bumpAt(d, id, [HEADING3]);
+      d.failLoad = "reject";
+      await tick(60_000);                                   // ask #5: fails — failure 1 of the new streak
+      await tick(60_000);                                   // ask #6: fails — failure 2
+      await tick(60_000);                                   // ask #7: fails — failure 3: the rest begins NOW
+      const t1 = Date.now();
+      expect(checks(d, id)).toBe(7);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(8);   // 4 + recovery + three new deaths
+      expect(container.textContent).toContain("front door v2");   // the last honest drawing stands kept
+
+      await tick(299_999);                                  // t₁+4:59.999 — still total silence…
+      expect(Date.now() - t1).toBe(299_999);
+      expect(checks(d, id)).toBe(7);
+      expect(d.loads.filter((l) => l === id)).toHaveLength(8);
+      d.failLoad = null;
+      await tick(1_001);                                    // past t₁+300 s: the aligned wake-up
+      expect(checks(d, id)).toBe(8);
+      expect(d.askTimes.filter((t) => t > t1)[0] - t1).toBe(300_000);  // the NEW deadline, EXACT
+      await drawn(container, "front door v3");              // …and the healthy cadence is back
+      fireEvent(window, new Event("focus"));
+      await tick(1);
+      expect(checks(d, id)).toBe(9);                        // focus is NORMAL again — no rest, no gate
     });
 });

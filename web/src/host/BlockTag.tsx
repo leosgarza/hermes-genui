@@ -36,8 +36,9 @@
 // visible, and at once on window focus or on visibility→visible. A newer answer takes the poke's own path: the
 // envelope refetches and commits onto the SAME mounted subtree (carryBlocks + the state door), so the reader's
 // tabs, sliders, ticks and scroll ride through; an unchanged answer re-renders nothing; a refresh that fails
-// end to end — a door that says nothing or a board that never lands — keeps the view silent, and three such
-// refreshes rest the beat for five minutes until a commit returns it. A swap is DONE (and the quiet word said)
+// end to end — a door that says nothing or a board that never lands — keeps the view silent, and is
+// counted the instant it is KNOWN: three in a row rest the beat for five full minutes FROM the third one's
+// own instant until a commit returns it. A swap is DONE (and the quiet word said)
 // only when the new bytes are actually on screen; a page that hides mid-answer fetches nothing in the dark and
 // applies the held swap when it shows — and so does one whose BOARD answer arrives after the page hid: the
 // armed commit, the state work it starts, and the promote's async filing all wait for the light (round 3),
@@ -181,7 +182,16 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // refreshes in a row never landed. Both are per-view, reset whenever the sentinel re-arms or the tag
   // re-addresses; the commit path in the load effect above settles them the instant a drawing lands.
   const swapArmed = useRef<number | null>(null);
+  // Round 5: the armed version as the COMMIT remembers it. The beat may learn "the swap never landed"
+  // and stop following it up (clearing swapArmed) while the fetch has actually ANSWERED and the commit
+  // merely rides the next render; the streak/hint/reset answers must still belong to that landing, so
+  // they read this longer-lived witness — cleared only by the commit itself or a fresh arm.
+  const lastArmed = useRef<number | null>(null);
   const pollFails = useRef(0);
+  // Round 5 (review comment 2393 + the parent's final design): the REST DEADLINE — the instant until
+  // which the beat must stay silent (0 = not resting). It is set the moment the THIRD consecutive whole
+  // refresh is KNOWN to have failed (the rejected/empty board fetch's own landing), not a beat later.
+  const pollRest = useRef(0);
   // Round 3: true while a poll-armed commit is HELD because its bytes came home into a hidden page. The
   // swap is neither on the wire nor missed — it waits for the light with the reply already in hand — so
   // the sentinel's stale-swap accounting must treat it as still arriving, never as a miss to retry.
@@ -190,6 +200,16 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // (a whole refresh actually succeeded) hurries a resting beat back onto the healthy cadence — recovery is
   // owed to the success, not to the timer that was set before it landed.
   const pollBeat = useRef<{ hurry: () => void } | null>(null);
+  // Round 5: one failure of the WHOLE refresh, reported at the moment it is KNOWN. A rejected or empty
+  // board fetch calls this from the load callback itself — not a beat later from the sentinel's timer —
+  // and the third in a row sets the rest DEADLINE (now + five minutes). Every door into check() (the
+  // 60 s beat, window focus, visibility→visible) passes the same gate on that deadline, so nothing can
+  // wake the beat early; the next wake-up is aligned to the deadline itself. A complete refresh that
+  // lands clears count AND deadline — recovery returns the ordinary 60 s/focus behavior.
+  const notePollMiss = () => {
+    pollFails.current += 1;
+    if (pollFails.current >= POLL_FAIL_LIMIT) pollRest.current = Date.now() + POLL_BACKOFF_MS;
+  };
   versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
   restRef.current = actions.rest;
   if (previousId.current !== id) {
@@ -203,7 +223,9 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     setHintAt(0);
     drawn.current = null;
     swapArmed.current = null;
+    lastArmed.current = null;
     pollFails.current = 0;
+    pollRest.current = 0;
   }
 
 
@@ -320,9 +342,11 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
             // failure count resets, the quiet word is said over bytes that truly moved, and a resting
             // beat is hurried back to its cadence: recovery is owed to the success, not to the clock.
             // (Doing it in a passive effect would flush too late: the act window has already moved on.)
-            if (viewing === null && swapArmed.current !== null && done !== null && done >= swapArmed.current) {
+            if (viewing === null && lastArmed.current !== null && done !== null && done >= lastArmed.current) {
+              lastArmed.current = null;
               swapArmed.current = null;
               pollFails.current = 0;
+              pollRest.current = 0;   // round 5: a landed refresh ends the streak AND the rest it earned
               setHintAt(Date.now());
               pollBeat.current?.hurry();
             }
@@ -370,17 +394,30 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
           setViewing(null);  // the door had no such version: say nothing false, keep the live board drawn
         } else if (drawn.current === null) {
           setState({ kind: "failed" });
+        } else if (swapArmed.current !== null) {
+          // Round 5 (comment 2393 finding 1): an EMPTY answer to the armed swap's board fetch IS the
+          // complete failure, known AT THIS INSTANT — counted here, not a beat later on the timer. The
+          // third in a row starts the five-minute rest from the deadline this note sets right now.
+          swapArmed.current = null;
+          notePollMiss();
         }
-        // else: a board ALREADY drawn answered with nothing drawn-able. A swap that came back empty is a
-        // miss, not a redraw demand — the reader's board stays exactly as it stands, silently.
+        // else: a board ALREADY drawn answered with nothing drawn-able with no swap armed (a poke's
+        // round trip, say): a miss the sentinel never chased — the reader's board stays exactly as it
+        // stands, silently, and nothing is counted against the poll's backoff.
       })
       .catch(() => {
         if (!alive) return;
         if (viewing !== null) setViewing(null);
         else if (drawn.current === null) setState({ kind: "failed" });
-        // A REFETCH that died (a poke's round trip, a living-refresh swap) keeps the current board: only a
-        // board that never drew renders nothing, exactly as always. A live view does not blank itself
-        // because one round trip failed.
+        else if (swapArmed.current !== null) {
+          // Round 5: a REJECTED board fetch for the armed swap is the same complete failure, known at
+          // its landing: counted now, third one earns the rest from now. The reader's board keeps
+          // standing silently — a live view does not blank itself because one round trip died.
+          swapArmed.current = null;
+          notePollMiss();
+        }
+        // A REFETCH that died for a round trip the sentinel never armed keeps the current board: only a
+        // board that never drew renders nothing, exactly as always.
       });
     return () => {
       alive = false;
@@ -400,8 +437,13 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // this very subtree (carryBlocks + the state door — same elements, same answers). The swap is only DONE
   // when the committed drawing actually names the armed version: the quiet word and the failure count both
   // answer to the COMMIT, never to the ask (round 2). A refresh that never lands — a door that says nothing,
-  // or a board fetch that dies after one that didn't — counts as one failure, and after three in a row the
-  // beat rests for five minutes until a complete refresh succeeds. While the page hides nothing is asked and
+  // or a board fetch that DIES or answers with nothing — is a complete failure KNOWN the instant it lands:
+  // the load callback counts it THEN (round 5), and the third in a row sets a five-minute rest DEADLINE from
+  // its own instant. Every door into the check — the beat, focus, visibility→visible — passes the one gate
+  // on that deadline, so no request from no event leaves the page inside the rest; the wake-up aligns to the
+  // deadline itself, and the next tick asks exactly one honest recovery (a refresh whose fetch hangs is
+  // caught by the same helper a beat later). A complete refresh that lands clears both the streak and the
+  // deadline. While the page hides nothing is asked and
   // nothing is fetched: an answer that lands into a hidden page is HELD, and its swap is applied the moment
   // the page shows again. And the whole sentinel dies with its view: an answer that arrives after the board
   // unmounts, re-addresses, or steps back into an archived version changes nothing and schedules nothing.
@@ -418,7 +460,9 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     let cycleAt = 0;                      // when the armed swap went onto the wire (its whole-refresh clock)
     let deferred: number | null = null;   // a newer version learned while hidden: swap when the page shows
     swapArmed.current = null;             // a fresh arm: this view has nothing on the wire and no history
+    lastArmed.current = null;
     pollFails.current = 0;
+    pollRest.current = 0;
     const visible = () => document.visibilityState !== "hidden";
     const hurry = () => {              // a complete refresh succeeded: the beat returns to its healthy cadence
       if (cancelled) return;
@@ -429,14 +473,24 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     const schedule = () => {
       if (cancelled) return;              // a resolved ask may NOT re-arm a dead effect
       window.clearTimeout(timer);
-      timer = window.setTimeout(tick, pollFails.current >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+      // Round 5: a resting beat sleeps until the DEADLINE itself. The rest is a promise about the third
+      // failure's instant (five full minutes from it), so the wake-up aligns to restUntil — the one
+      // recovery request fires exactly there, never early (the gate below), never rounded a whole coarse
+      // beat later. An awake beat keeps its ordinary 60 s cadence.
+      const restMs = pollRest.current - Date.now();
+      timer = window.setTimeout(tick, restMs > 0 ? restMs : POLL_MS);
     };
     const armSwap = (v: number) => {      // the poke's own path: the load effect refetches and commits in place
       swapArmed.current = v;
+      lastArmed.current = v;
       cycleAt = Date.now();
       setRefresh((r) => r + 1);
     };
     async function check() {
+      // Round 5 (comment 2393 finding 2): the ONE gate every door shares — the 60 s timer, window focus,
+      // visibility→visible all arrive here. Inside the five-minute rest NOTHING leaves the page: not one
+      // /versions ask, not one board fetch — no event, however eager, wakes the beat early.
+      if (Date.now() < pollRest.current) return;
       const door = restRef.current;
       if (cancelled || !door || inFlight || !visible()) return;
       const asked = versionRef.current;
@@ -452,17 +506,14 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
         // Still on the wire — or (round 3) already ANSWERED with its commit held for the next showing:
         // in both cases the swap is arriving, not missed, and asks here would only double it.
         if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
-        // A whole refresh that never committed: the door named a newer board and that board never reached
-        // the screen. THAT is the miss to count — the ask alone says nothing about the view.
+        // A whole refresh that never committed because its load NEVER ANSWERED: a rejected or empty
+        // board fetch was already counted by the load callback itself the moment it landed (round 5) —
+        // this branch is the safety net for the fetch that hung. Same helper either way: the third
+        // consecutive failure in a row sets the five-minute rest deadline FROM ITS OWN INSTANT, and the
+        // gate above keeps every door silent through it.
         swapArmed.current = null;
-        pollFails.current += 1;
-        // Round 4 (review comment 2373): a board fetch that died or answered with nothing IS the complete
-        // failure — and the tick that learns the THIRD one in a row begins the five-minute rest RIGHT
-        // THERE, asking nothing further. Falling through would put a fourth /versions and a fourth board
-        // fetch on the wire during an outage and rest only after them. schedule() runs the moment this
-        // returns and reads the count, so the rest is owed by the count, never by an extra try; a later
-        // success still hurries the beat back to its 60 s cadence the instant it commits.
-        if (pollFails.current >= POLL_FAIL_LIMIT) return;
+        notePollMiss();
+        if (pollFails.current >= POLL_FAIL_LIMIT) return;  // this tick asks nothing further
       }
       inFlight = true;
       let answer: unknown;
@@ -470,8 +521,8 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       if (cancelled) return;              // the answer belongs to a view that no longer exists
       inFlight = false;
       const stored = storedVersion(answer);
-      if (stored === null) { pollFails.current += 1; return; }  // said nothing: keep the board, silently
-      if (stored <= asked) { pollFails.current = 0; return; }   // complete quiet beat: the door answered, nothing to move
+      if (stored === null) { notePollMiss(); return; }  // said nothing: keep the board, silently
+      if (stored <= asked) { pollFails.current = 0; pollRest.current = 0; return; }  // complete quiet beat
       if (!visible()) { deferred = stored; return; }  // hidden over the wire: nothing fetches in the dark; hold the swap
       armSwap(stored);
     }
