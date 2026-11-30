@@ -10,7 +10,11 @@ declare module "@hermes/plugin-sdk" {
       submit(sessionId: string | null, text: string): boolean;
       insertText(sessionId: string | null, text: string, opts?: { mode?: "block" | "inline" | "prefix" }): Promise<boolean>;
       focus(sessionId: string | null): void;
+      /** A draft in a NEW chat (address "new"), as Mission Control's "Talk about this" uses; resolves true once taken. */
+      setDraft?(address: "new", text: string): boolean | Promise<boolean>;
     };
+    /** Opens a new chat (the host's own call; Mission Control's "Talk about this" uses it before setDraft). */
+    newChat?: () => void;
     navigate?: (path: string) => void;
   };
 }

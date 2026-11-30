@@ -125,3 +125,56 @@ export function composerActions(composer: Composer | undefined): Pick<Actions, "
     fill,
   };
 }
+
+/** The slice of the host a new-chat draft uses: newChat opens a fresh chat, composer.setDraft("new", …) drafts in it. */
+export type NewChatHost = {
+  newChat?: () => void;
+  composer?: { setDraft?: (address: "new", text: string) => boolean | Promise<boolean> };
+};
+
+const NEW_CHAT_ATTEMPTS = 5;
+const NEW_CHAT_STEP_MS = 400;
+
+/**
+ * A board drawn OUTSIDE a chat (a page such as Mission Control, with no conversation in scope) has no composer to
+ * take a tap's text. There, a tap opens a NEW chat and drafts the text in it, with the same host calls Mission
+ * Control's own "Talk about this" uses. Nothing is submitted from here: the user reads the draft and sends it, so
+ * every tap answers "drafted" (or "blocked" for a command/file guard, the same words as in a chat).
+ *   send(text): newChat, then setDraft("new", text) — retried a few times, as the new chat's composer mounts a moment
+ *     after newChat; acknowledged → "drafted"; never acknowledged, refused or rejected → "failed"
+ *   send/fill with no newChat, or no composer.setDraft → "nowhere" (the honest "No chat here.")
+ * The host is read on each call, so a host the app sets up later is still found.
+ */
+export function newChatActions(
+  host: NewChatHost | undefined,
+  { attempts = NEW_CHAT_ATTEMPTS, stepMs = NEW_CHAT_STEP_MS }: { attempts?: number; stepMs?: number } = {},
+): Pick<Actions, "send" | "fill"> {
+  const canOpen = typeof host?.newChat === "function" && typeof host?.composer?.setDraft === "function";
+  const draftInNewChat = async (text: string): Promise<boolean> => {
+    if (!host || !canOpen) return false;
+    try {
+      host.newChat?.();
+    } catch {
+      return false; // the app refused to open a new chat: nothing was drafted
+    }
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        if ((await host.composer?.setDraft?.("new", text)) === true) return true;
+      } catch {
+        return false; // the draft call died: the text is nowhere
+      }
+      if (attempt >= attempts) return false;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  };
+  return {
+    async send(text) {
+      if (!canOpen) return "nowhere";
+      if (!(await draftInNewChat(text))) return "failed";
+      return actsBeforeTheModel(text) ? "blocked" : "drafted";
+    },
+    async fill(text) {
+      if (canOpen) await draftInNewChat(text);
+    },
+  };
+}

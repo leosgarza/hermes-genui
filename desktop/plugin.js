@@ -211,6 +211,38 @@ function composerActions(composer) {
     fill
   };
 }
+var NEW_CHAT_ATTEMPTS = 5;
+var NEW_CHAT_STEP_MS = 400;
+function newChatActions(host2, { attempts = NEW_CHAT_ATTEMPTS, stepMs = NEW_CHAT_STEP_MS } = {}) {
+  const canOpen = typeof host2?.newChat === "function" && typeof host2?.composer?.setDraft === "function";
+  const draftInNewChat = async (text) => {
+    if (!host2 || !canOpen) return false;
+    try {
+      host2.newChat?.();
+    } catch {
+      return false;
+    }
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        if (await host2.composer?.setDraft?.("new", text) === true) return true;
+      } catch {
+        return false;
+      }
+      if (attempt >= attempts) return false;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  };
+  return {
+    async send(text) {
+      if (!canOpen) return "nowhere";
+      if (!await draftInNewChat(text)) return "failed";
+      return actsBeforeTheModel(text) ? "blocked" : "drafted";
+    },
+    async fill(text) {
+      if (canOpen) await draftInNewChat(text);
+    }
+  };
+}
 
 // src/host/BlockTag.tsx
 import { useContext as useContext21, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef22, useState as useState30 } from "react";
@@ -13467,12 +13499,19 @@ var plugin_default = {
     const rest = (path, init) => ctx.rest(path, init);
     const send = (text, opts) => composerActions(host?.composer).send(text, opts);
     const fill = (text) => composerActions(host?.composer).fill(text);
+    const sendOutside = (text, opts) => newChatActions(host).send(text, opts);
+    const fillOutside = (text) => newChatActions(host).fill(text);
     ctx.register({
       id: "hermes-genui-tag",
       area: TRANSCRIPT_DIRECTIVE_AREA,
       data: {
         name: "blocks",
-        render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx74(BlockActions.Provider, { value: { send, fill, rest, blockId: attrs?.id, sessionScope: sessionId }, children: /* @__PURE__ */ jsx74(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load }) })
+        render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx74(BlockActions.Provider, { value: {
+          ...sessionId ? { send, fill } : { send: sendOutside, fill: fillOutside },
+          rest,
+          blockId: attrs?.id,
+          sessionScope: sessionId
+        }, children: /* @__PURE__ */ jsx74(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load }) })
       }
     });
     ctx.register({
