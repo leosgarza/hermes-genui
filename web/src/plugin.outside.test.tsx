@@ -1,6 +1,9 @@
-// The board's render, as the Desktop host calls it: outside a chat (Mission Control, no sessionId) a tap opens a new
-// chat with the message; inside a chat the tap goes to the composer exactly as before.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// The board's render, as the Desktop host calls it: the tag's directive renders a BlockTag under the DOM the host draws
+// the message in. A tap's route is decided by WHERE that board is drawn: inside a chat transcript the composer takes the
+// text (as before); anywhere else (Mission Control) a tap opens a new chat with it. sessionId is NOT the signal: the host
+// passes one on plugin pages too, and a composer then takes the text in a chat the board is not in (the live bug).
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fakeHost = vi.hoisted(() => ({
   newChat: undefined as undefined | (() => void),
@@ -14,89 +17,121 @@ vi.mock("@hermes/plugin-sdk", () => ({
 }));
 
 import plugin from "./plugin";
-import { SENT_WORDS } from "./host/actions";
 
-/** What the tag's render hands the board: the BlockActions value it provides. */
-function boardActions(sessionId: string | undefined) {
+const BOARD = "3d728216";
+
+/** Mounts the tag's directive output as the host does: a BlockTag for `blocks`, under `wrapper`'s DOM. */
+function mountBoard(opts: {
+  sessionId: string | undefined;
+  wrapper: "transcript" | "assistant" | "page";
+  blocks: unknown[];
+}) {
+  const stored = { blocks: opts.blocks };
   const ctx = {
-    rest: vi.fn(async () => undefined),
+    rest: vi.fn(async (path: string) => (path === `/blocks/${BOARD}` ? stored : undefined)),
     register: vi.fn((_c: unknown) => () => {}),
     setInterval: vi.fn(() => () => {}),
   };
   plugin.register(ctx as never);
   const tag = ctx.register.mock.calls
-    .map((c) => c[0] as { id: string; data?: { render: (p: unknown) => { props: { value: Record<string, any> } } } })
+    .map((c) => c[0] as { id: string; data?: { render: (p: unknown) => unknown } })
     .find((c) => c.id === "hermes-genui-tag");
   if (!tag?.data) throw new Error("tag not registered");
-  return tag.data.render({ attrs: { id: "3d728216" }, sessionId, streaming: false }).props.value;
+  const directive = tag.data.render({ attrs: { id: BOARD }, sessionId: opts.sessionId, streaming: false }) as never;
+  const inner =
+    opts.wrapper === "transcript" ? (
+      <div data-slot="aui_thread-viewport">{directive}</div>
+    ) : opts.wrapper === "assistant" ? (
+      <div data-slot="aui_assistant-message-root">{directive}</div>
+    ) : (
+      <div data-page="mission-control">{directive}</div>
+    );
+  return render(inner);
 }
 
-function composer() {
+/** A single button that sends `label` (run) as the user's message when tapped. */
+async function tap(label: string): Promise<void> {
+  fireEvent.click(await screen.findByRole("button", { name: label }));
+}
+
+const goDeeper = [{ type: "button", label: "Go deeper", run: "Go deeper" }];
+
+function composer(insertResolves = true) {
   return {
-    submit: vi.fn(() => true),
-    insertText: vi.fn(async () => true),
+    submit: vi.fn(() => false),
+    insertText: vi.fn(async () => insertResolves),
     focus: vi.fn(),
     setDraft: vi.fn(async () => true),
   };
 }
 
-describe("the board outside a chat (no sessionId)", () => {
+describe("a board on a plugin page (Mission Control), outside any chat transcript", () => {
   beforeEach(() => {
     fakeHost.newChat = vi.fn();
-    fakeHost.composer = composer();
+    fakeHost.composer = composer(true);
   });
+  afterEach(cleanup);
 
-  it("a tap opens a new chat and drafts the message there, and submits nothing", async () => {
-    const actions = boardActions(undefined);
-    await expect(actions.send("Go deeper")).resolves.toBe("drafted");
+  it("the live bug: a truthy sessionId and a composer that takes text still opens a new chat; the background composer is NOT called", async () => {
+    mountBoard({ sessionId: "s-last-chat", wrapper: "page", blocks: goDeeper });
+    await tap("Go deeper");
+    await waitFor(() => expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", "Go deeper"));
     expect(fakeHost.newChat).toHaveBeenCalledTimes(1);
-    expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", "Go deeper");
+    expect(fakeHost.composer!.insertText).not.toHaveBeenCalled();
     expect(fakeHost.composer!.submit).not.toHaveBeenCalled();
   });
 
-  it("fill opens a new chat and drafts the text there", async () => {
-    boardActions(undefined).fill("Add Gion");
-    await vi.waitFor(() => expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", "Add Gion"));
+  it("no sessionId: a new chat with the message, and nothing is submitted", async () => {
+    mountBoard({ sessionId: undefined, wrapper: "page", blocks: goDeeper });
+    await tap("Go deeper");
+    await waitFor(() => expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", "Go deeper"));
     expect(fakeHost.newChat).toHaveBeenCalledTimes(1);
+    expect(fakeHost.composer!.submit).not.toHaveBeenCalled();
   });
 
-  it("a host without newChat says No chat here.", async () => {
+  it("no newChat on the host: the tap reaches no composer at all", async () => {
     fakeHost.newChat = undefined;
-    await expect(boardActions(undefined).send("Go deeper")).resolves.toBe("nowhere");
-    expect(SENT_WORDS.nowhere).toBe("No chat here.");
+    mountBoard({ sessionId: "s-last-chat", wrapper: "page", blocks: goDeeper });
+    await tap("Go deeper");
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(fakeHost.composer!.setDraft).not.toHaveBeenCalled();
+    expect(fakeHost.composer!.insertText).not.toHaveBeenCalled();
+    expect(fakeHost.composer!.submit).not.toHaveBeenCalled();
   });
 
-  it("a command message stays draft-only", async () => {
-    await expect(boardActions(undefined).send("/reset")).resolves.toBe("blocked");
-    expect(fakeHost.composer!.submit).not.toHaveBeenCalled();
-    expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", "/reset");
-  });
 });
 
-describe("the board inside a chat (sessionId in scope)", () => {
+describe("a board inside a chat transcript", () => {
   beforeEach(() => {
     fakeHost.newChat = vi.fn();
-    fakeHost.composer = composer();
+    fakeHost.composer = composer(true);
   });
+  afterEach(cleanup);
 
-  it("a short tap is submitted to the composer exactly as before, and opens no new chat", async () => {
-    await expect(boardActions("s1").send("Plan day 2")).resolves.toBe("sent");
-    expect(fakeHost.composer!.submit).toHaveBeenCalledWith(null, "Plan day 2");
+  it("a tap inside a transcript viewport is submitted to the composer exactly as before, and opens no new chat", async () => {
+    fakeHost.composer!.submit = vi.fn(() => true);
+    mountBoard({ sessionId: "s1", wrapper: "transcript", blocks: goDeeper });
+    await tap("Go deeper");
+    await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledWith(null, "Go deeper"));
     expect(fakeHost.newChat).not.toHaveBeenCalled();
     expect(fakeHost.composer!.setDraft).not.toHaveBeenCalled();
   });
 
-  it("fill goes to the composer exactly as before", async () => {
-    boardActions("s1").fill("Add Gion");
-    await vi.waitFor(() => expect(fakeHost.composer!.insertText).toHaveBeenCalledWith(null, "Add Gion", { mode: "block" }));
+  it("an assistant message root counts as inside a chat too, with no sessionId", async () => {
+    fakeHost.composer!.submit = vi.fn(() => true);
+    mountBoard({ sessionId: undefined, wrapper: "assistant", blocks: goDeeper });
+    await tap("Go deeper");
+    await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledWith(null, "Go deeper"));
     expect(fakeHost.newChat).not.toHaveBeenCalled();
   });
 
-  it("the value carries the session scope and the block id as before", () => {
-    const actions = boardActions("s1");
-    expect(actions.sessionScope).toBe("s1");
-    expect(actions.blockId).toBe("3d728216");
-    expect(typeof actions.rest).toBe("function");
+  it("inside a chat a composer that refuses the text does not open a new chat (the in-chat answer stands)", async () => {
+    fakeHost.composer!.submit = vi.fn(() => false);
+    fakeHost.composer!.insertText = vi.fn(async () => false);
+    mountBoard({ sessionId: "s1", wrapper: "transcript", blocks: goDeeper });
+    await tap("Go deeper");
+    await waitFor(() => expect(fakeHost.composer!.insertText).toHaveBeenCalled());
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
+    expect(fakeHost.composer!.setDraft).not.toHaveBeenCalled();
   });
 });

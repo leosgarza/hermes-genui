@@ -38,8 +38,9 @@ export default {
     // table selection) must not lose that at this seam.
     const send = (text: string, opts?: SendOptions) => composerActions(host?.composer).send(text, opts);
     const fill = (text: string) => composerActions(host?.composer).fill(text);
-    // Outside a chat (no sessionId — a board on a page such as Mission Control) there is no composer to take the text:
-    // a tap opens a new chat and drafts it there. Looked up on each tap, as the composer above is.
+    // A board NOT inside a chat transcript (a page such as Mission Control) has no composer of its own: its tap opens a
+    // new chat and drafts it there. BlockTag picks this route per tap by where the board is drawn (routeByPlace) — not
+    // by sessionId, which the host passes on plugin pages too. Looked up on each tap, as the composer above is.
     const sendOutside = (text: string, opts?: SendOptions) => newChatActions(host).send(text, opts);
     const fillOutside = (text: string) => newChatActions(host).fill(text);
     ctx.register({
@@ -49,7 +50,7 @@ export default {
         name: "blocks",
         render: ({ attrs, sessionId, streaming }:
           { attrs: Record<string, string>; sessionId?: string; streaming: boolean }) => (
-          <BlockActions.Provider value={{ ...(sessionId ? { send, fill } : { send: sendOutside, fill: fillOutside }),
+          <BlockActions.Provider value={{ send, fill, outside: { send: sendOutside, fill: fillOutside },
             rest, blockId: attrs?.id, sessionScope: sessionId }}>
             <BlockTag id={attrs?.id} streaming={Boolean(streaming)} load={load} />
           </BlockActions.Provider>

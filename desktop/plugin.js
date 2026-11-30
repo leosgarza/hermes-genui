@@ -164,6 +164,19 @@ function actsBeforeTheModel(message) {
 // src/host/actions.ts
 var BlockActions = createContext({ send: async () => "nowhere", fill: () => {
 } });
+var CHAT_TRANSCRIPT_SELECTOR = '[data-slot="aui_thread-viewport"], [data-slot="aui_assistant-message-root"]';
+function routeByPlace(actions, place2) {
+  const route = () => {
+    const outside = actions.outside;
+    if (!outside || place2()?.closest(CHAT_TRANSCRIPT_SELECTOR)) return actions;
+    return outside;
+  };
+  return {
+    ...actions,
+    send: (text, opts) => route().send(text, opts),
+    fill: (text) => route().fill(text)
+  };
+}
 var MAX_SENT = 120;
 var SENT_WORDS = {
   sent: "Sent to chat.",
@@ -11244,6 +11257,7 @@ var NO_BLOCKS = [];
 function BlockTag({ id, streaming, load }) {
   const validId = typeof id === "string" && ID_PATTERN2.test(id);
   const actions = useContext21(BlockActions);
+  const routed = routeByPlace(actions, () => tagRef.current);
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
   const [state, setState] = useState30({ kind: "loading" });
   const [viewing, setViewing] = useState30(null);
@@ -11585,7 +11599,7 @@ function BlockTag({ id, streaming, load }) {
   if (role === "pointer") return /* @__PURE__ */ jsx70(LivePointer, { id, address });
   if (state.kind === "loading") return /* @__PURE__ */ jsx70(Note, { text: "drawing\u2026", pulse: true });
   if (state.kind === "failed") return null;
-  return /* @__PURE__ */ jsxs65(BlockActions.Provider, { value: { ...actions, blockId: id }, children: [
+  return /* @__PURE__ */ jsxs65(BlockActions.Provider, { value: { ...routed, blockId: id }, children: [
     /* @__PURE__ */ jsxs65("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
       /* @__PURE__ */ jsx70(
         "button",
@@ -13507,7 +13521,9 @@ var plugin_default = {
       data: {
         name: "blocks",
         render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx74(BlockActions.Provider, { value: {
-          ...sessionId ? { send, fill } : { send: sendOutside, fill: fillOutside },
+          send,
+          fill,
+          outside: { send: sendOutside, fill: fillOutside },
           rest,
           blockId: attrs?.id,
           sessionScope: sessionId

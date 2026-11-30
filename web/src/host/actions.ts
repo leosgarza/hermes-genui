@@ -35,10 +35,36 @@ export type Actions = {
   sessionScope?: string;
   /** The plugin's REST door (ctx.rest); absent in tests and previews, where nothing is saved. */
   rest?: Rest;
+  /** Where a board NOT inside a chat transcript (a page such as Mission Control) sends and fills: a new chat with the
+   *  text. routeByPlace picks it per tap; absent in tests and previews, where the in-chat route stands. */
+  outside?: Pick<Actions, "send" | "fill">;
 };
 
 // With no app around the blocks (tests, a preview), a tap does nothing rather than throwing.
 export const BlockActions = createContext<Actions>({ send: async () => "nowhere", fill: () => {} });
+
+/** Where a chat's transcript is drawn in the host. A board whose own node sits inside one is "in a chat". */
+export const CHAT_TRANSCRIPT_SELECTOR = '[data-slot="aui_thread-viewport"], [data-slot="aui_assistant-message-root"]';
+
+/**
+ * Routes a board's send and fill by WHERE the board is drawn, decided at each tap (the place is read then, not at render):
+ *   the board sits inside a chat transcript → the in-chat route (the composer the user types in), as before;
+ *   it sits anywhere else (a page such as Mission Control) → the outside route, a new chat with the text.
+ * The host's sessionId is deliberately not the signal: the host passes one on plugin pages too, and a composer then
+ * takes the text in a chat the board is not in. A board with no outside route, or no place to read, keeps the in-chat route.
+ */
+export function routeByPlace(actions: Actions, place: () => Element | null | undefined): Actions {
+  const route = (): Pick<Actions, "send" | "fill"> => {
+    const outside = actions.outside;
+    if (!outside || place()?.closest(CHAT_TRANSCRIPT_SELECTOR)) return actions;
+    return outside;
+  };
+  return {
+    ...actions,
+    send: (text, opts) => route().send(text, opts),
+    fill: (text) => route().fill(text),
+  };
+}
 
 /** The slice of the SDK's host.composer these actions use. */
 export type Composer = {
