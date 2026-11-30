@@ -65,7 +65,9 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "3f772b6fbbe020dd57e88d162815af6ece037170f0643b20e7a4159745955bc0"  # this rebuild —
+BUNDLE_SHA256 = "2ccde60e2559165a444b9dcc6f5a122ab132e781e8220b9b71d7d5f8e12d08b1"  # outside-chat rebuild (fix/actions-outside-chat-live) —
+# the previous live-refresh pin was 3f772b6f…955bc0 (feat/open-board-refresh @ 96b81f6); this build adds only d9f5a97.
+# this rebuild —
 # the t_69f43199 ROUND-5 correction (the five-minute rest is a DEADLINE set the instant the third
 # rejected/empty board fetch lands, guarded by the ONE gate every door — beat, focus, visibility —
 # shares, with the wake-up aligned to the deadline itself so the recovery ask fires at exactly
