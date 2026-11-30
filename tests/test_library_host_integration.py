@@ -65,7 +65,9 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "4a37b5a49da695b189012c857ea03df20ebec1a5bf964ffe3a057598eca14824"  # this rebuild —
+BUNDLE_SHA256 = "003dd4aa27b25feed6443fadc94dbdbef3aab40894f5349227a623999eb71dfc"  # the outside-chat new-chat draft
+# (fix/actions-outside-chat) rebuild — the frozen bytes of the base were 4a37b5a4…; the pin follows the branch's bundle.
+# The rebuild before it —
 # the rail, the phases block and every restored installed half (Library shelf, adaptive look
 # words, local generated images, chart drill-down, and — review round 2 — the installed Round-4
 # placement roots hb-bare and the full-bleed hb-tile-shade scrim) ride this bundle;
