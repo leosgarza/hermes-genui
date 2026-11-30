@@ -65,7 +65,12 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "09d9e809edc9bbd07a66dce5dd03d387baf33bc347cbba9a3467eab24b6518cf"  # this rebuild —
+BUNDLE_SHA256 = "3f772b6fbbe020dd57e88d162815af6ece037170f0643b20e7a4159745955bc0"  # this rebuild —
+# the t_69f43199 ROUND-5 correction (the five-minute rest is a DEADLINE set the instant the third
+# rejected/empty board fetch lands, guarded by the ONE gate every door — beat, focus, visibility —
+# shares, with the wake-up aligned to the deadline itself so the recovery ask fires at exactly
+# t0+300 s and the landed commit owns streak, word and reset via the lastArmed witness; the
+# review-round-4 freeze bytes (09d9e809…) differ from these by exactly that effect;
 # the t_69f43199 ROUND-4 correction (a failed whole refresh is counted the tick it is known, and the
 # THIRD consecutive failure starts the five-minute rest AT ONCE: no fourth /versions ask, no fourth
 # board fetch during an outage; the review-round-3 freeze bytes (2b38b6a2…) differ from these by

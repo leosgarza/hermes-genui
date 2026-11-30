@@ -11232,9 +11232,15 @@ function BlockTag({ id, streaming, load }) {
   const versionRef = useRef22(null);
   const restRef = useRef22(actions.rest);
   const swapArmed = useRef22(null);
+  const lastArmed = useRef22(null);
   const pollFails = useRef22(0);
+  const pollRest = useRef22(0);
   const heldDraw = useRef22(false);
   const pollBeat = useRef22(null);
+  const notePollMiss = () => {
+    pollFails.current += 1;
+    if (pollFails.current >= POLL_FAIL_LIMIT) pollRest.current = Date.now() + POLL_BACKOFF_MS;
+  };
   versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
   restRef.current = actions.rest;
   if (previousId.current !== id) {
@@ -11248,7 +11254,9 @@ function BlockTag({ id, streaming, load }) {
     setHintAt(0);
     drawn.current = null;
     swapArmed.current = null;
+    lastArmed.current = null;
     pollFails.current = 0;
+    pollRest.current = 0;
   }
   useLayoutEffect6(() => {
     if (streaming || !validId) return;
@@ -11335,9 +11343,11 @@ function BlockTag({ id, streaming, load }) {
             palette: boardPalette,
             motion: boardMotion
           });
-          if (viewing === null && swapArmed.current !== null && done !== null && done >= swapArmed.current) {
+          if (viewing === null && lastArmed.current !== null && done !== null && done >= lastArmed.current) {
+            lastArmed.current = null;
             swapArmed.current = null;
             pollFails.current = 0;
+            pollRest.current = 0;
             setHintAt(Date.now());
             pollBeat.current?.hurry();
           }
@@ -11382,11 +11392,18 @@ function BlockTag({ id, streaming, load }) {
         setViewing(null);
       } else if (drawn.current === null) {
         setState({ kind: "failed" });
+      } else if (swapArmed.current !== null) {
+        swapArmed.current = null;
+        notePollMiss();
       }
     }).catch(() => {
       if (!alive) return;
       if (viewing !== null) setViewing(null);
       else if (drawn.current === null) setState({ kind: "failed" });
+      else if (swapArmed.current !== null) {
+        swapArmed.current = null;
+        notePollMiss();
+      }
     });
     return () => {
       alive = false;
@@ -11405,7 +11422,9 @@ function BlockTag({ id, streaming, load }) {
     let cycleAt = 0;
     let deferred = null;
     swapArmed.current = null;
+    lastArmed.current = null;
     pollFails.current = 0;
+    pollRest.current = 0;
     const visible = () => document.visibilityState !== "hidden";
     const hurry = () => {
       if (cancelled) return;
@@ -11416,14 +11435,17 @@ function BlockTag({ id, streaming, load }) {
     const schedule = () => {
       if (cancelled) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(tick, pollFails.current >= POLL_FAIL_LIMIT ? POLL_BACKOFF_MS : POLL_MS);
+      const restMs = pollRest.current - Date.now();
+      timer = window.setTimeout(tick, restMs > 0 ? restMs : POLL_MS);
     };
     const armSwap = (v) => {
       swapArmed.current = v;
+      lastArmed.current = v;
       cycleAt = Date.now();
       setRefresh((r) => r + 1);
     };
     async function check() {
+      if (Date.now() < pollRest.current) return;
       const door = restRef.current;
       if (cancelled || !door || inFlight || !visible()) return;
       const asked = versionRef.current;
@@ -11438,7 +11460,7 @@ function BlockTag({ id, streaming, load }) {
       if (swapArmed.current !== null) {
         if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
         swapArmed.current = null;
-        pollFails.current += 1;
+        notePollMiss();
         if (pollFails.current >= POLL_FAIL_LIMIT) return;
       }
       inFlight = true;
@@ -11452,11 +11474,12 @@ function BlockTag({ id, streaming, load }) {
       inFlight = false;
       const stored3 = storedVersion(answer);
       if (stored3 === null) {
-        pollFails.current += 1;
+        notePollMiss();
         return;
       }
       if (stored3 <= asked) {
         pollFails.current = 0;
+        pollRest.current = 0;
         return;
       }
       if (!visible()) {
