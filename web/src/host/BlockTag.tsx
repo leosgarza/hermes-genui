@@ -59,7 +59,7 @@ import { popLayer, pushLayer } from "../core/overlays";
 import type { Density, Motion, Palette } from "../core/fields";
 import type { Align } from "../core/fields";
 import type { Block } from "../registry";
-import { BlockActions, type Rest } from "./actions";
+import { BlockActions, routeByPlace, type Rest } from "./actions";
 import { useExportChrome } from "./ExportChrome";
 
 const ID_PATTERN = /^[0-9a-f]{8}$/;
@@ -144,6 +144,9 @@ type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unk
 export function BlockTag({ id, streaming, load }: { id: string | undefined; streaming: boolean; load: (id: string) => Promise<unknown> }) {
   const validId = typeof id === "string" && ID_PATTERN.test(id);
   const actions = useContext(BlockActions);
+  // Each tap routes by where THIS board is drawn (its own node, read when tapped): inside a chat transcript the
+  // composer takes it; anywhere else (Mission Control) a new chat does. See routeByPlace.
+  const routed = routeByPlace(actions, () => tagRef.current);
   // The roster's address key: the board id scoped to its conversation. An address is THE CHAT's visual
   // memory — two session panes open on one page never pointer each other.
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
@@ -615,7 +618,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   if (state.kind === "loading") return <Note text="drawing…" pulse />;
   if (state.kind === "failed") return null;
   return (
-    <BlockActions.Provider value={{ ...actions, blockId: id }}>
+    <BlockActions.Provider value={{ ...routed, blockId: id }}>
       <div className="hb-tag" ref={tagRef} {...chrome.bind}>
         <button ref={expandRef} type="button" className="hb-expand" aria-label="Expand board" aria-haspopup="dialog"
           onClick={() => setExpanded(true)}>
