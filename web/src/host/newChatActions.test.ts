@@ -89,6 +89,24 @@ describe("newChatActions (a board outside a chat)", () => {
     }
   });
 
+  it("upstream #95's invisible-mark guard holds here too: a hidden mark can't hide a command from an outside-chat tap", async () => {
+    for (const hidden of ["\u200b", "\u200d", "\u2060", "\ufeff", "\u202e", "\u200b \u200c"]) {
+      for (const text of [`${hidden}/reset`, `${hidden}!ls`, `${hidden}@file:x`]) {
+        const host = newChatHost();
+        await expect(newChatActions(host).send(text)).resolves.toBe("blocked");
+        expect(host.composer.setDraft).toHaveBeenCalledWith("new", text);
+        expect(host.composer.submit).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("ordinary outside-chat text keeps its joiners and is drafted, not blocked", async () => {
+    const host = newChatHost();
+    const family = "Trip for the \u{1F468}\u200d\u{1F469}\u200d\u{1F467} family";
+    await expect(newChatActions(host).send(family)).resolves.toBe("drafted");
+    expect(host.composer.setDraft).toHaveBeenCalledWith("new", family);
+  });
+
   it("a long message is drafted in the new chat (never submitted from here)", async () => {
     const host = newChatHost();
     const long = "x".repeat(200);
