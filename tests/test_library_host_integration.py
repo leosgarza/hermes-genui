@@ -65,10 +65,16 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "ee5931d15890510c2c0fb84d26ed2295a37f33a45e3cee2eef030412e2a8a81b"  # board-routing rebuild (t_30decec6: a board's tap routes by
-# where it is drawn — inside a chat transcript the composer, else a new chat; sessionId no longer decides). esbuild x3 byte-identical.
+BUNDLE_SHA256 = "78d86214586afcb05cdebc49b61058b55db4cfc09daed8a1ccb30b7793c8de7b"  # upstream-0.4.0 sync rebuild
+# (t_d46e3e4e: merge upstream/main 4d20b25 (#96: 0.4.0 release — text_fallback/missing-tag hook improvements,
+# market_history/photos fixes, manifest → 0.4.0) on 7ab5da6 (#95: an invisible mark can't hide a command in a
+# button's message — web/src/core/fields.ts actsBeforeTheModel now strips Cf/Cc first, so the new-chat route
+# inherits the guard). Bundle REBUILT from merged source (esbuild ×2 byte-identical); the auto-merged bundle
+# was never accepted).
+# the previous pin was ee5931d1…8a81b (fix/outside-chat-fallback-r2 @ 8635a58, the board-routing live bundle).
 # the previous pin was 2ccde60e…08b1 (fix/actions-outside-chat-live @ 0dd61b3, the sessionId-branch build).
-# the previous live-refresh pin was 3f772b6f…955bc0 (feat/open-board-refresh @ 96b81f6); the outside-chat build added only d9f5a97.
+# the previous live-refresh pin was 3f772b6f…955bc0 (feat/open-board-refresh @ 96b81f6); the outside-chat
+# build added only d9f5a97.
 # this rebuild —
 # the t_69f43199 ROUND-5 correction (the five-minute rest is a DEADLINE set the instant the third
 # rejected/empty board fetch lands, guarded by the ONE gate every door — beat, focus, visibility —
