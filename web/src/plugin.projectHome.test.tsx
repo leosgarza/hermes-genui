@@ -87,7 +87,9 @@ function setUpHost() {
     if (method === "projects.project_sessions") return { project: {
       id: "p_50f6b8bc", sessionIds: [], previewSessions: [], repos: [],
     } };
-    if (method === "projects.get") return { project: { id: "p_50f6b8bc", primary_path: "/Users/leocadiogarza/Projects/GOS-ai" } };
+    if (method === "projects.list") return { projects: [
+      { id: "p_50f6b8bc", primary_path: "/Users/leocadiogarza/Projects/GOS-ai" },
+    ] };
     if (method === "session.create") return { session_id: "runtime-project-home", stored_session_id: HOME_SESSION };
     throw new Error(`unexpected gateway method: ${method} ${JSON.stringify(params)}`);
   });
