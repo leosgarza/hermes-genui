@@ -390,7 +390,7 @@ def _project_homes_path() -> Path:
     override = os.environ.get("HERMES_MISSION_CONTROL_PROJECT_HOMES")
     if override:
         return Path(override).expanduser()
-    return Path.home() / "Projects" / "hermes-mission-control" / "storyboard" / "project_homes.json"
+    return Path("/Volumes/GOS_Ext_Store/Projects/hermes-mission-control/storyboard/project_homes.json")
 
 
 def _load_project_homes() -> dict | JSONResponse:
