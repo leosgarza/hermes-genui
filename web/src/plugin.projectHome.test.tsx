@@ -194,6 +194,70 @@ describe("Mission Control project-home buttons", () => {
     expect(fakeHost.openSession).toHaveBeenCalledWith(existingHome, { awaitHydration: true });
   });
 
+  it("persists a new home title and project workspace before mapping it, so a failed first send survives a backend restart", async () => {
+    const durableSessions = new Map<string, { title: string; cwd: string }>();
+    let liveSession: { title: string; cwd: string } | null = null;
+    const request = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "projects.project_sessions") {
+        const rows = [...durableSessions].filter(([, session]) => session.cwd === "/Users/leocadiogarza/Projects/GOS-ai");
+        const sessions = rows.map(([id, session]) => ({ id, title: session.title }));
+        return { project: {
+          id: "p_50f6b8bc",
+          sessionIds: rows.map(([id]) => id),
+          previewSessions: sessions,
+          repos: [{ id: "/Users/leocadiogarza/Projects/GOS-ai", groups: [{ sessions }] }],
+        } };
+      }
+      if (method === "projects.list") return { projects: [
+        { id: "p_50f6b8bc", primary_path: "/Users/leocadiogarza/Projects/GOS-ai" },
+      ] };
+      if (method === "session.create") {
+        liveSession = { title: String(params?.title), cwd: String(params?.cwd) };
+        return { session_id: "runtime-project-home", stored_session_id: HOME_SESSION };
+      }
+      if (method === "session.title") {
+        if (!liveSession || params?.session_id !== "runtime-project-home") throw new Error("no live session to title");
+        liveSession.title = String(params.title);
+        durableSessions.set(HOME_SESSION, { ...liveSession });
+        return { title: liveSession.title, pending: false };
+      }
+      throw new Error(`unexpected gateway method: ${method} ${JSON.stringify(params)}`);
+    });
+    fakeHost.request = request;
+    fakeHost.composer!.submit = vi.fn(() => false);
+    fakeHost.composer!.insertText = vi.fn(async () => false);
+    const { map } = mountBoard("page");
+
+    await tap();
+
+    expect(request).toHaveBeenCalledWith("session.title", {
+      session_id: "runtime-project-home",
+      title: HOME_TITLE,
+    });
+    expect(durableSessions.get(HOME_SESSION)).toEqual({
+      title: HOME_TITLE,
+      cwd: "/Users/leocadiogarza/Projects/GOS-ai",
+    });
+    expect(map.home_session).toBe(HOME_SESSION);
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
+
+    // A backend restart drops the minted runtime draft but keeps the durable store.
+    liveSession = null;
+    const afterRestart = await fakeHost.request!("projects.project_sessions", { project_id: "p_50f6b8bc" }) as {
+      project: { id: string; sessionIds: string[]; repos: Array<{ groups: Array<{ sessions: Array<{ id: string; title: string }> }> }> };
+    };
+    expect(afterRestart.project.id).toBe("p_50f6b8bc");
+    expect(afterRestart.project.sessionIds).toContain(HOME_SESSION);
+    expect(afterRestart.project.repos[0].groups[0].sessions).toContainEqual({ id: HOME_SESSION, title: HOME_TITLE });
+
+    fakeHost.composer!.submit = vi.fn((sessionId: string | null) => sessionId === HOME_SESSION);
+    await tap();
+    await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledWith(HOME_SESSION, RUN));
+    expect(fakeHost.openSession).toHaveBeenLastCalledWith(HOME_SESSION, { awaitHydration: true });
+    expect(request.mock.calls.filter(([method]) => method === "session.create")).toHaveLength(1);
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
+  });
+
   it("does not open a project home unless its session mapping was saved", async () => {
     const { ctx, map } = mountBoard("page", "valid", PROJECT_ID, undefined, true);
 
