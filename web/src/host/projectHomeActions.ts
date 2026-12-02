@@ -88,8 +88,12 @@ async function resolveHomeSession(
   let storedId = existingHome;
 
   if (!storedId) {
-    const projectResult = record(await host.request("projects.get", { id: mapRow.desktop_project }));
-    const primaryPath = nonEmpty(record(projectResult?.project)?.primary_path);
+    const projectsResult = record(await host.request("projects.list"));
+    const projects = Array.isArray(projectsResult?.projects) ? projectsResult.projects : [];
+    const project = projects.map(record).find((candidate) => candidate?.id === mapRow.desktop_project) ?? null;
+    const folders = Array.isArray(project?.folders) ? project.folders.map(record) : [];
+    const primaryPath = nonEmpty(project?.primary_path) ??
+      nonEmpty(folders.find((folder) => folder?.is_primary)?.path) ?? nonEmpty(folders[0]?.path);
     if (!primaryPath) return null;
     const created = createdSession(await host.request("session.create", {
       title,
