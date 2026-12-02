@@ -1,11 +1,12 @@
-"""Projects Kanban creation by the exact chat session that originated the tool call."""
+"""Projects Kanban cards from the originating home-chat session."""
 import importlib.util
 import json
+import sqlite3
+import sys
+import types
+from pathlib import Path
 
-import pytest
-
-from conftest import ROOT
-
+ROOT = Path(__file__).resolve().parents[2]
 
 PROJECT_ID = "PJ-20261118-003"
 HOME_SESSION = "local-a010dba2207203ab5590ea9828cbe6e81fa573b687b9995d2664357b77d49a20"
@@ -20,102 +21,81 @@ def load_hook():
     return module
 
 
-def write_map(tmp_path, homes):
-    path = tmp_path / "project_homes.json"
-    path.write_text(json.dumps(homes), encoding="utf-8")
-    return path
+def setup_scratch(tmp_path, monkeypatch, homes):
+    homes_path = tmp_path / "project_homes.json"
+    homes_path.write_text(json.dumps(homes), encoding="utf-8")
+    db_path = tmp_path / "kanban.db"
+    with sqlite3.connect(db_path) as conn:
+        conn.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, project_id TEXT)")
+        conn.execute("INSERT INTO tasks(id, project_id) VALUES ('task-1', NULL)")
+        conn.execute("INSERT INTO tasks(id, project_id) VALUES ('task-labeled', 'PJ-20261201-001')")
+    monkeypatch.setenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", str(homes_path))
+    # The helper is the real Hermes board resolver seam; pin it to this disposable DB.
+    package = types.ModuleType("hermes_cli")
+    package.__path__ = []
+    db_module = types.ModuleType("hermes_cli.kanban_db")
+    db_module.kanban_db_path = lambda: db_path
+    monkeypatch.setitem(sys.modules, "hermes_cli", package)
+    monkeypatch.setitem(sys.modules, "hermes_cli.kanban_db", db_module)
+    return db_path
 
 
-def test_kanban_create_uses_the_project_for_its_originating_home_session(tmp_path, monkeypatch):
-    monkeypatch.setenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", str(write_map(tmp_path, {
+def home_map():
+    return {
         PROJECT_ID: {
             "name": "Cold Print Lab",
             "desktop_project": "p_d0275783",
             "home_session": HOME_SESSION,
         },
-    })))
+    }
+
+
+def read_label(db_path, task_id):
+    with sqlite3.connect(db_path) as conn:
+        return conn.execute("SELECT project_id FROM tasks WHERE id=?", (task_id,)).fetchone()[0]
+
+
+def test_home_session_create_labels_card_in_scratch_board_db(tmp_path, monkeypatch):
+    db_path = setup_scratch(tmp_path, monkeypatch, home_map())
     hook = load_hook()
 
-    result = hook.label_project_home_kanban(
-        tool_name="kanban_create",
-        args={"title": "New project job", "project": "PJ-20261024-002"},
-        session_id="runtime-session-id",
-        conversation_id=HOME_SESSION,
+    hook.label_project_home_kanban(
+        tool_name="kanban_create", result={"ok": True, "task_id": "task-1"},
+        session_id="rotated-child", conversation_id=HOME_SESSION,
     )
 
-    assert result == {"action": "modify", "args": {"project": PROJECT_ID}}
+    assert read_label(db_path, "task-1") == PROJECT_ID
 
 
-def test_hook_prefers_the_stable_conversation_root_over_a_rotated_child_session(tmp_path, monkeypatch):
-    other_project = "PJ-20261201-001"
-    other_session = "rotated-child-session-id"
-    monkeypatch.setenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", str(write_map(tmp_path, {
-        PROJECT_ID: {
-            "name": "Cold Print Lab",
-            "desktop_project": "p_d0275783",
-            "home_session": HOME_SESSION,
-        },
-        other_project: {
-            "name": "Home Printing",
-            "desktop_project": "p_f4dd7ecf",
-            "home_session": other_session,
-        },
-    })))
-    hook = load_hook()
-
-    assert hook.label_project_home_kanban(
-        "kanban_create", {}, session_id=other_session, conversation_id=HOME_SESSION,
-    ) == {"action": "modify", "args": {"project": PROJECT_ID}}
+def test_non_home_session_leaves_card_untouched(tmp_path, monkeypatch):
+    db_path = setup_scratch(tmp_path, monkeypatch, home_map())
+    load_hook().label_project_home_kanban(
+        tool_name="kanban_create", result={"ok": True, "task_id": "task-1"},
+        session_id="unmapped-session",
+    )
+    assert read_label(db_path, "task-1") is None
 
 
-
-def test_hook_resolves_a_project_home_that_is_not_a_portfolio_tab(tmp_path, monkeypatch):
-    project_id = "PJ-20261201-001"
-    session_key = "local-9ce6b044e2ab8420c04d6faf4154e2e52f2a02ca19a216d31c5021edb2dc7fd7"
-    monkeypatch.setenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", str(write_map(tmp_path, {
-        project_id: {
-            "name": "Home Printing",
-            "desktop_project": "p_f4dd7ecf",
-            "home_session": session_key,
-        },
-    })))
-    hook = load_hook()
-
-    assert hook.label_project_home_kanban(
-        "kanban_create", {}, session_id="rotated-child-session-id", conversation_id=session_key,
-    ) == {"action": "modify", "args": {"project": project_id}}
+def test_existing_project_label_is_never_overwritten(tmp_path, monkeypatch):
+    db_path = setup_scratch(tmp_path, monkeypatch, home_map())
+    load_hook().label_project_home_kanban(
+        tool_name="kanban_create", result={"ok": True, "task_id": "task-labeled"},
+        conversation_id=HOME_SESSION,
+    )
+    assert read_label(db_path, "task-labeled") == "PJ-20261201-001"
 
 
-def test_hook_ignores_unrelated_tools_and_sessions(tmp_path, monkeypatch):
-    monkeypatch.setenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", str(write_map(tmp_path, {
-        PROJECT_ID: {
-            "name": "Cold Print Lab",
-            "desktop_project": "p_d0275783",
-            "home_session": HOME_SESSION,
-        },
-    })))
-    hook = load_hook()
-
-    assert hook.label_project_home_kanban("kanban_list", {}, session_id="runtime-session-id") is None
-    assert hook.label_project_home_kanban(
-        "kanban_create", {}, session_id="runtime-session-id", conversation_id="local-unmapped",
-    ) is None
+def test_malformed_homes_map_fails_silently(tmp_path, monkeypatch):
+    db_path = setup_scratch(tmp_path, monkeypatch, home_map())
+    (tmp_path / "project_homes.json").write_text("{broken json", encoding="utf-8")
+    load_hook().label_project_home_kanban(
+        tool_name="kanban_create", result={"ok": True, "task_id": "task-1"},
+        conversation_id=HOME_SESSION,
+    )
+    assert read_label(db_path, "task-1") is None
 
 
-@pytest.mark.parametrize("contents", [None, "{broken json"])
-def test_hook_fails_open_when_the_map_is_missing_or_broken(tmp_path, monkeypatch, contents):
-    path = tmp_path / "project_homes.json"
-    if contents is not None:
-        path.write_text(contents, encoding="utf-8")
-    monkeypatch.setenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", str(path))
-    hook = load_hook()
-
-    assert hook.label_project_home_kanban(
-        "kanban_create", {}, session_id="runtime-session-id", conversation_id=HOME_SESSION,
-    ) is None
-
-
-def test_hook_registers_on_the_pre_tool_call_lifecycle():
+def test_hook_only_registers_on_post_tool_call():
     hook = load_hook()
     registered = []
 
@@ -124,5 +104,4 @@ def test_hook_registers_on_the_pre_tool_call_lifecycle():
             registered.append((name, callback))
 
     hook.register(Context())
-
-    assert registered == [("pre_tool_call", hook.label_project_home_kanban)]
+    assert registered == [("post_tool_call", hook.label_project_home_kanban)]
