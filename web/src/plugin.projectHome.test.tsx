@@ -15,6 +15,8 @@ vi.mock("@hermes/plugin-sdk", () => ({
 }));
 
 import plugin from "./plugin";
+// @ts-expect-error The generated desktop bundle is plain JavaScript with no declaration file.
+import desktopBundle from "../../desktop/plugin.js";
 
 const BOARD = "3d728216";
 const PROJECT_ID = "PJ-20261024-002";
@@ -32,6 +34,7 @@ function mountBoard(
     name: "GOS.ai", desktop_project: "p_50f6b8bc", home_session: null,
   },
   failHomeWrite = false,
+  implementation: typeof plugin = plugin,
 ) {
   const map = { ...home };
   const block = {
@@ -58,7 +61,7 @@ function mountBoard(
     register: vi.fn((_c: unknown) => () => {}),
     setInterval: vi.fn(() => () => {}),
   };
-  plugin.register(ctx as never);
+  implementation.register(ctx as never);
   const tag = ctx.register.mock.calls
     .map((c) => c[0] as { id: string; data?: { render: (p: unknown) => unknown } })
     .find((c) => c.id === "hermes-genui-tag");
@@ -120,10 +123,25 @@ describe("Mission Control project-home buttons", () => {
     await tap();
     await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledTimes(2));
     expect(fakeHost.openSession).toHaveBeenNthCalledWith(2, HOME_SESSION, { awaitHydration: true });
-    expect(fakeHost.request).toHaveBeenCalledTimes(3); // project_sessions, projects.get, session.create; second click uses the saved id
+    expect(fakeHost.request).toHaveBeenCalledTimes(3); // project_sessions, projects.list, session.create; second click uses saved id
     expect(fakeHost.newChat).not.toHaveBeenCalled();
     const homeReads = ctx.rest.mock.calls.filter(([path]) => path === `/project-homes/${PROJECT_ID}`);
     expect(homeReads).toHaveLength(4); // lookup, write, read-back, then reuse on the second click
+    expect(ctx.rest).toHaveBeenCalledWith(`/project-homes/${PROJECT_ID}`, {
+      method: "PUT",
+      body: { home_session: HOME_SESSION },
+    });
+  });
+
+  it("runs project-home routing from the generated Desktop bundle", async () => {
+    const { ctx, map } = mountBoard("page", "valid", PROJECT_ID, undefined, false, desktopBundle);
+
+    await tap();
+    await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledWith(HOME_SESSION, RUN));
+
+    expect(map.home_session).toBe(HOME_SESSION);
+    expect(fakeHost.openSession).toHaveBeenCalledWith(HOME_SESSION, { awaitHydration: true });
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
     expect(ctx.rest).toHaveBeenCalledWith(`/project-homes/${PROJECT_ID}`, {
       method: "PUT",
       body: { home_session: HOME_SESSION },
