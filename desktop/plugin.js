@@ -78,6 +78,9 @@ function icon(v) {
 function boardId(v) {
   return typeof v === "string" && /^[0-9a-f]{8}$/.test(v) ? v : void 0;
 }
+function projectId(v) {
+  return typeof v === "string" && /^PJ-\d{8}-\d{3}$/.test(v) ? v : void 0;
+}
 function version(v) {
   if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 9999) return void 0;
   return v;
@@ -257,6 +260,141 @@ function newChatActions(host2, { attempts = NEW_CHAT_ATTEMPTS, stepMs = NEW_CHAT
   };
 }
 
+// src/host/projectHomeActions.ts
+var PROJECT_ID = /^PJ-\d{8}-\d{3}$/;
+function record(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function parseProjectHome(value) {
+  const row = record(value);
+  const name = nonEmpty(row?.name);
+  const desktopProject = nonEmpty(row?.desktop_project);
+  const homeSession = row?.home_session;
+  if (!name || !desktopProject?.startsWith("p_") || !(homeSession === null || typeof homeSession === "string" && nonEmpty(homeSession))) return null;
+  return { name, desktop_project: desktopProject, home_session: homeSession === null ? null : nonEmpty(homeSession) };
+}
+function projectSessionId(value, title, desktopProject) {
+  const project = record(record(value)?.project);
+  const sessionIds = project?.sessionIds;
+  if (project?.id !== desktopProject || !Array.isArray(sessionIds)) return void 0;
+  const owned = new Set(sessionIds.filter((id) => typeof id === "string" && Boolean(id)));
+  const sessions = [];
+  const collect = (rows2) => {
+    if (Array.isArray(rows2)) {
+      for (const row of rows2) {
+        const parsed = record(row);
+        if (parsed) sessions.push(parsed);
+      }
+    }
+  };
+  collect(project.previewSessions);
+  if (Array.isArray(project.repos)) {
+    for (const repo of project.repos) {
+      const groups = record(repo)?.groups;
+      if (Array.isArray(groups)) {
+        for (const group of groups) collect(record(group)?.sessions);
+      }
+    }
+  }
+  const matches = [...new Set(sessions.filter((session) => session.title === title && typeof session.id === "string" && owned.has(session.id)).map((session) => session.id))];
+  if (matches.length > 1) return void 0;
+  return matches[0] ?? null;
+}
+function createdSession(value) {
+  const row = record(value);
+  const runtimeId = nonEmpty(row?.session_id);
+  const storedId = nonEmpty(row?.stored_session_id);
+  return runtimeId && storedId ? { runtimeId, storedId } : null;
+}
+async function resolveHomeSession(host2, rest, projectId2) {
+  if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
+  const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (!mapRow) return null;
+  if (mapRow.home_session) return mapRow.home_session;
+  const title = `${mapRow.name} \u2014 home`;
+  const projectTree = await host2.request("projects.project_sessions", { project_id: mapRow.desktop_project });
+  const existingHome = projectSessionId(projectTree, title, mapRow.desktop_project);
+  if (existingHome === void 0) return null;
+  let storedId = existingHome;
+  if (!storedId) {
+    const projectsResult = record(await host2.request("projects.list"));
+    const projects = Array.isArray(projectsResult?.projects) ? projectsResult.projects : [];
+    const project = projects.map(record).find((candidate) => candidate?.id === mapRow.desktop_project) ?? null;
+    const folders = Array.isArray(project?.folders) ? project.folders.map(record) : [];
+    const primaryPath = nonEmpty(project?.primary_path) ?? nonEmpty(folders.find((folder) => folder?.is_primary)?.path) ?? nonEmpty(folders[0]?.path);
+    if (!primaryPath) return null;
+    const created = createdSession(await host2.request("session.create", {
+      title,
+      source: "desktop",
+      cwd: primaryPath,
+      cwd_explicit: true,
+      idempotency_key: `mission-control-home:${projectId2}`
+    }));
+    if (!created) return null;
+    storedId = created.storedId;
+  }
+  try {
+    await rest(`/project-homes/${encodeURIComponent(projectId2)}`, {
+      method: "PUT",
+      body: { home_session: storedId }
+    });
+    const saved = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+    if (saved?.home_session !== storedId) return null;
+  } catch {
+    return null;
+  }
+  return storedId;
+}
+async function submitToHome(host2, storedId, text) {
+  if (!host2.openSession || !host2.composer?.submit) return null;
+  await host2.openSession(storedId, { awaitHydration: true });
+  if (!actsBeforeTheModel(text) && host2.composer.submit(storedId, text)) return "sent";
+  try {
+    if (await host2.composer.insertText?.(storedId, text, { mode: "block" })) {
+      try {
+        host2.composer.focus?.(storedId);
+      } catch {
+      }
+      return actsBeforeTheModel(text) ? "blocked" : "drafted";
+    }
+  } catch {
+  }
+  return null;
+}
+function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
+  const pendingHomes = /* @__PURE__ */ new Map();
+  const resolveHome = (projectId2) => {
+    if (!host2) return Promise.resolve(null);
+    const pending = pendingHomes.get(projectId2);
+    if (pending) return pending;
+    const resolution = resolveHomeSession(host2, rest, projectId2).catch(() => null);
+    pendingHomes.set(projectId2, resolution);
+    void resolution.then(() => {
+      if (pendingHomes.get(projectId2) === resolution) pendingHomes.delete(projectId2);
+    });
+    return resolution;
+  };
+  return {
+    async send(text, opts) {
+      const fallback = newChatActions(host2, { attempts, stepMs });
+      const projectId2 = nonEmpty(opts?.projectId);
+      if (!host2 || !projectId2 || !host2.openSession || !host2.composer?.submit) return fallback.send(text);
+      try {
+        const storedId = await resolveHome(projectId2);
+        if (storedId) {
+          const result = await submitToHome(host2, storedId, text);
+          if (result) return result;
+        }
+      } catch {
+      }
+      return fallback.send(text);
+    }
+  };
+}
+
 // src/host/BlockTag.tsx
 import { useContext as useContext21, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef22, useState as useState30 } from "react";
 
@@ -351,10 +489,20 @@ function Icon({ name, size = 16, stroke = 2 }) {
 import { jsx as jsx3, jsxs } from "react/jsx-runtime";
 function Actions({ items }) {
   const { send } = useContext2(BlockActions);
-  return /* @__PURE__ */ jsx3("div", { className: "hb-actions", children: items.map((a, i) => /* @__PURE__ */ jsxs("button", { type: "button", className: "hb-pill", title: a.run, onClick: () => send(a.run), children: [
-    /* @__PURE__ */ jsx3(Icon, { name: "spark", size: 14, stroke: 2.2 }),
-    a.label
-  ] }, i)) });
+  return /* @__PURE__ */ jsx3("div", { className: "hb-actions", children: items.map((a, i) => /* @__PURE__ */ jsxs(
+    "button",
+    {
+      type: "button",
+      className: "hb-pill",
+      title: a.run,
+      onClick: () => a.projectId ? send(a.run, { projectId: a.projectId }) : send(a.run),
+      children: [
+        /* @__PURE__ */ jsx3(Icon, { name: "spark", size: 14, stroke: 2.2 }),
+        a.label
+      ]
+    },
+    i
+  )) });
 }
 function Button({ label, run, url }) {
   const { send } = useContext2(BlockActions);
@@ -6249,15 +6397,15 @@ function Form(form) {
     revive: (saved) => draftFits(saved, form),
     stored: (value) => value
   });
-  const [record, setRecord] = useStoredValue({
+  const [record2, setRecord] = useStoredValue({
     path: form.path,
     door: "always",
     initial: () => null,
     revive: (saved) => readSent(saved, form) !== null ? saved : null,
     stored: (value) => value
   });
-  const sent = record !== null;
-  const answers = record !== null ? readSent(record, form) : null;
+  const sent = record2 !== null;
+  const answers = record2 !== null ? readSent(record2, form) : null;
   const values = answers ?? draft;
   const ready = canSend(form, values, sent);
   function onSend() {
@@ -9704,6 +9852,25 @@ function readOne(raw, here, depth) {
   const read = entry2.read(raw, here, depth, readOne);
   if (!read) return [];
   const blocks = Array.isArray(read) ? read : [read];
+  if (kind === "actions") {
+    const sourceItems = firstList([raw.items, raw.buttons]) ?? [];
+    let sourceIndex = 0;
+    for (const block of blocks) {
+      if (block.type !== "actions") continue;
+      block.items = block.items.map((item) => {
+        let source;
+        while (sourceIndex < sourceItems.length) {
+          const candidate = sourceItems[sourceIndex++];
+          if (firstText([candidate?.label, candidate?.text], 40) === item.label && firstText([candidate?.run, candidate?.ask, candidate?.message], 300) === item.run) {
+            source = candidate;
+            break;
+          }
+        }
+        const homeProject = projectId(source?.project_id) ?? projectId(raw.project_id);
+        return homeProject ? { ...item, projectId: homeProject } : item;
+      });
+    }
+  }
   const asked = align(raw.align);
   if (asked) {
     for (const block of blocks) if (alignOf(block) === void 0) Object.assign(block, { align: asked });
@@ -13511,9 +13678,10 @@ var plugin_default = {
     injectStyles();
     const load = (blockId) => ctx.rest(`/blocks/${blockId}`);
     const rest = (path, init) => ctx.rest(path, init);
+    const projectHomes = projectHomeActions(host, rest);
     const send = (text, opts) => composerActions(host?.composer).send(text, opts);
     const fill = (text) => composerActions(host?.composer).fill(text);
-    const sendOutside = (text, opts) => newChatActions(host).send(text, opts);
+    const sendOutside = (text, opts) => opts?.projectId ? projectHomes.send(text, opts) : newChatActions(host).send(text);
     const fillOutside = (text) => newChatActions(host).fill(text);
     ctx.register({
       id: "hermes-genui-tag",
