@@ -11,7 +11,7 @@ export function Actions({ items }: { items: ActionItem[] }) {
     <div className="hb-actions">
       {items.map((a, i) => (
         <button key={i} type="button" className="hb-pill" title={a.run}
-          onClick={() => send(a.run, a.projectId ? { projectId: a.projectId } : undefined)}>
+          onClick={() => a.projectId ? send(a.run, { projectId: a.projectId }) : send(a.run)}>
           <Icon name="spark" size={14} stroke={2.2} />{a.label}
         </button>
       ))}
