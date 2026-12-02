@@ -13,6 +13,18 @@ PROJECT_ID = "PJ-20261118-003"
 SESSION_ID = "local-a010dba2207203ab5590ea9828cbe6e81fa573b687b9995d2664357b77d49a20"
 
 
+def test_default_project_home_map_path_is_the_authoritative_board_file(monkeypatch):
+    spec = importlib.util.spec_from_file_location("hb_project_homes_default_path", ROOT / "dashboard" / "plugin_api.py")
+    assert spec is not None and spec.loader is not None
+    api = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api)
+    monkeypatch.delenv("HERMES_MISSION_CONTROL_PROJECT_HOMES", raising=False)
+
+    assert api._project_homes_path() == Path(
+        "/Volumes/GOS_Ext_Store/Projects/hermes-mission-control/storyboard/project_homes.json"
+    )
+
+
 def project_home_client(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("hb_project_homes_api", ROOT / "dashboard" / "plugin_api.py")
     assert spec is not None and spec.loader is not None
