@@ -94,6 +94,7 @@ function setUpHost() {
       { id: "p_50f6b8bc", primary_path: "/Users/leocadiogarza/Projects/GOS-ai" },
     ] };
     if (method === "session.create") return { session_id: "runtime-project-home", stored_session_id: HOME_SESSION };
+    if (method === "session.title") return { title: params?.title, pending: false };
     throw new Error(`unexpected gateway method: ${method} ${JSON.stringify(params)}`);
   });
   fakeHost.openSession = vi.fn(async (storedSessionId: string) => { opened = storedSessionId; });
@@ -116,6 +117,10 @@ describe("Mission Control project-home buttons", () => {
       cwd_explicit: true,
       idempotency_key: `mission-control-home:${PROJECT_ID}`,
     }));
+    expect(fakeHost.request).toHaveBeenCalledWith("session.title", {
+      session_id: "runtime-project-home",
+      title: HOME_TITLE,
+    });
     expect(fakeHost.request).not.toHaveBeenCalledWith("projects.set_active", expect.anything());
     expect(map.home_session).toBe(HOME_SESSION);
     expect(fakeHost.openSession).toHaveBeenCalledWith(HOME_SESSION, { awaitHydration: true });
@@ -123,7 +128,7 @@ describe("Mission Control project-home buttons", () => {
     await tap();
     await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledTimes(2));
     expect(fakeHost.openSession).toHaveBeenNthCalledWith(2, HOME_SESSION, { awaitHydration: true });
-    expect(fakeHost.request).toHaveBeenCalledTimes(3); // project_sessions, projects.list, session.create; second click uses saved id
+    expect(fakeHost.request).toHaveBeenCalledTimes(4); // project_sessions, projects.list, session.create, session.title; second click uses saved id
     expect(fakeHost.newChat).not.toHaveBeenCalled();
     const homeReads = ctx.rest.mock.calls.filter(([path]) => path === `/project-homes/${PROJECT_ID}`);
     expect(homeReads).toHaveLength(4); // lookup, write, read-back, then reuse on the second click
@@ -247,11 +252,12 @@ describe("Mission Control project-home buttons", () => {
     const { map } = mountBoard("page");
 
     await tap();
-
-    expect(request).toHaveBeenCalledWith("session.title", {
+    await waitFor(() => expect(request).toHaveBeenCalledWith("session.title", {
       session_id: "runtime-project-home",
       title: HOME_TITLE,
-    });
+    }));
+    await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledWith(HOME_SESSION, RUN));
+
     expect(durableSessions.get(HOME_SESSION)).toEqual({
       title: HOME_TITLE,
       cwd: "/Users/leocadiogarza/Projects/GOS-ai",

@@ -71,6 +71,19 @@ function createdSession(value: unknown): { runtimeId: string; storedId: string }
   return runtimeId && storedId ? { runtimeId, storedId } : null;
 }
 
+async function persistCreatedHome(
+  host: ProjectHomeHost,
+  session: { runtimeId: string; storedId: string },
+  title: string,
+): Promise<boolean> {
+  if (!host.request) return false;
+  const result = record(await host.request("session.title", {
+    session_id: session.runtimeId,
+    title,
+  }));
+  return result?.title === title && result.pending !== true;
+}
+
 async function resolveHomeSession(
   host: ProjectHomeHost,
   rest: Rest | undefined,
@@ -102,7 +115,7 @@ async function resolveHomeSession(
       cwd_explicit: true,
       idempotency_key: `mission-control-home:${projectId}`,
     }));
-    if (!created) return null;
+    if (!created || !(await persistCreatedHome(host, created, title))) return null;
     storedId = created.storedId;
   }
 
@@ -141,45 +154,44 @@ async function submitToHome(
       return actsBeforeTheModel(text) ? "blocked" : "drafted";
     }
   } catch {
-    // The address is no longer mounted; legacy fallback below preserves the old behavior.
+    // The address is no longer mounted; report that the message was not delivered.
   }
   return null;
 }
 
-/** Open the project's one home chat and submit this button's message there; failures retain the old new-chat route. */
+/** Open the project's one home chat and submit this button's message there. Only an unusable map takes the old route. */
 export function projectHomeActions(
   host: ProjectHomeHost | undefined,
   rest: Rest | undefined,
   { attempts, stepMs }: Options = {},
 ): Pick<{ send(text: string, opts?: SendOptions): Promise<SendResult> }, "send"> {
-  const pendingHomes = new Map<string, Promise<string | null>>();
+  let sendQueue: Promise<void> = Promise.resolve();
   const resolveHome = (projectId: string): Promise<string | null> => {
     if (!host) return Promise.resolve(null);
-    const pending = pendingHomes.get(projectId);
-    if (pending) return pending;
-    const resolution = resolveHomeSession(host, rest, projectId).catch(() => null);
-    pendingHomes.set(projectId, resolution);
-    void resolution.then(() => {
-      if (pendingHomes.get(projectId) === resolution) pendingHomes.delete(projectId);
-    });
-    return resolution;
+    return resolveHomeSession(host, rest, projectId).catch(() => null);
   };
 
   return {
-    async send(text, opts) {
+    send(text, opts) {
       const fallback = newChatActions(host, { attempts, stepMs });
       const projectId = nonEmpty(opts?.projectId);
       if (!host || !projectId || !host.openSession || !host.composer?.submit) return fallback.send(text);
-      try {
+
+      // Desktop's openSession supersedes any earlier open globally. Serialize the whole
+      // open-and-submit, not just home resolution, so fast or cross-project taps cannot
+      // reject one another and then accidentally create an unrelated new chat.
+      const send = sendQueue.then(async () => {
         const storedId = await resolveHome(projectId);
-        if (storedId) {
-          const result = await submitToHome(host, storedId, text);
-          if (result) return result;
+        if (!storedId) return fallback.send(text); // absent/broken map keeps the established behavior
+        try {
+          return (await submitToHome(host, storedId, text)) ?? "failed";
+        } catch {
+          // A mapped home that cannot be opened must never fall through to a new chat.
+          return "failed";
         }
-      } catch {
-        // Missing/broken map, stale Desktop API, or a failed open all take the established safe path.
-      }
-      return fallback.send(text);
+      });
+      sendQueue = send.then(() => undefined, () => undefined);
+      return send;
     },
   };
 }
