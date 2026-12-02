@@ -3,7 +3,8 @@
 // drop what doesn't fit and note why; never show broken data.
 import { REGISTRY, type Block } from "../registry";
 import {
-  actsBeforeTheModel, align, boardId, density, firstText, keepFirst, motion, NO_SEND, palette, str, Trail, version,
+  actsBeforeTheModel, align, boardId, density, firstList, firstText, keepFirst, motion, NO_SEND, palette, projectId,
+  str, Trail, version,
   type Align, type Density, type Diagnostic, type Motion, type Palette,
 } from "./fields";
 
@@ -179,6 +180,29 @@ function readOne(raw: unknown, here: Trail, depth: number): Block[] {
   const read = entry.read(raw, here, depth, readOne);
   if (!read) return [];
   const blocks = Array.isArray(read) ? read : [read];
+  // Action buttons may carry a Mission Control project address. Read it here, centrally, so an unknown or malformed
+  // address is simply ignored and action readers keep their existing lenient contract. Match the accepted items back
+  // to their source rows after the action reader has dropped unusable entries.
+  if (kind === "actions") {
+    const sourceItems = firstList([(raw as any).items, (raw as any).buttons]) ?? [];
+    let sourceIndex = 0;
+    for (const block of blocks) {
+      if (block.type !== "actions") continue;
+      block.items = block.items.map((item) => {
+        let source: any;
+        while (sourceIndex < sourceItems.length) {
+          const candidate = sourceItems[sourceIndex++] as any;
+          if (firstText([candidate?.label, candidate?.text], 40) === item.label &&
+              firstText([candidate?.run, candidate?.ask, candidate?.message], 300) === item.run) {
+            source = candidate;
+            break;
+          }
+        }
+        const homeProject = projectId(source?.project_id) ?? projectId((raw as any).project_id);
+        return homeProject ? { ...item, projectId: homeProject } : item;
+      });
+    }
+  }
   // An ask the drawing didn't want for itself belongs to it: a row drawn as a stack places every block of the
   // stack where the row said, and reads its words the way the row said. (Blocks drawn inside a container that
   // survives are placed by the container, not here.)

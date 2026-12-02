@@ -11,6 +11,9 @@ Hermes imports this file on its own (not as part of the plugin package), so core
 import importlib.util
 import json
 import math
+import os
+import tempfile
+import threading
 from datetime import datetime
 from pathlib import Path
 
@@ -376,6 +379,112 @@ async def _body(request: Request) -> bytes | None:
         if len(body) > BODY_LIMIT:
             return None
     return body
+
+
+PROJECT_HOME_MAP_UNAVAILABLE = {"error": "project home map unavailable"}
+_PROJECT_HOMES_WRITE_LOCK = threading.Lock()
+
+
+def _project_homes_path() -> Path:
+    """The Mission Control-owned map, with an override for isolated candidate testing."""
+    override = os.environ.get("HERMES_MISSION_CONTROL_PROJECT_HOMES")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / "Projects" / "hermes-mission-control" / "storyboard" / "project_homes.json"
+
+
+def _load_project_homes() -> dict | JSONResponse:
+    """Read the local source-of-truth map; distinguish absent data from a damaged file."""
+    try:
+        data = json.loads(_project_homes_path().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return JSONResponse(PROJECT_HOME_MAP_UNAVAILABLE, status_code=404)
+    except (OSError, UnicodeError, ValueError):
+        return JSONResponse(PROJECT_HOME_MAP_UNAVAILABLE, status_code=503)
+    if not isinstance(data, dict):
+        return JSONResponse(PROJECT_HOME_MAP_UNAVAILABLE, status_code=503)
+    return data
+
+
+def _valid_project_home(row) -> bool:
+    if not isinstance(row, dict):
+        return False
+    name = row.get("name")
+    project = row.get("desktop_project")
+    session = row.get("home_session")
+    return (
+        isinstance(name, str) and bool(name.strip())
+        and isinstance(project, str) and project.startswith("p_")
+        and (session is None or (isinstance(session, str) and bool(session.strip())))
+    )
+
+
+@router.get("/project-homes/{project_id}")
+def get_project_home(project_id: str):
+    """Resolve one Mission Control project to its Desktop Project and optional home session."""
+    homes = _load_project_homes()
+    if isinstance(homes, JSONResponse):
+        return homes
+    if project_id not in homes:
+        return JSONResponse({"error": "unknown project"}, status_code=404)
+    row = homes[project_id]
+    if not isinstance(row, dict) or not _valid_project_home(row):
+        return JSONResponse(PROJECT_HOME_MAP_UNAVAILABLE, status_code=503)
+    return row
+
+
+@router.put("/project-homes/{project_id}")
+async def put_project_home(project_id: str, request: Request):
+    """Fill an empty home link once; the same id is an idempotent success, a different one is refused."""
+    raw = await _body(request)
+    if raw is None:
+        return JSONResponse(TOO_BIG, status_code=413)
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    session_id = body.get("home_session") if isinstance(body, dict) and set(body) == {"home_session"} else None
+    if not isinstance(session_id, str) or not session_id.strip():
+        return JSONResponse({"error": "body must contain a non-empty home_session"}, status_code=400)
+
+    path = _project_homes_path()
+    with _PROJECT_HOMES_WRITE_LOCK:
+        homes = _load_project_homes()
+        if isinstance(homes, JSONResponse):
+            return homes
+        if project_id not in homes:
+            return JSONResponse({"error": "unknown project"}, status_code=404)
+        row = homes[project_id]
+        if not isinstance(row, dict) or not _valid_project_home(row):
+            return JSONResponse(PROJECT_HOME_MAP_UNAVAILABLE, status_code=503)
+        current = row.get("home_session")
+        if current is not None and current != session_id:
+            return JSONResponse({"error": "project home already assigned"}, status_code=409)
+        if current == session_id:
+            return {"ok": True, "home_session": session_id}
+
+        homes[project_id] = {**row, "home_session": session_id}
+        temporary_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", newline="\n", dir=path.parent,
+                prefix=f".{path.name}.", suffix=".tmp", delete=False,
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                json.dump(homes, temporary, ensure_ascii=False, indent=2)
+                temporary.write("\n")
+                temporary.flush()
+                os.fsync(temporary.fileno())
+            os.replace(temporary_path, path)
+        except (OSError, TypeError):
+            return JSONResponse(PROJECT_HOME_MAP_UNAVAILABLE, status_code=503)
+        finally:
+            if temporary_path is not None:
+                try:
+                    temporary_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    return {"ok": True, "home_session": session_id}
 
 
 @router.put("/blocks/{block_id}/state")

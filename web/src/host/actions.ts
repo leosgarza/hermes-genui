@@ -15,6 +15,8 @@ export type Rest = (path: string, init?: { method?: string; body?: unknown }) =>
 export type SendResult = "sent" | "drafted" | "blocked" | "failed" | "nowhere";
 
 export type SendOptions = {
+  /** Mission Control project whose home conversation owns this outside-chat action. */
+  projectId?: string;
   /** The text IS the user's own message — a follow-up they tapped (its whole message already shown on the pill) or
    *  a table selection they ticked. Length no longer holds it back; the command/file guard still does, because that
    *  one is about trust, not about who typed it. */

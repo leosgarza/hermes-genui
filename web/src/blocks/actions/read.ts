@@ -1,7 +1,7 @@
 // actions: a short row of buttons, each sending a message as the user; button: one on its own.
 import { actsBeforeTheModel, clean, firstList, firstText, https, keepFirst, NO_SEND, type Trail } from "../../core/fields";
 
-export type ActionItem = { label: string; run: string };
+export type ActionItem = { label: string; run: string; projectId?: string };
 export type ActionsBlock = { type: "actions"; items: ActionItem[] };
 export type ButtonBlock = { type: "button"; label: string; run?: string; url?: string };
 

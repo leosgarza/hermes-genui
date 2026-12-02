@@ -6,6 +6,7 @@
 // has to be possible there).
 import { host, CHAT_EMPTY_AREA, TRANSCRIPT_DIRECTIVE_AREA } from "@hermes/plugin-sdk";
 import { BlockActions, composerActions, newChatActions, type Rest, type SendOptions } from "./host/actions";
+import { projectHomeActions } from "./host/projectHomeActions";
 import { BlockTag } from "./host/BlockTag";
 import { LibraryEntry } from "./host/LibraryChrome";
 import { registerLive } from "./live/register";
@@ -33,6 +34,7 @@ export default {
     injectStyles();
     const load = (blockId: string) => ctx.rest(`/blocks/${blockId}`);
     const rest: Rest = (path, init) => ctx.rest(path, init);
+    const projectHomes = projectHomeActions(host, rest);
     // host.composer is looked up on each tap, not once here, so a composer the app sets up later is still found.
     // opts rides along: a block that forces its own message (a follow-up tapped from a board's strip, a ticked
     // table selection) must not lose that at this seam.
@@ -41,7 +43,8 @@ export default {
     // A board NOT inside a chat transcript (a page such as Mission Control) has no composer of its own: its tap opens a
     // new chat and drafts it there. BlockTag picks this route per tap by where the board is drawn (routeByPlace) — not
     // by sessionId, which the host passes on plugin pages too. Looked up on each tap, as the composer above is.
-    const sendOutside = (text: string, opts?: SendOptions) => newChatActions(host).send(text, opts);
+    const sendOutside = (text: string, opts?: SendOptions) =>
+      opts?.projectId ? projectHomes.send(text, opts) : newChatActions(host).send(text);
     const fillOutside = (text: string) => newChatActions(host).fill(text);
     ctx.register({
       id: "hermes-genui-tag",
