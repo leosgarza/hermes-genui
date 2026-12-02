@@ -151,6 +151,23 @@ describe("Mission Control project-home buttons", () => {
   it("creates only one home when the owner taps twice before the first request finishes", async () => {
     const { ctx } = mountBoard("page");
     const button = await screen.findByRole("button", { name: "What's next?" });
+    let openGeneration = 0;
+    let opened = "";
+    fakeHost.composer!.submit = vi.fn((sessionId: string | null) => sessionId === opened && Boolean(opened));
+    fakeHost.openSession = vi.fn((storedSessionId: string) => {
+      const generation = ++openGeneration;
+      // Match the installed Desktop SDK: a later open supersedes and rejects the earlier open.
+      return new Promise<void>((resolve, reject) => {
+        queueMicrotask(() => {
+          if (generation !== openGeneration) {
+            reject(new Error("Session open was superseded by a newer selection."));
+            return;
+          }
+          opened = storedSessionId;
+          resolve();
+        });
+      });
+    });
 
     fireEvent.click(button);
     fireEvent.click(button);
@@ -162,6 +179,7 @@ describe("Mission Control project-home buttons", () => {
     expect(fakeHost.composer!.submit).toHaveBeenNthCalledWith(1, HOME_SESSION, RUN);
     expect(fakeHost.composer!.submit).toHaveBeenNthCalledWith(2, HOME_SESSION, RUN);
     expect(ctx.rest.mock.calls.filter(([path, init]) => path === `/project-homes/${PROJECT_ID}` && init?.method === "PUT")).toHaveLength(1);
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
   });
 
   it("reuses an existing same-title chat only when the Desktop Project itself lists it", async () => {
