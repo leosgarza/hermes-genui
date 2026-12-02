@@ -249,13 +249,21 @@ describe("Mission Control project-home buttons", () => {
     fakeHost.request = request;
     fakeHost.composer!.submit = vi.fn(() => false);
     fakeHost.composer!.insertText = vi.fn(async () => false);
-    const { map } = mountBoard("page");
+    const { map, ctx } = mountBoard("page");
 
     await tap();
     await waitFor(() => expect(request).toHaveBeenCalledWith("session.title", {
       session_id: "runtime-project-home",
       title: HOME_TITLE,
     }));
+    const titleCallIndex = request.mock.calls.findIndex(([method]) => method === "session.title");
+    const mapPutCallIndex = ctx.rest.mock.calls.findIndex(([path, init]) =>
+      path === `/project-homes/${PROJECT_ID}` && init?.method === "PUT");
+    expect(titleCallIndex).toBeGreaterThanOrEqual(0);
+    expect(mapPutCallIndex).toBeGreaterThanOrEqual(0);
+    expect(request.mock.invocationCallOrder[titleCallIndex]).toBeLessThan(
+      ctx.rest.mock.invocationCallOrder[mapPutCallIndex],
+    );
     await waitFor(() => expect(fakeHost.composer!.submit).toHaveBeenCalledWith(HOME_SESSION, RUN));
 
     expect(durableSessions.get(HOME_SESSION)).toEqual({

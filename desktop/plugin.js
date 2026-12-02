@@ -309,6 +309,14 @@ function createdSession(value) {
   const storedId = nonEmpty(row?.stored_session_id);
   return runtimeId && storedId ? { runtimeId, storedId } : null;
 }
+async function persistCreatedHome(host2, session, title) {
+  if (!host2.request) return false;
+  const result = record(await host2.request("session.title", {
+    session_id: session.runtimeId,
+    title
+  }));
+  return result?.title === title && result.pending !== true;
+}
 async function resolveHomeSession(host2, rest, projectId2) {
   if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
   const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
@@ -333,7 +341,7 @@ async function resolveHomeSession(host2, rest, projectId2) {
       cwd_explicit: true,
       idempotency_key: `mission-control-home:${projectId2}`
     }));
-    if (!created) return null;
+    if (!created || !await persistCreatedHome(host2, created, title)) return null;
     storedId = created.storedId;
   }
   try {
@@ -365,32 +373,27 @@ async function submitToHome(host2, storedId, text) {
   return null;
 }
 function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
-  const pendingHomes = /* @__PURE__ */ new Map();
+  let sendQueue = Promise.resolve();
   const resolveHome = (projectId2) => {
     if (!host2) return Promise.resolve(null);
-    const pending = pendingHomes.get(projectId2);
-    if (pending) return pending;
-    const resolution = resolveHomeSession(host2, rest, projectId2).catch(() => null);
-    pendingHomes.set(projectId2, resolution);
-    void resolution.then(() => {
-      if (pendingHomes.get(projectId2) === resolution) pendingHomes.delete(projectId2);
-    });
-    return resolution;
+    return resolveHomeSession(host2, rest, projectId2).catch(() => null);
   };
   return {
-    async send(text, opts) {
+    send(text, opts) {
       const fallback = newChatActions(host2, { attempts, stepMs });
       const projectId2 = nonEmpty(opts?.projectId);
       if (!host2 || !projectId2 || !host2.openSession || !host2.composer?.submit) return fallback.send(text);
-      try {
+      const send = sendQueue.then(async () => {
         const storedId = await resolveHome(projectId2);
-        if (storedId) {
-          const result = await submitToHome(host2, storedId, text);
-          if (result) return result;
+        if (!storedId) return fallback.send(text);
+        try {
+          return await submitToHome(host2, storedId, text) ?? "failed";
+        } catch {
+          return "failed";
         }
-      } catch {
-      }
-      return fallback.send(text);
+      });
+      sendQueue = send.then(() => void 0, () => void 0);
+      return send;
     }
   };
 }
