@@ -65,7 +65,9 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "78d86214586afcb05cdebc49b61058b55db4cfc09daed8a1ccb30b7793c8de7b"  # upstream-0.4.0 sync rebuild
+BUNDLE_SHA256 = "e70466acca18afb521350ee3bfeb3448d537263fe0f55e51518303880d5e6422"  # fix/pane-chat-canonical rebuild
+# the previous pin was 78d86214…de7b (feat/pane-chat-actions @ 93c5d22) — the pane-chat feature commits rebuilt
+# desktop/plugin.js WITHOUT re-pinning this test (the installed bytes 2c04e44b… pre-dated this fix); corrected here.
 # (t_d46e3e4e: merge upstream/main 4d20b25 (#96: 0.4.0 release — text_fallback/missing-tag hook improvements,
 # market_history/photos fixes, manifest → 0.4.0) on 7ab5da6 (#95: an invisible mark can't hide a command in a
 # button's message — web/src/core/fields.ts actsBeforeTheModel now strips Cf/Cc first, so the new-chat route

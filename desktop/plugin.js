@@ -320,7 +320,9 @@ async function persistCreatedHome(host2, session, title) {
     session_id: session.runtimeId,
     title
   }));
-  return result?.title === title && result.pending !== true;
+  if (!result) return false;
+  if (result.ok === true) return result.title === void 0 || result.title === title;
+  return result.title === title && result.pending !== true;
 }
 async function projectPrimaryPath(host2, desktopProject) {
   const projectsResult = record(await host2.request("projects.list"));
@@ -332,24 +334,34 @@ async function projectPrimaryPath(host2, desktopProject) {
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function stamp(now = /* @__PURE__ */ new Date()) {
   const hour = now.getHours() % 12 || 12;
-  return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${String(now.getMinutes()).padStart(2, "0")} ${now.getHours() < 12 ? "AM" : "PM"}`;
+  const minute = String(now.getMinutes()).padStart(2, "0");
+  const second = String(now.getSeconds()).padStart(2, "0");
+  return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${minute}:${second} ${now.getHours() < 12 ? "AM" : "PM"}`;
 }
-async function createProjectChat(host2, rest, projectId2) {
+async function createProjectChat(host2, rest, projectId2, state) {
   if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
   const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
   if (!mapRow) return null;
   const primaryPath = await projectPrimaryPath(host2, mapRow.desktop_project);
   if (!primaryPath) return null;
-  const title = `${mapRow.name} \u2014 chat ${stamp()}`;
-  const created = createdSession(await host2.request("session.create", {
-    title,
-    source: "desktop",
-    cwd: primaryPath,
-    cwd_explicit: true,
-    request_id: globalThis.crypto?.randomUUID?.() ?? `mission-control-new-${projectId2}-${Date.now()}`
-  }));
-  if (!created || !await persistCreatedHome(host2, created, title)) return null;
-  return created.storedId;
+  const base = `${mapRow.name} \u2014 chat ${stamp()}`;
+  let storedId = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const title = attempt === 0 ? base : `${base} #${attempt + 1}`;
+    const seed = globalThis.crypto?.randomUUID?.() ?? `mission-control-new-${projectId2}-${Date.now()}`;
+    const created = createdSession(await host2.request("session.create", {
+      title,
+      source: "desktop",
+      cwd: primaryPath,
+      cwd_explicit: true,
+      request_id: attempt === 0 ? seed : `${seed}-${attempt}`
+    }));
+    if (!created || !await persistCreatedHome(host2, created, title)) return null;
+    storedId = created.storedId;
+    if (storedId !== state.lastNewChat) break;
+  }
+  state.lastNewChat = storedId;
+  return storedId;
 }
 async function resolveHomeSession(host2, rest, projectId2) {
   if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) throw new Error("project map unavailable");
@@ -382,17 +394,33 @@ async function resolveHomeSession(host2, rest, projectId2) {
   if (saved?.home_session !== storedId) throw new Error("home chat link was not saved");
   return storedId;
 }
-async function submitToHome(host2, storedId, text) {
+async function submitToHome(host2, storedId, text, { attempts, stepMs }) {
   if (!host2.openSession || !host2.composer?.submit) return null;
   await host2.openSession(storedId, { awaitHydration: true });
-  if (!actsBeforeTheModel(text) && host2.composer.submit(storedId, text)) return "sent";
-  try {
-    if (await host2.composer.insertText?.(storedId, text, { mode: "block" })) {
+  if (!actsBeforeTheModel(text)) {
+    for (let attempt = 1; ; attempt += 1) {
+      let ack = false;
       try {
-        host2.composer.focus?.(storedId);
+        ack = host2.composer.submit(storedId, text);
       } catch {
+        break;
       }
-      return actsBeforeTheModel(text) ? "blocked" : "drafted";
+      if (ack) return "sent";
+      if (attempt >= attempts) break;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  }
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      if (await host2.composer.insertText?.(storedId, text, { mode: "block" })) {
+        try {
+          host2.composer.focus?.(storedId);
+        } catch {
+        }
+        return actsBeforeTheModel(text) ? "blocked" : "drafted";
+      }
+      if (attempt >= attempts) break;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
     }
   } catch {
   }
@@ -400,6 +428,8 @@ async function submitToHome(host2, storedId, text) {
 }
 function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
   let sendQueue = Promise.resolve();
+  const retry = { attempts: attempts ?? NEW_CHAT_ATTEMPTS, stepMs: stepMs ?? NEW_CHAT_STEP_MS };
+  const chatState = { lastNewChat: null };
   const resolveHome = (projectId2) => {
     if (!host2) return Promise.reject(new Error("no host"));
     return resolveHomeSession(host2, rest, projectId2);
@@ -412,7 +442,7 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
       const send = sendQueue.then(async () => {
         try {
           const storedId = await resolveHome(projectId2);
-          return await submitToHome(host2, storedId, text) ?? "failed";
+          return await submitToHome(host2, storedId, text, retry) ?? "failed";
         } catch {
           return "failed";
         }
@@ -426,7 +456,7 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
       if (!host2 || !host2.openSession) return Promise.resolve("nowhere");
       const open = sendQueue.then(async () => {
         try {
-          const storedId = target.kind === "session" ? nonEmpty(target.session) : target.kind === "home" ? await resolveHome(target.projectId) : await createProjectChat(host2, rest, target.projectId);
+          const storedId = target.kind === "session" ? nonEmpty(target.session) : target.kind === "home" ? await resolveHome(target.projectId) : await createProjectChat(host2, rest, target.projectId, chatState);
           if (!storedId) return "failed";
           await host2.openSession(storedId, { awaitHydration: true });
           return "opened";
