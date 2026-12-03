@@ -5,7 +5,7 @@
 // saved board into the composer the user is typing in (the installed half, review round 2: reattach-to-a-new-chat
 // has to be possible there).
 import { host, CHAT_EMPTY_AREA, TRANSCRIPT_DIRECTIVE_AREA } from "@hermes/plugin-sdk";
-import { BlockActions, composerActions, newChatActions, type Rest, type SendOptions } from "./host/actions";
+import { BlockActions, composerActions, newChatActions, type OpenTarget, type Rest, type SendOptions } from "./host/actions";
 import { projectHomeActions } from "./host/projectHomeActions";
 import { BlockTag } from "./host/BlockTag";
 import { LibraryEntry } from "./host/LibraryChrome";
@@ -46,6 +46,8 @@ export default {
     const sendOutside = (text: string, opts?: SendOptions) =>
       opts?.projectId ? projectHomes.send(text, opts) : newChatActions(host).send(text);
     const fillOutside = (text: string) => newChatActions(host).fill(text);
+    // Opening a chat is the host's wherever the board is drawn, so it is not routed by place.
+    const openChat = (target: OpenTarget) => projectHomes.open(target);
     ctx.register({
       id: "hermes-genui-tag",
       area: TRANSCRIPT_DIRECTIVE_AREA,
@@ -53,7 +55,7 @@ export default {
         name: "blocks",
         render: ({ attrs, sessionId, streaming }:
           { attrs: Record<string, string>; sessionId?: string; streaming: boolean }) => (
-          <BlockActions.Provider value={{ send, fill, outside: { send: sendOutside, fill: fillOutside },
+          <BlockActions.Provider value={{ send, fill, open: openChat, outside: { send: sendOutside, fill: fillOutside },
             rest, blockId: attrs?.id, sessionScope: sessionId }}>
             <BlockTag id={attrs?.id} streaming={Boolean(streaming)} load={load} />
           </BlockActions.Provider>

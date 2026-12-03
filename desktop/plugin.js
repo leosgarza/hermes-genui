@@ -165,6 +165,11 @@ function actsBeforeTheModel(message) {
 }
 
 // src/host/actions.ts
+var OPEN_WORDS = {
+  opened: "",
+  failed: "Could not open that chat \u2014 nothing was changed.",
+  nowhere: "No chat here."
+};
 var BlockActions = createContext({ send: async () => "nowhere", fill: () => {
 } });
 var CHAT_TRANSCRIPT_SELECTOR = '[data-slot="aui_thread-viewport"], [data-slot="aui_assistant-message-root"]';
@@ -317,43 +322,69 @@ async function persistCreatedHome(host2, session, title) {
   }));
   return result?.title === title && result.pending !== true;
 }
-async function resolveHomeSession(host2, rest, projectId2) {
+async function projectPrimaryPath(host2, desktopProject) {
+  const projectsResult = record(await host2.request("projects.list"));
+  const projects = Array.isArray(projectsResult?.projects) ? projectsResult.projects : [];
+  const project = projects.map(record).find((candidate) => candidate?.id === desktopProject) ?? null;
+  const folders = Array.isArray(project?.folders) ? project.folders.map(record) : [];
+  return nonEmpty(project?.primary_path) ?? nonEmpty(folders.find((folder) => folder?.is_primary)?.path) ?? nonEmpty(folders[0]?.path);
+}
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function stamp(now = /* @__PURE__ */ new Date()) {
+  const hour = now.getHours() % 12 || 12;
+  return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${String(now.getMinutes()).padStart(2, "0")} ${now.getHours() < 12 ? "AM" : "PM"}`;
+}
+async function createProjectChat(host2, rest, projectId2) {
   if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
   const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (!mapRow) return null;
+  const primaryPath = await projectPrimaryPath(host2, mapRow.desktop_project);
+  if (!primaryPath) return null;
+  const title = `${mapRow.name} \u2014 chat ${stamp()}`;
+  const created = createdSession(await host2.request("session.create", {
+    title,
+    source: "desktop",
+    cwd: primaryPath,
+    cwd_explicit: true,
+    request_id: globalThis.crypto?.randomUUID?.() ?? `mission-control-new-${projectId2}-${Date.now()}`
+  }));
+  if (!created || !await persistCreatedHome(host2, created, title)) return null;
+  return created.storedId;
+}
+async function resolveHomeSession(host2, rest, projectId2) {
+  if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
+  let mapRow;
+  try {
+    mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  } catch {
+    return null;
+  }
   if (!mapRow) return null;
   if (mapRow.home_session) return mapRow.home_session;
   const title = `${mapRow.name} \u2014 home`;
   const projectTree = await host2.request("projects.project_sessions", { project_id: mapRow.desktop_project });
   const existingHome = projectSessionId(projectTree, title, mapRow.desktop_project);
-  if (existingHome === void 0) return null;
+  if (existingHome === void 0) throw new Error("project chat list unavailable");
   let storedId = existingHome;
   if (!storedId) {
-    const projectsResult = record(await host2.request("projects.list"));
-    const projects = Array.isArray(projectsResult?.projects) ? projectsResult.projects : [];
-    const project = projects.map(record).find((candidate) => candidate?.id === mapRow.desktop_project) ?? null;
-    const folders = Array.isArray(project?.folders) ? project.folders.map(record) : [];
-    const primaryPath = nonEmpty(project?.primary_path) ?? nonEmpty(folders.find((folder) => folder?.is_primary)?.path) ?? nonEmpty(folders[0]?.path);
-    if (!primaryPath) return null;
+    const primaryPath = await projectPrimaryPath(host2, mapRow.desktop_project);
+    if (!primaryPath) throw new Error("project has no folder");
     const created = createdSession(await host2.request("session.create", {
       title,
       source: "desktop",
       cwd: primaryPath,
       cwd_explicit: true,
-      idempotency_key: `mission-control-home:${projectId2}`
+      request_id: `mission-control-home-${projectId2}`
     }));
-    if (!created || !await persistCreatedHome(host2, created, title)) return null;
+    if (!created || !await persistCreatedHome(host2, created, title)) throw new Error("home chat was not saved");
     storedId = created.storedId;
   }
-  try {
-    await rest(`/project-homes/${encodeURIComponent(projectId2)}`, {
-      method: "PUT",
-      body: { home_session: storedId }
-    });
-    const saved = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
-    if (saved?.home_session !== storedId) return null;
-  } catch {
-    return null;
-  }
+  await rest(`/project-homes/${encodeURIComponent(projectId2)}`, {
+    method: "PUT",
+    body: { home_session: storedId }
+  });
+  const saved = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (saved?.home_session !== storedId) throw new Error("home chat link was not saved");
   return storedId;
 }
 async function submitToHome(host2, storedId, text) {
@@ -376,7 +407,7 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
   let sendQueue = Promise.resolve();
   const resolveHome = (projectId2) => {
     if (!host2) return Promise.resolve(null);
-    return resolveHomeSession(host2, rest, projectId2).catch(() => null);
+    return resolveHomeSession(host2, rest, projectId2);
   };
   return {
     send(text, opts) {
@@ -384,9 +415,9 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
       const projectId2 = nonEmpty(opts?.projectId);
       if (!host2 || !projectId2 || !host2.openSession || !host2.composer?.submit) return fallback.send(text);
       const send = sendQueue.then(async () => {
-        const storedId = await resolveHome(projectId2);
-        if (!storedId) return fallback.send(text);
         try {
+          const storedId = await resolveHome(projectId2);
+          if (!storedId) return fallback.send(text);
           return await submitToHome(host2, storedId, text) ?? "failed";
         } catch {
           return "failed";
@@ -394,12 +425,29 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
       });
       sendQueue = send.then(() => void 0, () => void 0);
       return send;
+    },
+    /** Open a chat without sending anything: the project's home (made on first use), a new chat filed under the
+     *  project, or one saved chat. Shares the send queue — Desktop's openSession supersedes an earlier open. */
+    open(target) {
+      if (!host2 || !host2.openSession) return Promise.resolve("nowhere");
+      const open = sendQueue.then(async () => {
+        try {
+          const storedId = target.kind === "session" ? nonEmpty(target.session) : target.kind === "home" ? await resolveHome(target.projectId) : await createProjectChat(host2, rest, target.projectId);
+          if (!storedId) return "failed";
+          await host2.openSession(storedId, { awaitHydration: true });
+          return "opened";
+        } catch {
+          return "failed";
+        }
+      });
+      sendQueue = open.then(() => void 0, () => void 0);
+      return open;
     }
   };
 }
 
 // src/host/BlockTag.tsx
-import { useContext as useContext21, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef22, useState as useState30 } from "react";
+import { useContext as useContext21, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef22, useState as useState31 } from "react";
 
 // src/core/Blocks.tsx
 import { Component as ReactComponent, createContext as createContext5, Fragment as Fragment18, useContext as useContext17 } from "react";
@@ -433,7 +481,7 @@ function useSetWalk() {
 }
 
 // src/blocks/actions/Actions.tsx
-import { useContext as useContext2 } from "react";
+import { useContext as useContext2, useState as useState2 } from "react";
 
 // src/lib/Icon.tsx
 import { jsx as jsx2 } from "react/jsx-runtime";
@@ -490,22 +538,32 @@ function Icon({ name, size = 16, stroke = 2 }) {
 
 // src/blocks/actions/Actions.tsx
 import { jsx as jsx3, jsxs } from "react/jsx-runtime";
+function targetOf(a) {
+  if (a.open === "session" && a.session) return { kind: "session", session: a.session };
+  if ((a.open === "home" || a.open === "new") && a.projectId) return { kind: a.open, projectId: a.projectId };
+  return void 0;
+}
 function Actions({ items }) {
-  const { send } = useContext2(BlockActions);
-  return /* @__PURE__ */ jsx3("div", { className: "hb-actions", children: items.map((a, i) => /* @__PURE__ */ jsxs(
-    "button",
-    {
-      type: "button",
-      className: "hb-pill",
-      title: a.run,
-      onClick: () => a.projectId ? send(a.run, { projectId: a.projectId }) : send(a.run),
-      children: [
-        /* @__PURE__ */ jsx3(Icon, { name: "spark", size: 14, stroke: 2.2 }),
-        a.label
-      ]
-    },
-    i
-  )) });
+  const { send, open } = useContext2(BlockActions);
+  const [note, setNote] = useState2("");
+  const tap = (a) => {
+    const target = a.open ? targetOf(a) : void 0;
+    if (!a.open) {
+      const sent = a.projectId ? send(a.run, { projectId: a.projectId }) : send(a.run);
+      return void Promise.resolve(sent).then((result) => setNote(result === "failed" ? SENT_WORDS.failed : ""), () => {
+      });
+    }
+    if (!target || !open) return void setNote(OPEN_WORDS.nowhere);
+    setNote("");
+    open(target).then((result) => setNote(OPEN_WORDS[result]), () => setNote(OPEN_WORDS.failed));
+  };
+  return /* @__PURE__ */ jsxs("div", { className: "hb-actions", children: [
+    items.map((a, i) => /* @__PURE__ */ jsxs("button", { type: "button", className: "hb-pill", title: a.run, onClick: () => tap(a), children: [
+      /* @__PURE__ */ jsx3(Icon, { name: "spark", size: 14, stroke: 2.2 }),
+      a.label
+    ] }, i)),
+    note ? /* @__PURE__ */ jsx3("span", { className: "hb-note", role: "status", children: note }) : null
+  ] });
 }
 function Button({ label, run, url }) {
   const { send } = useContext2(BlockActions);
@@ -538,7 +596,13 @@ function readActions(raw, here) {
       here.at("items").at(i).drop(NO_SEND);
       return;
     }
-    items.push({ label, run });
+    const open = item?.open === "home" || item?.open === "new" || item?.open === "session" ? item.open : void 0;
+    const session = open === "session" && typeof item?.session === "string" && item.session.trim() ? item.session.trim().slice(0, 200) : void 0;
+    if (open === "session" && !session) {
+      here.at("items").at(i).drop("an open-a-chat button needs a session");
+      return;
+    }
+    items.push({ label, run, ...open ? { open } : {}, ...session ? { session } : {} });
   });
   if (!items.length) return here.drop("actions has no usable button");
   return { type: "actions", items: keepFirst(items, MAX_BUTTONS, here, "buttons") };
@@ -554,7 +618,7 @@ function readButton(raw, here) {
 }
 
 // src/blocks/atoms/Atoms.tsx
-import { useState as useState2 } from "react";
+import { useState as useState3 } from "react";
 
 // src/lib/locale.ts
 function userLocale() {
@@ -644,7 +708,7 @@ function LinkLine({ text, url }) {
   ] }) });
 }
 function Picture({ url, caption: caption2 }) {
-  const [failed, setFailed] = useState2(false);
+  const [failed, setFailed] = useState3(false);
   if (failed) return null;
   return /* @__PURE__ */ jsxs2("figure", { className: "hb-image", children: [
     /* @__PURE__ */ jsx5("img", { src: url, alt: caption2 ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setFailed(true) }),
@@ -727,7 +791,7 @@ function readBar(raw, here) {
 import { useMemo as useMemo5 } from "react";
 
 // src/core/blockState.ts
-import { createContext as createContext3, useContext as useContext3, useEffect, useRef, useState as useState3 } from "react";
+import { createContext as createContext3, useContext as useContext3, useEffect, useRef, useState as useState4 } from "react";
 
 // src/core/living-identity.ts
 var POSITIONAL_PATH = /^\d+(?:\.[A-Za-z_]+(?:\.\d+)*)*$/;
@@ -1334,7 +1398,7 @@ function useStoredValue(spec) {
   const byIdentity = transient ? idKey !== null : living2 && idKey !== null;
   const doorKey = byIdentity && idKey !== null ? kkey(idKey) : legacy;
   const touched = useRef(false);
-  const [value, setValue] = useState3(() => {
+  const [value, setValue] = useState4(() => {
     if (blockId === void 0 || idKey === null) return spec.initial();
     if (!byIdentity) return spec.initial();
     const held = peekStored(blockId, idKey);
@@ -2127,7 +2191,7 @@ function tryParse(formula) {
 }
 
 // src/blocks/chart/Chart.tsx
-import { useId, useMemo as useMemo4, useRef as useRef8, useState as useState10 } from "react";
+import { useId, useMemo as useMemo4, useRef as useRef8, useState as useState11 } from "react";
 
 // src/blocks/chart/layout.ts
 var COLUMNS_H = 210;
@@ -2421,10 +2485,10 @@ function spanNote(span, unit) {
 }
 
 // src/blocks/chart/useWidth.ts
-import { useLayoutEffect, useState as useState4 } from "react";
+import { useLayoutEffect, useState as useState5 } from "react";
 var UNMEASURED_WIDTH = 560;
 function useWidth(ref) {
-  const [width, setWidth] = useState4(0);
+  const [width, setWidth] = useState5(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -2469,7 +2533,7 @@ function pickKeys(n, at2, pick, rows2 = false, activate, held) {
 }
 
 // src/blocks/chart/ChartTip.tsx
-import { useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState5 } from "react";
+import { useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState6 } from "react";
 import { Fragment as Fragment2, jsx as jsx6, jsxs as jsxs3 } from "react/jsx-runtime";
 var GAP = 12;
 function tipPlace(x, y, tipWidth, tipHeight, boxWidth) {
@@ -2481,7 +2545,7 @@ function tipPlace(x, y, tipWidth, tipHeight, boxWidth) {
 }
 function ChartTip({ tip }) {
   const card = useRef2(null);
-  const [kept, setKept] = useState5(tip);
+  const [kept, setKept] = useState6(tip);
   if (tip && tip !== kept) setKept(tip);
   const shown = tip ?? kept;
   useLayoutEffect2(() => {
@@ -2904,7 +2968,7 @@ function Area({ bands, layout: layout2, colour }) {
 }
 
 // src/blocks/chart/HBarChart.tsx
-import { Fragment as Fragment3, useRef as useRef4, useState as useState6 } from "react";
+import { Fragment as Fragment3, useRef as useRef4, useState as useState7 } from "react";
 
 // src/blocks/chart/hbarLayout.ts
 function hbarSpan(spec) {
@@ -2922,9 +2986,9 @@ function hbarBarOf(v, span, zeroAt) {
 // src/blocks/chart/HBarChart.tsx
 import { Fragment as Fragment4, jsx as jsx13, jsxs as jsxs10 } from "react/jsx-runtime";
 function HBarChart({ spec }) {
-  const [tip, setTip] = useState6(null);
-  const [picked, setPicked] = useState6(null);
-  const [drill, setDrill] = useState6(null);
+  const [tip, setTip] = useState7(null);
+  const [picked, setPicked] = useState7(null);
+  const [drill, setDrill] = useState7(null);
   const drilled = useRef4(false);
   const box = useRef4(null);
   const tracks = useRef4([]);
@@ -3495,7 +3559,7 @@ function Treemap({ spec }) {
 }
 
 // src/blocks/chart/PieChart.tsx
-import { useRef as useRef5, useState as useState7 } from "react";
+import { useRef as useRef5, useState as useState8 } from "react";
 import { Fragment as Fragment5, jsx as jsx23, jsxs as jsxs20 } from "react/jsx-runtime";
 var BOX = 168;
 var C = BOX / 2;
@@ -3524,9 +3588,9 @@ function sliceColour(label, i) {
   return partColour(i);
 }
 function PieChart({ spec }) {
-  const [picked, setPicked] = useState7(null);
-  const [tip, setTip] = useState7(null);
-  const [drill, setDrill] = useState7(null);
+  const [picked, setPicked] = useState8(null);
+  const [tip, setTip] = useState8(null);
+  const [drill, setDrill] = useState8(null);
   const drilled = useRef5(false);
   const svg = useRef5(null);
   const box = spec.height ?? BOX;
@@ -3650,15 +3714,15 @@ function PieChart({ spec }) {
 }
 
 // src/blocks/chart/ScatterChart.tsx
-import { useMemo as useMemo2, useRef as useRef6, useState as useState8 } from "react";
+import { useMemo as useMemo2, useRef as useRef6, useState as useState9 } from "react";
 import { Fragment as Fragment6, jsx as jsx24, jsxs as jsxs21 } from "react/jsx-runtime";
 var PICK_RADIUS = 28;
 function ScatterChart({ spec }) {
   const plot = useRef6(null);
   const svg = useRef6(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState8(null);
-  const [drill, setDrill] = useState8(null);
+  const [hover, setHover] = useState9(null);
+  const [drill, setDrill] = useState9(null);
   const down = useRef6(null);
   const drilled = useRef6(false);
   const scales = useMemo2(() => chartScales(spec, null), [spec]);
@@ -3839,13 +3903,13 @@ function nameOf(spec, layout2) {
 }
 
 // src/blocks/chart/WaterfallChart.tsx
-import { useMemo as useMemo3, useRef as useRef7, useState as useState9 } from "react";
+import { useMemo as useMemo3, useRef as useRef7, useState as useState10 } from "react";
 import { jsx as jsx25, jsxs as jsxs22 } from "react/jsx-runtime";
 function WaterfallChart({ spec }) {
   const plot = useRef7(null);
   const svg = useRef7(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState9(null);
+  const [hover, setHover] = useState10(null);
   const layout2 = useMemo3(() => waterfallLayout(spec, width), [spec, width]);
   const tip = hover === null || !layout2.bars[hover] ? null : waterfallTip(spec, hover, layout2);
   const unit = spec.series[0]?.unit ?? spec.unit;
@@ -3985,8 +4049,8 @@ function XYChart({ spec }) {
   const plot = useRef8(null);
   const svg = useRef8(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState10(null);
-  const [drill, setDrill] = useState10(null);
+  const [hover, setHover] = useState11(null);
+  const [drill, setDrill] = useState11(null);
   const down = useRef8(null);
   const drilled = useRef8(false);
   const gid = useId().replace(/[^a-zA-Z0-9]/g, "");
@@ -5769,7 +5833,7 @@ function readState(raw, here) {
 }
 
 // src/blocks/flip/Flip.tsx
-import { useState as useState11 } from "react";
+import { useState as useState12 } from "react";
 
 // src/blocks/flip/columns.ts
 function flipColumns(cards) {
@@ -5781,7 +5845,7 @@ function flipColumns(cards) {
 // src/blocks/flip/Flip.tsx
 import { jsx as jsx38, jsxs as jsxs35 } from "react/jsx-runtime";
 function Flip({ title, cards }) {
-  const [turned, setTurned] = useState11(() => cards.map(() => false));
+  const [turned, setTurned] = useState12(() => cards.map(() => false));
   const toggle = (i) => setTurned((was) => was.map((t, k) => k === i ? !t : t));
   const tall = cards.some((c) => c.image);
   return /* @__PURE__ */ jsxs35("div", { className: "hb-flip", children: [
@@ -5797,7 +5861,7 @@ function Flip({ title, cards }) {
   ] });
 }
 function Card3({ card, place: place2, turned, onTurn }) {
-  const [photoFailed, setPhotoFailed] = useState11(false);
+  const [photoFailed, setPhotoFailed] = useState12(false);
   const photo = card.image && !photoFailed ? card.image : void 0;
   const label = turned ? `${card.front}: ${card.back}` : `${card.front}, tap to see the answer`;
   return /* @__PURE__ */ jsx38("button", { type: "button", className: "hb-flip-card", onClick: onTurn, "aria-pressed": turned, "aria-label": label, children: /* @__PURE__ */ jsxs35("span", { className: turned ? "hb-flip-inner hb-flip-turned" : "hb-flip-inner", children: [
@@ -5837,7 +5901,7 @@ function readFlip(raw, here) {
 }
 
 // src/blocks/flow/Flow.tsx
-import { Fragment as Fragment9, useId as useId4, useLayoutEffect as useLayoutEffect3, useMemo as useMemo6, useRef as useRef9, useState as useState12 } from "react";
+import { Fragment as Fragment9, useId as useId4, useLayoutEffect as useLayoutEffect3, useMemo as useMemo6, useRef as useRef9, useState as useState13 } from "react";
 
 // src/lib/motion.ts
 import { createContext as createContext4, useContext as useContext9 } from "react";
@@ -5935,7 +5999,7 @@ function Flow({ id, title, direction, nodes, groups = [] }) {
   const packet = useRef9(null);
   const boxes = useRef9([]);
   const width = useWidth(box);
-  const [open, setOpen] = useState12(null);
+  const [open, setOpen] = useState13(null);
   const walk = useWalk(id);
   const steps = walk?.steps ?? NO_STEPS;
   const target = useMemo6(() => flowState(nodes, groups, steps, walk?.at ?? 0), [nodes, groups, steps, walk?.at]);
@@ -5992,7 +6056,7 @@ function Counter({ layer, count: count2 }) {
   return /* @__PURE__ */ jsx39("span", { className: "hb-chip hb-chip-soft hb-flow-count", children: layer ? `layer ${layer} of ${count2}` : `\xD7 ${count2}` });
 }
 function useTravel(walk, nodes, groups, target, packet, boxes, frame) {
-  const [travelling, setTravelling] = useState12(null);
+  const [travelling, setTravelling] = useState13(null);
   const less = useLessMotion();
   useLayoutEffect3(() => {
     const step = walk && walk.from !== null && walk.at === walk.from + 1 ? walk.steps[walk.at] : void 0;
@@ -6525,7 +6589,7 @@ function Pills({ field, value, onChange }) {
 }
 
 // src/blocks/heatmap/Heatmap.tsx
-import { Fragment as Fragment11, useState as useState13 } from "react";
+import { Fragment as Fragment11, useState as useState14 } from "react";
 
 // src/blocks/heatmap/heatmapColour.ts
 var FAINT = 10;
@@ -6571,7 +6635,7 @@ function cellText(value, unit) {
 import { jsx as jsx41, jsxs as jsxs38 } from "react/jsx-runtime";
 var SHOW_NUMBERS_UP_TO = 6;
 function Heatmap({ title, rows: rows2, cols, values, unit, scale }) {
-  const [picked, setPicked] = useState13(null);
+  const [picked, setPicked] = useState14(null);
   const range = rangeOf(values);
   const numbersInCells = cols.length <= SHOW_NUMBERS_UP_TO;
   return /* @__PURE__ */ jsxs38("div", { className: "hb-card hb-heatmap", children: [
@@ -6669,7 +6733,7 @@ function scaleOf(asked, values) {
 }
 
 // src/blocks/images/Images.tsx
-import { useEffect as useEffect3, useRef as useRef10, useState as useState14 } from "react";
+import { useEffect as useEffect3, useRef as useRef10, useState as useState15 } from "react";
 
 // src/blocks/images/localImage.ts
 var MAX_PATH = 500;
@@ -6707,9 +6771,9 @@ function readGeneratedImageDataUrl(path) {
 import { jsx as jsx42, jsxs as jsxs39 } from "react/jsx-runtime";
 var GRID_FROM = 4;
 function Images({ block }) {
-  const [failed, setFailed] = useState14(/* @__PURE__ */ new Set());
-  const [dataUrls, setDataUrls] = useState14({});
-  const [open, setOpen] = useState14(null);
+  const [failed, setFailed] = useState15(/* @__PURE__ */ new Set());
+  const [dataUrls, setDataUrls] = useState15({});
+  const [open, setOpen] = useState15(null);
   const srcOf = (p) => isGeneratedImagePath(p.url) ? dataUrls[p.url] : p.url;
   const fail = (url) => setFailed((before) => new Set(before).add(url));
   const asked = useRef10(/* @__PURE__ */ new Set());
@@ -6936,7 +7000,7 @@ function readStat(raw, here) {
 }
 
 // src/blocks/layout/Containers.tsx
-import { isValidElement as isValidElement2, useState as useState15 } from "react";
+import { isValidElement as isValidElement2, useState as useState16 } from "react";
 
 // src/core/drawSlot.tsx
 import { isValidElement, useLayoutEffect as useLayoutEffect4, useRef as useRef11 } from "react";
@@ -7000,7 +7064,7 @@ function Columns({ children }) {
   return /* @__PURE__ */ jsx45("div", { className: "hb-columns", children: children.map((child, i) => /* @__PURE__ */ jsx45("div", { className: "hb-column", children: child }, cellKey(child, i))) });
 }
 function Section({ title, collapsed, children }) {
-  const [open, setOpen] = useState15(!collapsed);
+  const [open, setOpen] = useState16(!collapsed);
   if (!collapsed) {
     return /* @__PURE__ */ jsxs41("div", { className: "hb-card hb-section", children: [
       title && /* @__PURE__ */ jsx45("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx45(InlineText, { text: title }) }),
@@ -7202,7 +7266,7 @@ function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
 }
 
 // src/blocks/list/List.tsx
-import { useContext as useContext11, useState as useState16 } from "react";
+import { useContext as useContext11, useState as useState17 } from "react";
 
 // src/blocks/list/rowAvatar.ts
 var AVATAR_COLOURS = [1, 3, 8, 4, 6];
@@ -7239,7 +7303,7 @@ function List({ title, ranked, items, max }) {
 }
 function ListRow({ item, rank, ceiling }) {
   const { send } = useContext11(BlockActions);
-  const [photoFailed, setPhotoFailed] = useState16(false);
+  const [photoFailed, setPhotoFailed] = useState17(false);
   const lead = rowLead(item, rank !== null, photoFailed);
   const width = ceiling > 0 ? Math.max(0, Math.min(1, (item.bar ?? 0) / ceiling)) * 100 : 0;
   const body = /* @__PURE__ */ jsxs43(Fragment12, { children: [
@@ -7286,10 +7350,10 @@ function Chevron() {
 }
 
 // src/blocks/layers/Layers.tsx
-import { useEffect as useEffect5, useRef as useRef13, useState as useState18 } from "react";
+import { useEffect as useEffect5, useRef as useRef13, useState as useState19 } from "react";
 
 // src/lib/canvas.ts
-import { useEffect as useEffect4, useState as useState17 } from "react";
+import { useEffect as useEffect4, useState as useState18 } from "react";
 function fitCanvas(canvas, height) {
   const ctx = canvas.getContext?.("2d");
   if (!ctx) return null;
@@ -7309,7 +7373,7 @@ function colourOf2(el, token) {
   return colour;
 }
 function useTheme() {
-  const [version2, setVersion] = useState17(0);
+  const [version2, setVersion] = useState18(0);
   useEffect4(() => {
     const bump = () => setVersion((v) => v + 1);
     const watcher = typeof MutationObserver === "undefined" ? null : new MutationObserver(bump);
@@ -7396,8 +7460,8 @@ function Layers({ title, caption: caption2, layers }) {
   const canvas = useRef13(null);
   const shapes = useRef13([]);
   const drag = useRef13(null);
-  const [at2, setAt] = useState18(0);
-  const [yaw, setYaw] = useState18(START_YAW);
+  const [at2, setAt] = useState19(0);
+  const [yaw, setYaw] = useState19(START_YAW);
   const open = useOpening(at2, layers.length);
   const width = useWidth(canvas);
   const theme = useTheme();
@@ -7487,7 +7551,7 @@ function Layers({ title, caption: caption2, layers }) {
   ] });
 }
 function useOpening(at2, n) {
-  const [open, setOpen] = useState18(() => Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0));
+  const [open, setOpen] = useState19(() => Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0));
   const now = useRef13(open);
   now.current = open;
   const less = useLessMotion();
@@ -8051,7 +8115,7 @@ function readPile(p, names, here) {
 }
 
 // src/blocks/simulate/Simulate.tsx
-import { useEffect as useEffect7, useMemo as useMemo7, useRef as useRef16, useState as useState19 } from "react";
+import { useEffect as useEffect7, useMemo as useMemo7, useRef as useRef16, useState as useState20 } from "react";
 
 // src/blocks/source/Source.tsx
 import { jsx as jsx51, jsxs as jsxs47 } from "react/jsx-runtime";
@@ -8264,8 +8328,8 @@ function Simulate(block) {
     revive: (saved) => saved === "dots" || saved === "chart" ? saved : null,
     stored: (value) => value
   });
-  const [at2, setAt] = useState19(time.to);
-  const [playing, setPlaying] = useState19(false);
+  const [at2, setAt] = useState20(time.to);
+  const [playing, setPlaying] = useState20(false);
   const trees = useMemo7(() => piles.map((p) => parseFormula(p.formula)), [piles]);
   const names = useMemo7(() => new Map([...fixed, ...sliders]), [fixed, sliders]);
   const times = useMemo7(() => timesOf(time.to, time.step), [time]);
@@ -8457,11 +8521,11 @@ function readHolds(raw, here) {
 }
 
 // src/blocks/steps/Steps.tsx
-import { useEffect as useEffect8, useRef as useRef17, useState as useState20 } from "react";
+import { useEffect as useEffect8, useRef as useRef17, useState as useState21 } from "react";
 import { jsx as jsx55, jsxs as jsxs51 } from "react/jsx-runtime";
 function Steps({ title, for: flow, items }) {
-  const [at2, setAt] = useState20(0);
-  const [failed, setFailed] = useState20(() => /* @__PURE__ */ new Set());
+  const [at2, setAt] = useState21(0);
+  const [failed, setFailed] = useState21(() => /* @__PURE__ */ new Set());
   const setWalk = useSetWalk();
   const before = useRef17(null);
   const step = items[at2];
@@ -8806,10 +8870,10 @@ function isIndex(n, length) {
 }
 
 // src/blocks/table/Table.tsx
-import { useState as useState22 } from "react";
+import { useState as useState23 } from "react";
 
 // src/blocks/table/StructuredTable.tsx
-import { useContext as useContext12, useMemo as useMemo8, useRef as useRef18, useState as useState21 } from "react";
+import { useContext as useContext12, useMemo as useMemo8, useRef as useRef18, useState as useState22 } from "react";
 
 // src/blocks/table/sort.ts
 var GAP2 = "\u2013";
@@ -8965,10 +9029,10 @@ function sendLabel(chosen) {
   return chosen ? "Send" : "Select";
 }
 function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, page, aggregates, interactive }) {
-  const [query, setQuery] = useState21("");
-  const [at2, setAt] = useState21(page);
-  const [picked, setPicked] = useState21([]);
-  const [answer, setAnswer] = useState21(null);
+  const [query, setQuery] = useState22("");
+  const [at2, setAt] = useState22(page);
+  const [picked, setPicked] = useState22([]);
+  const [answer, setAnswer] = useState22(null);
   const taps = useRef18(0);
   const { send } = useContext12(BlockActions);
   const live = livePicks(rows2, columns, picked);
@@ -9106,7 +9170,7 @@ var MINI_BARS_FROM = 3;
 function Table(props) {
   if ("structured" in props && props.structured) return /* @__PURE__ */ jsx58(StructuredTable, { ...props });
   const { columns, rows: rows2, highlight, caption: caption2 } = props;
-  const [sort, setSort] = useState22(null);
+  const [sort, setSort] = useState23(null);
   const order = sortedOrder(rows2, sort);
   const bestRow = highlight && "row" in highlight ? highlight.row : -1;
   const bestColumn = highlight && "column" in highlight ? highlight.column : -1;
@@ -9218,7 +9282,7 @@ function readTile(item) {
 }
 
 // src/blocks/tiles/Tiles.tsx
-import { useContext as useContext13, useState as useState23 } from "react";
+import { useContext as useContext13, useState as useState24 } from "react";
 import { Fragment as Fragment15, jsx as jsx59, jsxs as jsxs55 } from "react/jsx-runtime";
 var WASHES = [1, 4, 8, 3, 6];
 function Tiles({ items }) {
@@ -9231,7 +9295,7 @@ function tapOf(tile, send, fill) {
 }
 function Tile({ tile, wash }) {
   const { send, fill } = useContext13(BlockActions);
-  const [photoFailed, setPhotoFailed] = useState23(false);
+  const [photoFailed, setPhotoFailed] = useState24(false);
   const tap = tapOf(tile, send, fill);
   const colour = `var(--hb-chart-${wash})`;
   const content = /* @__PURE__ */ jsxs55(Fragment15, { children: [
@@ -9372,11 +9436,11 @@ function readBriefing(raw, here) {
 }
 
 // src/blocks/prepared/Prepared.tsx
-import { useContext as useContext14, useState as useState24 } from "react";
+import { useContext as useContext14, useState as useState25 } from "react";
 import { jsx as jsx61, jsxs as jsxs57 } from "react/jsx-runtime";
 function IdeaCard({ idea, group }) {
   const { fill } = useContext14(BlockActions);
-  const [broken, setBroken] = useState24(false);
+  const [broken, setBroken] = useState25(false);
   return /* @__PURE__ */ jsxs57("button", { type: "button", className: "hb-prep-idea", onClick: () => fill(`Tell me more about ${idea.title} for ${group}`), children: [
     !broken && /* @__PURE__ */ jsx61("img", { src: idea.photo, alt: "", loading: "lazy", onError: () => setBroken(true) }),
     /* @__PURE__ */ jsxs57("span", { className: "hb-prep-cap", children: [
@@ -9491,7 +9555,7 @@ function readTracker(raw, here) {
 }
 
 // src/blocks/tracker/Tracker.tsx
-import { useContext as useContext15, useEffect as useEffect9, useState as useState25 } from "react";
+import { useContext as useContext15, useEffect as useEffect9, useState as useState26 } from "react";
 import { Fragment as Fragment17, jsx as jsx62, jsxs as jsxs58 } from "react/jsx-runtime";
 var VIEW_KEY = "hermes-genui.tracker.view";
 var SEEN_KEY = "hermes-genui.tracker.handled";
@@ -9566,9 +9630,9 @@ function RowView({ row, onReopen }) {
 }
 function Tracker({ need, handled }) {
   const { rest } = useContext15(BlockActions);
-  const [view, setView] = useState25(() => stored2(VIEW_KEY) === "done" ? "done" : "need");
-  const [reopened, setReopened] = useState25([]);
-  const [pulse, setPulse] = useState25(false);
+  const [view, setView] = useState26(() => stored2(VIEW_KEY) === "done" ? "done" : "need");
+  const [reopened, setReopened] = useState26([]);
+  const [pulse, setPulse] = useState26(false);
   const rows2 = handled.filter((r) => !reopened.includes(r.id));
   useEffect9(() => {
     const before = Number(stored2(SEEN_KEY));
@@ -9683,12 +9747,12 @@ var REGISTRY = {
 };
 
 // src/core/FollowUps.tsx
-import { useContext as useContext16, useRef as useRef19, useState as useState26 } from "react";
+import { useContext as useContext16, useRef as useRef19, useState as useState27 } from "react";
 import { jsx as jsx65, jsxs as jsxs60 } from "react/jsx-runtime";
 var PENDING_WORD = "Pending\u2026";
 function FollowUps({ items, place: place2 }) {
   const { send } = useContext16(BlockActions);
-  const [said, setSaid] = useState26(null);
+  const [said, setSaid] = useState27(null);
   const taps = useRef19(0);
   const cls = ["hb-followups"];
   if (place2 === "center") cls.push("hb-followups-center");
@@ -10126,7 +10190,7 @@ function subscribe(id, cb) {
 }
 
 // src/core/LivingBoards.tsx
-import { useContext as useContext18, useEffect as useEffect10, useState as useState27 } from "react";
+import { useContext as useContext18, useEffect as useEffect10, useState as useState28 } from "react";
 import { jsx as jsx67, jsxs as jsxs62 } from "react/jsx-runtime";
 var HISTORY_SHOWN = 4;
 function LiveRow({ id, version: version2, updatedAt, links, viewing, onShow, canReach }) {
@@ -10164,7 +10228,7 @@ function LiveRow({ id, version: version2, updatedAt, links, viewing, onShow, can
   ] });
 }
 function LinkChip({ link }) {
-  const [open, setOpen] = useState27(false);
+  const [open, setOpen] = useState28(false);
   return /* @__PURE__ */ jsxs62("div", { className: "hb-link", children: [
     /* @__PURE__ */ jsx67(
       "button",
@@ -10183,7 +10247,7 @@ function LinkChip({ link }) {
 function LinkedBoard({ link }) {
   const actions = useContext18(BlockActions);
   const rest = actions.rest;
-  const [board, setBoard] = useState27("loading");
+  const [board, setBoard] = useState28("loading");
   useEffect10(() => {
     if (!rest) {
       setBoard(null);
@@ -10244,7 +10308,7 @@ function LivePointer({ id, address }) {
 }
 
 // src/host/LibraryChrome.tsx
-import { useCallback as useCallback2, useContext as useContext19, useEffect as useEffect11, useRef as useRef20, useState as useState28 } from "react";
+import { useCallback as useCallback2, useContext as useContext19, useEffect as useEffect11, useRef as useRef20, useState as useState29 } from "react";
 
 // src/host/tabbable.ts
 function tabbableIn(root) {
@@ -10308,16 +10372,16 @@ function useLibraryChrome(args) {
   const actions = useContext19(BlockActions);
   const rest = actions.rest;
   const valid = typeof args.id === "string" && ID_PATTERN.test(args.id);
-  const [entries2, setEntries] = useState28(null);
-  const [pinned, setPinned] = useState28(false);
-  const [said, setSaid] = useState28(null);
-  const [open, setOpen] = useState28(false);
-  const [view, setView] = useState28({ kind: "list" });
-  const [opened, setOpened] = useState28(null);
-  const [openedSaid, setOpenedSaid] = useState28(null);
-  const [editing, setEditing] = useState28(null);
-  const [draft, setDraft] = useState28("");
-  const [attached, setAttached] = useState28(null);
+  const [entries2, setEntries] = useState29(null);
+  const [pinned, setPinned] = useState29(false);
+  const [said, setSaid] = useState29(null);
+  const [open, setOpen] = useState29(false);
+  const [view, setView] = useState29({ kind: "list" });
+  const [opened, setOpened] = useState29(null);
+  const [openedSaid, setOpenedSaid] = useState29(null);
+  const [editing, setEditing] = useState29(null);
+  const [draft, setDraft] = useState29("");
+  const [attached, setAttached] = useState29(null);
   const pinRef = useRef20(null);
   const askedOnce = useRef20(false);
   const libRef = useRef20(null);
@@ -10701,7 +10765,7 @@ function IconClose() {
 }
 
 // src/host/ExportChrome.tsx
-import { useContext as useContext20, useEffect as useEffect12, useLayoutEffect as useLayoutEffect5, useRef as useRef21, useState as useState29 } from "react";
+import { useContext as useContext20, useEffect as useEffect12, useLayoutEffect as useLayoutEffect5, useRef as useRef21, useState as useState30 } from "react";
 
 // src/lib/csv.ts
 function csvCell(value) {
@@ -11079,15 +11143,15 @@ function cornerOf(block, tag) {
 function useExportChrome(args) {
   const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost, expanded = false } = args;
   const actions = useContext20(BlockActions);
-  const [found, setFound] = useState29([]);
+  const [found, setFound] = useState30([]);
   const foundRef = useRef21([]);
-  const [pending, setPending] = useState29(false);
+  const [pending, setPending] = useState30(false);
   const pendingRef = useRef21(false);
-  const [lit, setLit] = useState29(null);
-  const [said, setSaid] = useState29(null);
-  const [open, setOpen] = useState29(false);
+  const [lit, setLit] = useState30(null);
+  const [said, setSaid] = useState30(null);
+  const [open, setOpen] = useState30(false);
   const menuEpoch = useRef21(0);
-  const [failed, setFailed] = useState29(null);
+  const [failed, setFailed] = useState30(null);
   const menuButtonRef = useRef21(null);
   const menuRef = useRef21(null);
   function scan() {
@@ -11429,9 +11493,9 @@ function BlockTag({ id, streaming, load }) {
   const actions = useContext21(BlockActions);
   const routed = routeByPlace(actions, () => tagRef.current);
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
-  const [state, setState] = useState30({ kind: "loading" });
-  const [viewing, setViewing] = useState30(null);
-  const [expanded, setExpanded] = useState30(false);
+  const [state, setState] = useState31({ kind: "loading" });
+  const [viewing, setViewing] = useState31(null);
+  const [expanded, setExpanded] = useState31(false);
   const hostRef = useRef22(null);
   const expandRef = useRef22(null);
   const closeRef = useRef22(null);
@@ -11440,11 +11504,11 @@ function BlockTag({ id, streaming, load }) {
   const previousId = useRef22(id);
   const self = useRef22(null);
   if (self.current === null) self.current = { token: /* @__PURE__ */ Symbol("hb-tag") };
-  const [role, setRole] = useState30("unknown");
-  const [refresh, setRefresh] = useState30(0);
+  const [role, setRole] = useState31("unknown");
+  const [refresh, setRefresh] = useState31(0);
   const [, force] = useReducer((x) => x + 1, 0);
-  const [live, setLive] = useState30({});
-  const [hintAt, setHintAt] = useState30(0);
+  const [live, setLive] = useState31({});
+  const [hintAt, setHintAt] = useState31(0);
   const versionRef = useRef22(null);
   const restRef = useRef22(actions.rest);
   const swapArmed = useRef22(null);
@@ -11877,7 +11941,7 @@ function IconClose2() {
 }
 
 // src/live/DashboardView.tsx
-import { useCallback as useCallback3, useEffect as useEffect14, useRef as useRef23, useState as useState31 } from "react";
+import { useCallback as useCallback3, useEffect as useEffect14, useRef as useRef23, useState as useState32 } from "react";
 
 // src/live/RefreshBar.tsx
 import { jsx as jsx71, jsxs as jsxs66 } from "react/jsx-runtime";
@@ -11944,8 +12008,8 @@ function signature(ids) {
   return (h >>> 0).toString(36);
 }
 function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, refreshLabel = "Snapshot" }) {
-  const [board, setBoard] = useState31(null);
-  const [missing, setMissing] = useState31(false);
+  const [board, setBoard] = useState32(null);
+  const [missing, setMissing] = useState32(false);
   const live = useRef23(false);
   const lastTicks = useRef23({});
   const reload = useCallback3(async () => {
@@ -13468,7 +13532,7 @@ var phases_default = `/* Phases: a path of step nodes, joined by connectors, eac
 var streak_default = "/* Streak */\n.hb-streak { padding: 0; overflow: hidden; }\n.hb-streak-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; }\n.hb-streak-label {\n  font-size: 12px;\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--hb-accent-ink);\n}\n.hb-streak-count {\n  font-size: 32px;\n  line-height: 38px;\n  font-weight: 800;\n  letter-spacing: -0.03em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-streak-count span { text-transform: capitalize; }\n.hb-streak-medal {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 56px;\n  height: 56px;\n  margin-left: auto;\n  border-radius: 999px;\n  color: #fff;\n  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--hb-chart-2) 45%, #fff), var(--hb-chart-2) 55%,\n    color-mix(in srgb, var(--hb-chart-2) 75%, #000));\n  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--hb-chart-2) 70%, transparent);\n}\n.hb-streak-week { display: grid; padding: 12px 8px; border-top: 1px solid var(--hb-line); }\n.hb-streak-day { display: flex; flex-direction: column; align-items: center; gap: 6px; }\n.hb-streak-day-label { font-size: 12.5px; color: var(--hb-muted); }\n.hb-streak-done {\n  display: grid;\n  place-items: center;\n  width: 32px;\n  height: 32px;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n}\n.hb-streak-date {\n  display: grid;\n  place-items: center;\n  width: 32px;\n  height: 32px;\n  font-size: 16px;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-streak-dot { width: 4px; height: 4px; border-radius: 999px; }\n.hb-streak-today .hb-streak-day-label, .hb-streak-today .hb-streak-date { font-weight: 700; color: var(--hb-ink); }\n.hb-streak-today .hb-streak-dot { background: var(--hb-ink-2); }\n";
 
 // src/blocks/actions/actions.css
-var actions_default = "/* A row of pill buttons (the pills themselves are in styles/shared.css). */\n.hb-actions { display: flex; flex-wrap: wrap; gap: 8px; }\n";
+var actions_default = "/* A row of pill buttons (the pills themselves are in styles/shared.css). */\n.hb-actions { display: flex; flex-wrap: wrap; gap: 8px; }\n.hb-actions .hb-note { align-self: center; font-size: 12px; opacity: 0.75; }\n";
 
 // src/blocks/tiles/tiles.css
 var tiles_default = "/* Tiles: cover cards. Every card keeps the cover shape \u2014 its height comes from its aspect-ratio, never from the\n   text, so rows stay even however long a reason is. The reason reads in up to three lines (the reader cuts it to\n   about 120 characters between words), in full white with a shadow. The installed full-bleed scrim (live parity:\n   the bottom-weighted fade over the whole photo) sits under the caption, whose own localized darkening keeps the\n   at-a-glance reason legible. */\n.hb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }\n.hb-tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1.05;\n  margin: 0;\n  padding: 0;\n  overflow: hidden;\n  border: 0;\n  border-radius: 20px;\n  color: #fff;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: transform 0.15s var(--hb-ease-out);\n}\n.hb-tile:hover { transform: translateY(-1px); }\n.hb-tile:active { transform: scale(0.98); }\n.hb-tile:disabled { cursor: default; transform: none; }\n.hb-tile-static { cursor: default; }\n.hb-tile-static:hover,\n.hb-tile-static:active { transform: none; }\n.hb-tile:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\n/* The installed scrim, verbatim (live parity): a bottom-weighted full-bleed fade \u2014 clear over the photo's top,\n   deep under the caption \u2014 exactly the rule the live bundle carried. */\n.hb-tile-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, rgba(12, 8, 24, 0.5) 65%, rgba(12, 8, 24, 0.88) 100%); }\n.hb-tile-icon {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.22);\n  backdrop-filter: blur(8px);\n}\n/* The scrim pair: the installed full-bleed fade (.hb-tile-shade, live parity) sits over the photo, and the\n   caption block darkens behind the text on top of it \u2014 so a three-line reason reads at a glance even on a\n   bright sky, and the title is already covered by the shade's lower half. */\n.hb-tile-text {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 30px 12px 12px 14px;\n  background: linear-gradient(180deg, rgba(12, 8, 24, 0) 0%, rgba(12, 8, 24, 0.46) 34%, rgba(12, 8, 24, 0.72) 100%);\n}\n.hb-tile-title { font-size: 15.5px; line-height: 20px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }\n.hb-tile-subtitle {\n  display: -webkit-box;\n  -webkit-line-clamp: 3;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 12.5px;\n  line-height: 16px;\n  color: #fff;\n  text-shadow: 0 1px 2px rgba(12, 8, 24, 0.55);\n}\n@media (prefers-reduced-motion: reduce) {\n  .hb-tile { transition: none; }\n}\n";
@@ -13686,6 +13750,7 @@ var plugin_default = {
     const fill = (text) => composerActions(host?.composer).fill(text);
     const sendOutside = (text, opts) => opts?.projectId ? projectHomes.send(text, opts) : newChatActions(host).send(text);
     const fillOutside = (text) => newChatActions(host).fill(text);
+    const openChat = (target) => projectHomes.open(target);
     ctx.register({
       id: "hermes-genui-tag",
       area: TRANSCRIPT_DIRECTIVE_AREA,
@@ -13694,6 +13759,7 @@ var plugin_default = {
         render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx74(BlockActions.Provider, { value: {
           send,
           fill,
+          open: openChat,
           outside: { send: sendOutside, fill: fillOutside },
           rest,
           blockId: attrs?.id,

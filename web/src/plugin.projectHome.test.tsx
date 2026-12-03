@@ -115,7 +115,7 @@ describe("Mission Control project-home buttons", () => {
       source: "desktop",
       cwd: "/Users/leocadiogarza/Projects/GOS-ai",
       cwd_explicit: true,
-      idempotency_key: `mission-control-home:${PROJECT_ID}`,
+      request_id: `mission-control-home-${PROJECT_ID}`,
     }));
     expect(fakeHost.request).toHaveBeenCalledWith("session.title", {
       session_id: "runtime-project-home",
@@ -294,12 +294,14 @@ describe("Mission Control project-home buttons", () => {
     const { ctx, map } = mountBoard("page", "valid", PROJECT_ID, undefined, true);
 
     await tap();
-    await waitFor(() => expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", RUN));
+    // A mapped project whose home cannot be saved says so; it never drops the text into an unfiled blank chat.
+    expect((await screen.findByRole("status")).textContent).toContain("Send failed");
 
     expect(map.home_session).toBeNull();
     expect(fakeHost.openSession).not.toHaveBeenCalled();
     expect(fakeHost.composer!.submit).not.toHaveBeenCalled();
-    expect(fakeHost.newChat).toHaveBeenCalledTimes(1);
+    expect(fakeHost.composer!.setDraft).not.toHaveBeenCalled();
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
     expect(ctx.rest.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(true);
   });
 
@@ -307,11 +309,12 @@ describe("Mission Control project-home buttons", () => {
     const { ctx, map } = mountBoard("page", "stale");
 
     await tap();
-    await waitFor(() => expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", RUN));
+    expect((await screen.findByRole("status")).textContent).toContain("Send failed");
 
     expect(map.home_session).toBe(HOME_SESSION);
     expect(fakeHost.openSession).not.toHaveBeenCalled();
-    expect(fakeHost.newChat).toHaveBeenCalledTimes(1);
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
+    expect(fakeHost.composer!.setDraft).not.toHaveBeenCalled();
     const mapCalls = ctx.rest.mock.calls.filter(([path]) => path === `/project-homes/${PROJECT_ID}`);
     expect(mapCalls.some(([, init]) => init?.method === "PUT")).toBe(true);
     expect(mapCalls.some(([, init]) => init?.method !== "PUT")).toBe(true);
