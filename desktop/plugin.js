@@ -338,30 +338,22 @@ function stamp(now = /* @__PURE__ */ new Date()) {
   const second = String(now.getSeconds()).padStart(2, "0");
   return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${minute}:${second} ${now.getHours() < 12 ? "AM" : "PM"}`;
 }
-async function createProjectChat(host2, rest, projectId2, state) {
+async function createProjectChat(host2, rest, projectId2) {
   if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
   const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
   if (!mapRow) return null;
   const primaryPath = await projectPrimaryPath(host2, mapRow.desktop_project);
   if (!primaryPath) return null;
-  const base = `${mapRow.name} \u2014 chat ${stamp()}`;
-  let storedId = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const title = attempt === 0 ? base : `${base} #${attempt + 1}`;
-    const seed = globalThis.crypto?.randomUUID?.() ?? `mission-control-new-${projectId2}-${Date.now()}`;
-    const created = createdSession(await host2.request("session.create", {
-      title,
-      source: "desktop",
-      cwd: primaryPath,
-      cwd_explicit: true,
-      request_id: attempt === 0 ? seed : `${seed}-${attempt}`
-    }));
-    if (!created || !await persistCreatedHome(host2, created, title)) return null;
-    storedId = created.storedId;
-    if (storedId !== state.lastNewChat) break;
-  }
-  state.lastNewChat = storedId;
-  return storedId;
+  const nonce = globalThis.crypto?.randomUUID?.();
+  if (!nonce) return null;
+  const title = `${mapRow.name} \u2014 chat ${stamp()} \xB7 ${nonce}`;
+  const created = createdSession(await host2.request("session.create", {
+    source: "desktop",
+    cwd: primaryPath,
+    cwd_explicit: true,
+    request_id: nonce
+  }));
+  return created && await persistCreatedHome(host2, created, title) ? created.storedId : null;
 }
 async function resolveHomeSession(host2, rest, projectId2) {
   if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) throw new Error("project map unavailable");
@@ -429,7 +421,6 @@ async function submitToHome(host2, storedId, text, { attempts, stepMs }) {
 function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
   let sendQueue = Promise.resolve();
   const retry = { attempts: attempts ?? NEW_CHAT_ATTEMPTS, stepMs: stepMs ?? NEW_CHAT_STEP_MS };
-  const chatState = { lastNewChat: null };
   const resolveHome = (projectId2) => {
     if (!host2) return Promise.reject(new Error("no host"));
     return resolveHomeSession(host2, rest, projectId2);
@@ -456,7 +447,7 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
       if (!host2 || !host2.openSession) return Promise.resolve("nowhere");
       const open = sendQueue.then(async () => {
         try {
-          const storedId = target.kind === "session" ? nonEmpty(target.session) : target.kind === "home" ? await resolveHome(target.projectId) : await createProjectChat(host2, rest, target.projectId, chatState);
+          const storedId = target.kind === "session" ? nonEmpty(target.session) : target.kind === "home" ? await resolveHome(target.projectId) : await createProjectChat(host2, rest, target.projectId);
           if (!storedId) return "failed";
           await host2.openSession(storedId, { awaitHydration: true });
           return "opened";
