@@ -120,22 +120,17 @@ async function createProjectChat(host: ProjectHomeHost, rest: Rest | undefined, 
   return created.storedId;
 }
 
-/** The project's home chat id. `null` only when there is no usable project map to route by (the legacy new-chat route
- *  then stands). Once a project is mapped, any failure to create or save its home THROWS: a mapped project's button
- *  must never quietly land in an unfiled blank chat. */
+/** The project's home chat id. A project-tagged action ALWAYS resolves to a home or THROWS: if the project map cannot
+ *  be read or validated, or the home cannot be created or saved, the button reports a failure. It must never quietly
+ *  land in an unfiled blank chat (that was the reported defect). */
 async function resolveHomeSession(
   host: ProjectHomeHost,
   rest: Rest | undefined,
   projectId: string,
-): Promise<string | null> {
-  if (!PROJECT_ID.test(projectId) || !rest || !host.request) return null;
-  let mapRow: ProjectHome | null;
-  try {
-    mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId)}`));
-  } catch {
-    return null;
-  }
-  if (!mapRow) return null;
+): Promise<string> {
+  if (!PROJECT_ID.test(projectId) || !rest || !host.request) throw new Error("project map unavailable");
+  const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId)}`));
+  if (!mapRow) throw new Error("project map unusable");
   if (mapRow.home_session) return mapRow.home_session;
 
   const title = `${mapRow.name} — home`;
@@ -196,15 +191,15 @@ async function submitToHome(
   return null;
 }
 
-/** Open the project's one home chat and submit this button's message there. Only an unusable map takes the old route. */
+/** Open the project's one home chat and submit this button's message there. Only untagged (non-project) sends and hosts without session support take the old route. */
 export function projectHomeActions(
   host: ProjectHomeHost | undefined,
   rest: Rest | undefined,
   { attempts, stepMs }: Options = {},
 ): { send(text: string, opts?: SendOptions): Promise<SendResult>; open(target: OpenTarget): Promise<OpenResult> } {
   let sendQueue: Promise<void> = Promise.resolve();
-  const resolveHome = (projectId: string): Promise<string | null> => {
-    if (!host) return Promise.resolve(null);
+  const resolveHome = (projectId: string): Promise<string> => {
+    if (!host) return Promise.reject(new Error("no host"));
     return resolveHomeSession(host, rest, projectId);
   };
 
@@ -220,10 +215,9 @@ export function projectHomeActions(
       const send = sendQueue.then(async () => {
         try {
           const storedId = await resolveHome(projectId);
-          if (!storedId) return fallback.send(text); // absent/broken map keeps the established behavior
           return (await submitToHome(host, storedId, text)) ?? "failed";
         } catch {
-          // A mapped home that cannot be created, saved or opened must never fall through to a new chat.
+          // A project home that cannot be read, created, saved or opened must never fall through to a new chat.
           return "failed";
         }
       });

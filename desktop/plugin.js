@@ -352,14 +352,9 @@ async function createProjectChat(host2, rest, projectId2) {
   return created.storedId;
 }
 async function resolveHomeSession(host2, rest, projectId2) {
-  if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
-  let mapRow;
-  try {
-    mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
-  } catch {
-    return null;
-  }
-  if (!mapRow) return null;
+  if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) throw new Error("project map unavailable");
+  const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (!mapRow) throw new Error("project map unusable");
   if (mapRow.home_session) return mapRow.home_session;
   const title = `${mapRow.name} \u2014 home`;
   const projectTree = await host2.request("projects.project_sessions", { project_id: mapRow.desktop_project });
@@ -406,7 +401,7 @@ async function submitToHome(host2, storedId, text) {
 function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
   let sendQueue = Promise.resolve();
   const resolveHome = (projectId2) => {
-    if (!host2) return Promise.resolve(null);
+    if (!host2) return Promise.reject(new Error("no host"));
     return resolveHomeSession(host2, rest, projectId2);
   };
   return {
@@ -417,7 +412,6 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
       const send = sendQueue.then(async () => {
         try {
           const storedId = await resolveHome(projectId2);
-          if (!storedId) return fallback.send(text);
           return await submitToHome(host2, storedId, text) ?? "failed";
         } catch {
           return "failed";

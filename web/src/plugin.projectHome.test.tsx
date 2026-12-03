@@ -320,13 +320,16 @@ describe("Mission Control project-home buttons", () => {
     expect(mapCalls.some(([, init]) => init?.method !== "PUT")).toBe(true);
   });
 
-  it.each(["missing", "broken"] as const)("keeps the old new-chat behavior when the project-home map is %s", async (mode) => {
-    mountBoard("page", mode);
-    await expect(tap()).resolves.toBeUndefined();
-    await waitFor(() => expect(fakeHost.composer!.setDraft).toHaveBeenCalledWith("new", RUN));
-    expect(fakeHost.newChat).toHaveBeenCalledTimes(1);
+  it.each([
+    ["source", "missing"], ["source", "broken"], ["built bundle", "missing"], ["built bundle", "broken"],
+  ] as const)("a project button fails visibly, never an unfiled chat, when the project-home map is %s/%s", async (which, mode) => {
+    mountBoard("page", mode, PROJECT_ID, undefined, false, which === "source" ? undefined : desktopBundle);
+    await tap();
+    expect((await screen.findByRole("status")).textContent).toContain("Send failed");
+    expect(fakeHost.newChat).not.toHaveBeenCalled();
+    expect(fakeHost.composer!.setDraft).not.toHaveBeenCalled();
+    expect(fakeHost.composer!.submit).not.toHaveBeenCalled();
     expect(fakeHost.openSession).not.toHaveBeenCalled();
-    expect(fakeHost.request).not.toHaveBeenCalled();
   });
 
   it("keeps in-chat buttons on the existing active composer path even when they carry a project id", async () => {
