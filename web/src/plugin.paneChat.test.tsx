@@ -108,7 +108,13 @@ describe.each([["source", plugin], ["built bundle", desktopBundle]] as const)("p
     expect(created).toHaveLength(2);
     const calls = (fakeHost.request as ReturnType<typeof vi.fn>).mock.calls.filter(([m]) => m === "session.create");
     expect(calls[0][1]).toMatchObject({ cwd: "/Users/leocadiogarza/Projects/GOS-ai", cwd_explicit: true });
-    expect(String(calls[0][1].title)).toMatch(/^GOS\.ai — chat /);
+    // New allocates without a title (canonical titled create can resume an old chat), then names the new row.
+    expect(calls.every(([, params]) => params.title === undefined)).toBe(true);
+    const titles = (fakeHost.request as ReturnType<typeof vi.fn>).mock.calls.filter(([m]) => m === "session.title")
+      .map(([, params]) => params.title);
+    expect(titles).toHaveLength(2);
+    expect(titles.every((title) => /^GOS\.ai — chat /.test(title))).toBe(true);
+    expect(new Set(titles).size).toBe(2);
     expect(calls[0][1].request_id).not.toEqual(calls[1][1].request_id);
   });
 

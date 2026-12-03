@@ -103,46 +103,33 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 function stamp(now = new Date()): string {
   const hour = now.getHours() % 12 || 12;
   const minute = String(now.getMinutes()).padStart(2, "0");
-  // The second belongs in the name: the canonical gateway resolves a create whose title already exists to the
-  // EXISTING chat (title-as-identity), so a minute-only stamp would make two New chats in one minute land in
-  // one chat.
   const second = String(now.getSeconds()).padStart(2, "0");
   return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${minute}:${second} ${now.getHours() < 12 ? "AM" : "PM"}`;
 }
 
-/** A brand-new chat filed under the project: created in the project's primary folder (which is what files a chat
- *  under a Desktop Project) and titled at once, so it is stored and can be opened by its saved id. A click whose
- *  title the gateway resolved to the chat the PREVIOUS click made (two clicks in one second) retries under a
- *  "#N" continuation name, which no older chat answers to, until the chat is fresh. */
+/** Allocate in the project's primary folder, then title and open the newly allocated chat. */
 async function createProjectChat(
   host: ProjectHomeHost,
   rest: Rest | undefined,
   projectId: string,
-  state: { lastNewChat: string | null },
 ): Promise<string | null> {
   if (!PROJECT_ID.test(projectId) || !rest || !host.request) return null;
   const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId)}`));
   if (!mapRow) return null;
   const primaryPath = await projectPrimaryPath(host, mapRow.desktop_project);
   if (!primaryPath) return null;
-  const base = `${mapRow.name} — chat ${stamp()}`;
-  let storedId: string | null = null;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const title = attempt === 0 ? base : `${base} #${attempt + 1}`;
-    const seed = globalThis.crypto?.randomUUID?.() ?? `mission-control-new-${projectId}-${Date.now()}`;
-    const created = createdSession(await host.request("session.create", {
-      title,
-      source: "desktop",
-      cwd: primaryPath,
-      cwd_explicit: true,
-      request_id: attempt === 0 ? seed : `${seed}-${attempt}`,
-    }));
-    if (!created || !(await persistCreatedHome(host, created, title))) return null;
-    storedId = created.storedId;
-    if (storedId !== state.lastNewChat) break; // a fresh chat (or this pane's first-ever click)
-  }
-  state.lastNewChat = storedId;
-  return storedId;
+  const nonce = globalThis.crypto?.randomUUID?.();
+  if (!nonce) return null; // Never fall back to a clock-based id, even across renderer resets.
+  const title = `${mapRow.name} — chat ${stamp()} · ${nonce}`;
+  // A title on canonical create means "resume by title or create" (including #N continuations).
+  // Allocate by a fresh request ID alone so the rename can only target this click's new session.
+  const created = createdSession(await host.request("session.create", {
+    source: "desktop",
+    cwd: primaryPath,
+    cwd_explicit: true,
+    request_id: nonce,
+  }));
+  return created && await persistCreatedHome(host, created, title) ? created.storedId : null;
 }
 
 /** The project's home chat id. A project-tagged action ALWAYS resolves to a home or THROWS: if the project map cannot
@@ -244,10 +231,7 @@ export function projectHomeActions(
 ): { send(text: string, opts?: SendOptions): Promise<SendResult>; open(target: OpenTarget): Promise<OpenResult> } {
   let sendQueue: Promise<void> = Promise.resolve();
   const retry: Required<Options> = { attempts: attempts ?? NEW_CHAT_ATTEMPTS, stepMs: stepMs ?? NEW_CHAT_STEP_MS };
-  // The chat this pane's last New-chat click made. The gateway titles chats uniquely and resolves a duplicate
-  // title to the existing chat; this is how a New-chat click notices it landed on the PREVIOUS click's chat
-  // (two clicks inside one second) and can escape with a continuation name.
-  const chatState: { lastNewChat: string | null } = { lastNewChat: null };
+
   const resolveHome = (projectId: string): Promise<string> => {
     if (!host) return Promise.reject(new Error("no host"));
     return resolveHomeSession(host, rest, projectId);
@@ -282,7 +266,7 @@ export function projectHomeActions(
         try {
           const storedId = target.kind === "session" ? nonEmpty(target.session)
             : target.kind === "home" ? await resolveHome(target.projectId)
-            : await createProjectChat(host, rest, target.projectId, chatState);
+            : await createProjectChat(host, rest, target.projectId);
           if (!storedId) return "failed";
           await host.openSession!(storedId, { awaitHydration: true });
           return "opened";

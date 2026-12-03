@@ -28,6 +28,7 @@ vi.mock("@hermes/plugin-sdk", () => ({
 }));
 
 import plugin from "./plugin";
+import { projectHomeActions } from "./host/projectHomeActions";
 
 const PROJECT_ID = "PJ-20261023-001";
 const DESKTOP_PROJECT = "p_e082de3a";
@@ -87,7 +88,7 @@ function canonicalGateway(options: { legacyReceipts?: boolean; echoRenameTitle?:
       const title = String(params?.title ?? "");
       // Title-as-identity (gateway/session_local_title.resolve_titled_session): the name resolves to the latest
       // "<name> #N" continuation when one exists, else to the bare title.
-      let row = [...sessions.values()].reverse().find((s) => s.title === title || s.title.startsWith(title + " #"));
+      let row = title ? [...sessions.values()].reverse().find((s) => s.title === title || s.title.startsWith(title + " #")) : undefined;
       if (!row) {
         row = { storedId: `s-${++counter}`, title, revision: 1, persisted: true };
         sessions.set(row.storedId, row);
@@ -153,15 +154,15 @@ function mount(gw: ReturnType<typeof canonicalGateway>) {
   return render(<div>{pane}{strip}</div>);
 }
 
-// The pane's chat titles carry a timestamp; a frozen clock makes title convergence (and the retry that must escape
-// it) deterministic.
+// Keep an actual fixed second: moving only an offset can cross a real second during waitFor.
 const RealDate = Date;
+const FIXED_TIME = new RealDate(2026, 11, 2, 11, 42, 7).getTime();
 let clockOffset = 0;
 beforeEach(() => {
   clockOffset = 0;
   class ShiftedDate extends RealDate {
-    constructor(...args: unknown[]) { super(...(args.length ? args : [RealDate.now() + clockOffset]) as []); }
-    static now() { return RealDate.now() + clockOffset; }
+    constructor(...args: unknown[]) { super(...(args.length ? args : [FIXED_TIME + clockOffset]) as []); }
+    static now() { return FIXED_TIME + clockOffset; }
   }
   vi.stubGlobal("Date", ShiftedDate);
 });
@@ -190,7 +191,7 @@ describe("pane chat buttons against the signed app's canonical gateway", () => {
     fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
     await waitFor(() => expect(gw.openSession).toHaveBeenCalledTimes(1));
     const first = gw.openSession.mock.calls[0][0] as string;
-    clockOffset = 61_000; // one minute later: the same MINUTE, a different second
+    clockOffset = 1_000; // same minute, different second
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
     await waitFor(() => expect(gw.openSession).toHaveBeenCalledTimes(2));
     const second = gw.openSession.mock.calls[1][0] as string;
@@ -200,16 +201,43 @@ describe("pane chat buttons against the signed app's canonical gateway", () => {
     expect(gw.sessions.get(first)!.title).not.toBe(gw.sessions.get(second)!.title);
   });
 
-  it("New chat twice in the SAME SECOND still files a fresh chat (title collision escapes)", async () => {
+  it("New chat after pane re-registration opens a fresh session in the same second", async () => {
     const gw = canonicalGateway();
-    mount(gw);
+    const firstMount = mount(gw);
     fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
     await waitFor(() => expect(gw.openSession).toHaveBeenCalledTimes(1));
-    const first = gw.openSession.mock.calls[0][0] as string;
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    const first = gw.openSession.mock.calls[0][0];
+    const before = { ...gw.sessions.get(first) };
+    firstMount.unmount();
+    mount(gw);
+    fireEvent.click(await screen.findByRole("button", { name: "New chat" }));
     await waitFor(() => expect(gw.openSession).toHaveBeenCalledTimes(2));
-    const second = gw.openSession.mock.calls[1][0] as string;
-    expect(second).not.toBe(first); // the gateway resolved the duplicate title to the old chat; the retry escaped it
+    expect(gw.openSession.mock.calls[1][0]).not.toBe(first);
+    expect(gw.sessions.get(first)).toEqual(before);
+  });
+
+  const newTarget = { kind: "new", projectId: PROJECT_ID } as const;
+  const actions = (gw: ReturnType<typeof canonicalGateway>) => projectHomeActions(gw, gw.rest);
+
+  it("simultaneous New calls from independent panes open two fresh sessions", async () => {
+    const gw = canonicalGateway();
+    expect(await Promise.all([actions(gw).open(newTarget), actions(gw).open(newTarget)])).toEqual(["opened", "opened"]);
+    expect(new Set(gw.openSession.mock.calls.map(([id]) => id)).size).toBe(2);
+    expect(gw.request.mock.calls.filter(([method]) => method === "session.title")).toHaveLength(2);
+  });
+
+  it("repeated New calls in one second never reopen or rename the old continuation", async () => {
+    const gw = canonicalGateway();
+    const original = { storedId: "s-original", title: "Mission Control — chat Dec 2, 11:42:07 AM #2", revision: 9, persisted: true };
+    gw.sessions.set(original.storedId, { ...original });
+    const pane = actions(gw);
+    for (let click = 0; click < 5; click += 1) expect(await pane.open(newTarget)).toBe("opened");
+    const ids = gw.openSession.mock.calls.map(([id]) => id);
+    expect(new Set(ids).size).toBe(5);
+    expect(ids).not.toContain(original.storedId);
+    expect(gw.sessions.get(original.storedId)).toEqual(original);
+    const renames = gw.request.mock.calls.filter(([method]) => method === "session.title");
+    expect(renames.map(([, params]) => params?.session_id)).toEqual(ids.map((id) => `runtime-${id}`));
   });
 
   it("a rename receipt that omits the title echo still counts as saved (canonical ok:true)", async () => {
