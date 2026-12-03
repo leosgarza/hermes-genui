@@ -65,7 +65,7 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "2247510be4999e03a967d79a7a80c0f4af8b598e6544b5dd6648a74fc804c4d1"  # fix/pane-chat-canonical rebuild
+BUNDLE_SHA256 = "b93866251d9a68cc5744180189d984d81ce6938da3827a5170b7e32a83728d8f"  # feat/tabs-stable-key rebuild
 # the previous pin was 78d86214…de7b (feat/pane-chat-actions @ 93c5d22) — the pane-chat feature commits rebuilt
 # desktop/plugin.js WITHOUT re-pinning this test (the installed bytes 2c04e44b… pre-dated this fix); corrected here.
 # (t_d46e3e4e: merge upstream/main 4d20b25 (#96: 0.4.0 release — text_fallback/missing-tag hook improvements,

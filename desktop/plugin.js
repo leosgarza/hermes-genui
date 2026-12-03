@@ -1418,7 +1418,7 @@ function useStoredValue(spec) {
     if (!byIdentity) return spec.initial();
     const held = peekStored(blockId, idKey);
     if (held === void 0) return spec.initial();
-    return spec.revive(held.value) ?? spec.initial();
+    return spec.revive(held.value) ?? spec.migrate?.(held.value) ?? spec.initial();
   });
   useEffect(() => {
     if (!rest || blockId === void 0) return;
@@ -1428,18 +1428,13 @@ function useStoredValue(spec) {
       if (!live || touched.current || (spec.skip?.() ?? false)) return;
       const saved = seedValue(state, doorKey);
       if (saved === void 0) return;
-      const revived = spec.revive(saved);
+      const current = spec.revive(saved);
+      const migrated = current === null ? spec.migrate?.(saved) ?? null : null;
+      const revived = current ?? migrated;
       if (revived !== null) {
         setValue(revived);
         if (idKey !== null) {
-          recordValue(
-            void 0,
-            blockId,
-            idKey,
-            doorKey,
-            spec.stored(revived),
-            "never"
-          );
+          recordValue(rest, blockId, idKey, doorKey, spec.stored(revived), migrated === null ? "never" : "coalesce");
         }
       }
     });
@@ -7209,12 +7204,18 @@ function readTabs(raw, here, depth, readChild, inTab = false) {
 }
 function readTab(item, here, depth, readChild) {
   if (!item || typeof item !== "object" || Array.isArray(item)) return here.drop("tab is not an object");
-  const label = firstText([item.label, item.title], MAX_LABEL);
-  if (!label) return here.drop("tab needs a label");
+  const fullLabel = firstText([item.label, item.title], Infinity);
+  if (!fullLabel) return here.drop("tab needs a label");
+  const label = fullLabel.slice(0, MAX_LABEL);
   const children = readTabChildren(firstList([item.children, item.items, item.blocks, item.content]) ?? [], here, depth, readChild);
   if (!children.length) return here.drop("tab has no children it can draw");
   const badge = item.badge;
-  return Number.isInteger(badge) && badge >= 1 && badge <= MAX_BADGE ? { label, children, badge } : { label, children };
+  const tab = { label, children };
+  if (Number.isInteger(badge) && badge >= 1 && badge <= MAX_BADGE) tab.badge = badge;
+  const key = str(item.key, Infinity);
+  if (key !== void 0) tab.key = key;
+  if (fullLabel !== label) tab.fullLabel = fullLabel;
+  return tab;
 }
 function readTabChildren(list, here, depth, readChild) {
   const out = [];
@@ -7234,26 +7235,41 @@ function tabAfterKey(current, count2, key, rail = false) {
   if (key === "ArrowLeft" || rail && key === "ArrowUp") return (current - 1 + count2) % count2;
   return current;
 }
-function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
+function tabKeys(tabs) {
+  const seen = /* @__PURE__ */ new Map();
+  return tabs.map(({ label, fullLabel = label, key }) => {
+    const name = fullLabel.replace(/^(?:[🔴🟡🟢⚪][\uFE0E\uFE0F]?\s*)+/u, "") || fullLabel;
+    const identity = [key === void 0 ? "label" : "key", key ?? name];
+    const group = JSON.stringify(identity);
+    const occurrence = seen.get(group) ?? 0;
+    seen.set(group, occurrence + 1);
+    return JSON.stringify([...identity, occurrence]);
+  });
+}
+function Tabs({ tabs, rail = false, panel }) {
+  const keys = tabKeys(tabs);
+  const { current: initialKeys } = useRef12(keys);
   const [answer, pick] = useStoredValue({
     door: "identity",
-    initial: () => 0,
-    revive: (saved) => Number.isInteger(saved) && saved >= 0 ? saved : null,
+    initial: () => keys[0],
+    revive: (saved) => typeof saved === "string" ? saved : null,
+    migrate: (saved) => typeof saved === "number" && Number.isInteger(saved) && saved >= 0 ? initialKeys[saved] ?? initialKeys[0] : null,
     stored: (value) => value
   });
-  const picked = answer < labels2.length ? answer : 0;
+  const found = keys.indexOf(answer);
+  const picked = found < 0 ? 0 : found;
   const buttons = useRef12([]);
   const base = useId5().replace(/[^a-zA-Z0-9]/g, "");
   const onKey = (e) => {
-    const next = tabAfterKey(picked, labels2.length, e.key, rail);
+    const next = tabAfterKey(picked, tabs.length, e.key, rail);
     if (next === picked) return;
     e.preventDefault();
-    pick(next);
+    pick(keys[next]);
     buttons.current[next]?.focus();
   };
   const bar = rail ? { "aria-orientation": "vertical" } : {};
   const tree = /* @__PURE__ */ jsxs42("div", { className: rail ? "hb-tabs hb-tabs-rail" : "hb-tabs", children: [
-    /* @__PURE__ */ jsx46("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, ...bar, children: labels2.map((label, i) => /* @__PURE__ */ jsxs42(
+    /* @__PURE__ */ jsx46("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, ...bar, children: tabs.map(({ label, badge }, i) => /* @__PURE__ */ jsxs42(
       "button",
       {
         type: "button",
@@ -7266,16 +7282,16 @@ function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
         ref: (el) => {
           buttons.current[i] = el;
         },
-        onClick: () => pick(i),
-        "aria-label": badges[i] ? `${label}, ${badges[i]} open` : void 0,
+        onClick: () => pick(keys[i]),
+        "aria-label": badge ? `${label}, ${badge} open` : void 0,
         children: [
           /* @__PURE__ */ jsx46(InlineText, { text: label }),
-          badges[i] ? /* @__PURE__ */ jsx46("span", { className: "hb-tab-badge", "aria-hidden": "true", children: badges[i] }) : null
+          badge ? /* @__PURE__ */ jsx46("span", { className: "hb-tab-badge", "aria-hidden": "true", children: badge }) : null
         ]
       },
-      i
+      keys[i]
     )) }),
-    /* @__PURE__ */ jsx46("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: slotList2(panel(picked)) }, picked)
+    /* @__PURE__ */ jsx46("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: slotList2(panel(picked)) }, keys[picked])
   ] });
   return rail ? /* @__PURE__ */ jsx46("div", { className: "hb-rail", children: tree }) : tree;
 }
@@ -9758,7 +9774,7 @@ var REGISTRY = {
   section: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Section, { title: block.title, collapsed: block.collapsed, children: draw(block.children) }) },
   grid: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Grid, { children: draw(block.children) }) },
   columns: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Columns, { children: draw(block.children) }) },
-  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Tabs, { rail: block.style === "rail", labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
+  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Tabs, { rail: block.style === "rail", tabs: block.tabs, panel: (i) => draw(block.tabs[i].children) }) }
 };
 
 // src/core/FollowUps.tsx
