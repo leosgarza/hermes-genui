@@ -17,6 +17,8 @@ const rule = (selector: string): string => {
   if (!hit) throw new Error(`no rule for ${selector}`);
   return hit[2];
 };
+// How wide a word draws in a ring, in px, at the size given: capitals are wider than lower case.
+const widthOf = (word: string, size: number) => [...word].reduce((w, ch) => w + (/[A-Z0-9]/.test(ch) ? 0.72 : 0.56) * size, 0);
 const px = (body: string, prop: string) => Number(new RegExp(`${prop}:\\s*([\\d.]+)px`).exec(body)?.[1]);
 
 describe("cards: the id stays out of sight", () => {
@@ -39,7 +41,7 @@ describe("cards: the ring's word is readable and inside the ring", () => {
       const word = text.textContent ?? "";
       expect(word).toBe("BUILD");
       const inner = 0.95 * 2 * (16 - 2.3) * (box / 40);
-      expect(word.length * 0.58 * real).toBeLessThanOrEqual(inner);
+      expect(widthOf(word, real)).toBeLessThanOrEqual(inner);
     });
   }
 
@@ -51,7 +53,7 @@ describe("cards: the ring's word is readable and inside the ring", () => {
       const text = svg.querySelector("text")!;
       const real = (parseFloat(text.getAttribute("font-size") ?? "") * box) / 40;
       expect(real).toBeGreaterThanOrEqual(9);
-      expect((text.textContent ?? "").length * 0.58 * real).toBeLessThanOrEqual(0.95 * 2 * (16 - 2.3) * (box / 40));
+      expect(widthOf(text.textContent ?? "", real)).toBeLessThanOrEqual(0.95 * 2 * (16 - 2.3) * (box / 40));
     }
   });
 });

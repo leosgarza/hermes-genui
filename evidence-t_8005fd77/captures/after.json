@@ -1,0 +1,47 @@
+{
+ "idShown": false,
+ "clearWords": 0,
+ "needsLines": 2,
+ "cardHeights": [
+  173,
+  114,
+  151,
+  150
+ ],
+ "chipPx": 12,
+ "tagPx": 10,
+ "rings": [
+  {
+   "word": "BUILD",
+   "ringPx": 52,
+   "wordPx": 9.4,
+   "reachFromCentre": 15.2,
+   "innerRadius": 17.8,
+   "inside": true
+  },
+  {
+   "word": "smooth",
+   "ringPx": 52,
+   "wordPx": 10.1,
+   "reachFromCentre": 16,
+   "innerRadius": 17.8,
+   "inside": true
+  },
+  {
+   "word": "IMPLEM",
+   "ringPx": 64,
+   "wordPx": 9.6,
+   "reachFromCentre": 20.6,
+   "innerRadius": 21.9,
+   "inside": true
+  },
+  {
+   "word": "unknown",
+   "ringPx": 64,
+   "wordPx": 10.6,
+   "reachFromCentre": 21.6,
+   "innerRadius": 21.9,
+   "inside": true
+  }
+ ]
+}

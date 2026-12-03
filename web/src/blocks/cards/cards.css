@@ -1,6 +1,6 @@
 /* Cards: a compact wall of project cards. One border, one radius, one padding per card — no nested panels. A 2-up grid
    on a wide board, a single column when narrow. Colours are tokens only, so light/dark and every theme follow. */
-.hb-cards { display: grid; gap: var(--hb-gap, 10px); }
+.hb-cards { display: grid; gap: var(--hb-gap, 10px); align-items: start; }  /* a short card keeps its own height */
 /* A board that states columns: 2, and a board that says nothing at all, keep the auto-fit that shipped boards draw. */
 .hb-cards-2,
 .hb-cards-auto { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
@@ -43,7 +43,6 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: 100%;
   padding: var(--hb-card-pad-y, 14px) var(--hb-card-pad-x, 16px);
   border: 1px solid var(--hb-line);
   border-radius: 14px;
@@ -57,27 +56,21 @@
 .hb-card-head { display: flex; align-items: flex-start; gap: 10px; }
 .hb-card-titles { min-width: 0; flex: 1; }
 .hb-card-title { margin: 0; font-size: 15.5px; line-height: 20px; font-weight: 650; letter-spacing: -0.01em; }
-.hb-card-id {
-  margin-top: 2px;
-  font-family: var(--dt-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 10.5px;
-  color: var(--hb-muted);
-}
 
 .hb-card-chip {
   flex: none;
   align-self: flex-start;
-  padding: 1px 8px;
+  padding: 2px 10px;
   border: 1px solid currentColor;
   border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
   letter-spacing: 0.02em;
   text-transform: capitalize;
 }
 
-/* Up to three tiny tags beside the status chip: muted and unchanging, never the colour of `needs`. They truncate
+/* The status chip is the card's headline word (12px, bold, tone-coloured); the tags beside it are the small print. Up to three tiny tags: muted and unchanging, never the colour of `needs`. They truncate
    instead of wrapping, and the row does not exist at all when a card has none. */
 .hb-card-tags { display: flex; flex: none; gap: 4px; margin: 0; padding: 0; list-style: none; max-width: 45%; }
 .hb-card-tag {
@@ -88,8 +81,8 @@
   background: var(--hb-well);
   color: var(--hb-muted);
   font-size: 10px;
-  font-weight: 600;
-  line-height: 15px;
+  font-weight: 500;
+  line-height: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -97,13 +90,10 @@
 
 .hb-card-band { display: flex; align-items: center; gap: 14px; }
 .hb-card-ring { flex: none; }
-.hb-card-ring-label { font-size: 7px; font-weight: 600; fill: var(--hb-ink-2); }
-/* A narrow card's ring is 28px instead of 40px; the 12px it gives up stays in the band as a margin, so the metrics
-   column starts where it always did and nothing jumps between the two sizes. The centre word keeps the same 7px the
-   40px ring draws it at (9 viewBox units of the 40-unit box), and the drawing is allowed to overhang its own 28px
-   box into that reserved margin, so a full word ("smooth", "unknown") is never cut. */
-.hb-card-ring-sm { margin-right: 12px; overflow: visible; }
-.hb-card-ring-sm .hb-card-ring-label { font-size: 9px; }
+.hb-card-ring-label { font-weight: 600; fill: var(--hb-ink-2); }  /* the size is set on the text, to fit the ring */
+/* A narrow card's ring is 52px instead of 64px; the 12px it gives up stays in the band as a margin, so the metrics
+   column starts where it always did and nothing jumps between the two sizes. */
+.hb-card-ring-sm { margin-right: 12px; }
 
 .hb-card-metrics { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .hb-card-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 16px; }

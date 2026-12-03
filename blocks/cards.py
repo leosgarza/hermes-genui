@@ -361,8 +361,8 @@ def _needs_line(item: dict) -> str:
     needs = item.get("needs")
     asked = isinstance(needs, dict) and has_text(needs.get("text"))
     line = f"needs you: {safe_text(needs.get('text'), 120)}" if asked else ""
-    if not line:
-        line = "unknown" if _has_unknown(item) else "clear"
+    if not line and _has_unknown(item):
+        line = "unknown"
     freshness = safe_text(item.get("freshness"), 40) if has_text(item.get("freshness")) else ""
-    line = f"{line} · {freshness}" if freshness else line
-    return f"{line} · stale" if item.get("stale") is True else line
+    line = " · ".join(part for part in (line, freshness, "stale" if item.get("stale") is True else "") if part)
+    return line

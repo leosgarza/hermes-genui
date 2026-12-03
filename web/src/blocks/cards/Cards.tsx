@@ -1,5 +1,5 @@
 // A compact wall of project cards — one visual unit per project, so a whole portfolio is one block. Each card carries a
-// title, an optional id, a status chip with up to three tiny tags, a lifecycle ring, up to three metrics, what needs
+// title (the id is data for the text fallback; it is not drawn), a status chip with up to three tiny tags, a lifecycle ring, up to three metrics, what needs
 // the owner, freshness and one action (plus a quieter second one). Cards come as one list, or as labelled shelves.
 import { useContext } from "react";
 import { BlockActions } from "../../host/actions";
@@ -68,7 +68,6 @@ function Card({ card, layout }: { card: CardItem; layout: Layout }) {
       <header className="hb-card-head">
         <div className="hb-card-titles">
           <h3 className="hb-card-title">{card.title}</h3>
-          {card.id && <div className="hb-card-id">{card.id}</div>}
         </div>
         {card.status && <span className={`hb-card-chip hb-tone-${STATUS_TONE[card.status] ?? "neutral"}`}>{card.status}</span>}
         {card.tags && card.tags.length > 0 && (
@@ -150,18 +149,43 @@ function trendTone(v: string): string {
   return `hb-tone-${down ? "bad" : up ? "good" : "neutral"}`;
 }
 
-/** The needs line: what needs the owner (tone-coloured), or a calm `clear` — but `unknown` whenever any value on the
- *  card positively reports unknown, because an unknown is a value, never a clean bill of health. */
+/** The needs line: only when something needs attention — what needs the owner (tone-coloured), or `unknown` when any
+ *  value on the card positively reports unknown, because an unknown is a value, never a clean bill of health. A card
+ *  with nothing pending draws no line at all (a green "clear" on every card said nothing). */
 function NeedsLine({ card }: { card: CardItem }) {
   if (card.needs?.text) {
     return <p className={`hb-card-needs hb-tone-${card.needs.tone ?? "warn"}`}><span className="hb-card-dot" />{card.needs.text}</p>;
   }
-  const word = cardIsUnknown(card) ? "unknown" : "clear";
-  return <p className={`hb-card-needs hb-tone-${word === "unknown" ? "neutral" : "good"}`}><span className="hb-card-dot" />{word}</p>;
+  if (!cardIsUnknown(card)) return null;
+  return <p className="hb-card-needs hb-tone-neutral"><span className="hb-card-dot" />unknown</p>;
+}
+
+// The ring's drawn size (px). The word inside is as big as fits the hole (11px at most) and never under 9px: a word
+// too long for that is cut, so it never spills outside the ring.
+const RING_BOX = { sm: 52, md: 64 } as const;
+const RING_RADIUS = 16;
+const RING_STROKE_W = 4.6;
+const WORD_MIN = 9;
+const WORD_MAX = 11;
+
+/** How wide a word draws, in ems: capitals are wider than lower case. */
+function wordEms(word: string): number {
+  let ems = 0;
+  for (const ch of word) ems += /[A-Z0-9]/.test(ch) ? 0.72 : ch === " " ? 0.3 : 0.56;
+  return ems;
+}
+
+/** The word the ring holds and the size to draw it at, in the ring's own 40-unit drawing. */
+function ringWord(centre: string, box: number): { word: string; size: number } {
+  const hole = 0.95 * 2 * (RING_RADIUS - RING_STROKE_W / 2) * (box / 40);  // the hole's width in px, with a little air
+  let word = centre.slice(0, 8);
+  while (word.length > 1 && wordEms(word) * WORD_MIN > hole) word = word.slice(0, -1);
+  const real = Math.min(WORD_MAX, hole / wordEms(word));
+  return { word, size: Math.floor((real * 40 * 100) / box) / 100 };  // rounded down, so it never rounds past the hole
 }
 
 /** A four-segment lifecycle ring; the current stage is emphasised, the centre names the current word. `size: "sm"`
- *  draws the same drawing at 28px for narrow cards, with the metrics column kept where it was. */
+ *  draws the same drawing smaller (52px against 64px) for narrow cards, with the metrics column kept where it was. */
 function Ring({ ring }: { ring: CardRing }) {
   const r = 16;
   const circumference = 2 * Math.PI * r;
@@ -170,7 +194,8 @@ function Ring({ ring }: { ring: CardRing }) {
     ?? (ring.at !== undefined ? ring.stages[ring.at] : "unknown");
   const stroke = RING_STROKE[ring.tone ?? "neutral"] ?? "var(--hb-accent)";
   const small = ring.size === "sm";
-  const box = small ? 28 : 40;
+  const box = RING_BOX[small ? "sm" : "md"];
+  const { word, size } = ringWord(centre, box);
   return (
     <svg
       className={small ? "hb-card-ring hb-card-ring-sm" : "hb-card-ring"}
@@ -198,7 +223,7 @@ function Ring({ ring }: { ring: CardRing }) {
           />
         );
       })}
-      <text x="20" y="22.5" textAnchor="middle" className="hb-card-ring-label">{centre.slice(0, 7)}</text>
+      <text x="20" y="20" dy="0.35em" textAnchor="middle" className="hb-card-ring-label" fontSize={size}>{word}</text>
     </svg>
   );
 }
