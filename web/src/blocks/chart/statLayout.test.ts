@@ -16,6 +16,11 @@ describe("gauge", () => {
     expect(g.pt(0)[0]).toBeLessThan(g.pt(1)[0]);          // 0 sits at the left end of the arc, 1 at the right
     expect(g.pt(0.5)[1]).toBeLessThan(g.pt(0)[1]);        // the middle is the top of the half circle
   });
+  it("draws a value arc that stays on the half circle (never the long way round)", () => {
+    const g = gaugeLayout(spec({ kind: "gauge", series: [{ data: [68] }], min: 0, max: 100 }), 560);
+    expect(g.arc(0, 0.68)).toMatch(/A [\d.]+ [\d.]+ 0 0 1 /);
+    expect(g.arc(0, 1)).toMatch(/A [\d.]+ [\d.]+ 0 0 1 /);
+  });
   it("keeps everything inside the drawing, at any width", () => {
     for (const W of [240, 560, 900]) {
       const g = gaugeLayout(spec({ kind: "gauge", series: [{ data: [62] }] }), W);
