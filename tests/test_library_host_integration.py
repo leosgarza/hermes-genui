@@ -65,7 +65,7 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "b93866251d9a68cc5744180189d984d81ce6938da3827a5170b7e32a83728d8f"  # feat/tabs-stable-key rebuild
+BUNDLE_SHA256 = "853259471970847b939de9310548ce8b21c4f9cb1663b62ead5458f5ffa23fe3"  # feat/draft-only-actions rebuild
 # the previous pin was 78d86214…de7b (feat/pane-chat-actions @ 93c5d22) — the pane-chat feature commits rebuilt
 # desktop/plugin.js WITHOUT re-pinning this test (the installed bytes 2c04e44b… pre-dated this fix); corrected here.
 # (t_d46e3e4e: merge upstream/main 4d20b25 (#96: 0.4.0 release — text_fallback/missing-tag hook improvements,
@@ -161,12 +161,12 @@ def harness_js():
 
 
 @contextmanager
-def host_page(harness: str, door_url: str, plugin_src: str):
+def host_page(harness: str, door_url: str, plugin_src: str, **scenario):
     """A real Chrome on a page that carries the harness + the FROZEN artifact as bytes."""
     with tempfile.TemporaryDirectory() as work:
         (Path(work) / "driver.js").write_text(harness)
         page = Path(work) / "probe.html"
-        spec = json.dumps({"door": door_url}).replace("</", "<\\/")
+        spec = json.dumps({"door": door_url, **scenario}).replace("</", "<\\/")
         blob = json.dumps(plugin_src).replace("</", "<\\/")
         page.write_text(
             "<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0'>"
@@ -249,6 +249,33 @@ class TestFrozenArtifactLoadsThroughTheShippedLoader:
             net = cdp.js("JSON.stringify(window.__net)")
             shelf_reads = [u for u, _ in json.loads(net) if not any(f in str(u) for f in ("/dashboard/head", "/pages"))]
             assert shelf_reads == []  # an unopened shelf costs the door nothing (Today's reads are its own)
+
+
+@pytest.mark.parametrize("standalone", [True, False], ids=["standalone", "transcript"])
+def test_frozen_bundle_drafts_exact_text_in_a_new_chat_without_sending(door, harness_js, standalone):
+    api, door_url, work = door
+    text = "New idea for NEMO: "
+    addr = api.store.save({"blocks": [
+        {"type": "button", "label": "New idea", "draft": {"text": text}},
+    ]}, root=work)
+    artifact = (ROOT / "desktop" / "plugin.js").read_text()
+    assert hashlib.sha256(artifact.encode()).hexdigest() == BUNDLE_SHA256
+    with host_page(harness_js, door_url, artifact, board=addr, standalone=standalone) as cdp:
+        assert cdp.js("window.__loadError ?? null") is None
+        wait_js(cdp, "!!document.querySelector('button.hb-pill')", 10)
+        click(cdp, "button.hb-pill")
+        wait_js(cdp, "document.querySelector('.hh-pane[data-active=\"1\"] .hh-composer')?.value === "
+                     + json.dumps(text), 10)
+        calls = cdp.js("window.__draftCalls")
+        assert [call[0] for call in calls] == ["projects.for_cwd", "session.create", "openSession", "setDraft"]
+        assert calls[0][1] == {"cwd": "~"}
+        assert calls[1][1]["cwd"] == "/Users/preview"
+        assert calls[2:] == [["openSession", "draft-2"], ["setDraft", "draft-2", text]]
+        original = [] if standalone else [f'::blocks{{id="{addr}"}}']
+        sessions = {s["id"]: s for s in cdp.js("window.__hostSessions()")}
+        assert sessions["chat-new"]["messages"] == original
+        assert sessions["chat-new"]["draft"] == ""
+        assert sessions["draft-2"]["messages"] == []
 
 
 class TestReattachReachesAndRendersInTheNewChat:
