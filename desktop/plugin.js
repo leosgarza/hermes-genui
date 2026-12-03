@@ -5271,6 +5271,26 @@ function wordEms(word) {
   for (const ch of word) ems += /[A-Z0-9]/.test(ch) ? 0.72 : ch === " " ? 0.3 : 0.56;
   return ems;
 }
+var CAPTION_PX = 11;
+var CAPTION_MAX = 120;
+var ABBREVIATIONS = {
+  IMPLEMENT: "IMPL",
+  IMPLEMENTATION: "IMPL",
+  MAINTAIN: "MAINT",
+  MAINTENANCE: "MAINT",
+  VERIFY: "VERIF",
+  VERIFICATION: "VERIF",
+  INTERNATIONALIZATION: "I18N",
+  DOCUMENTATION: "DOCS",
+  DEVELOPMENT: "DEV",
+  PRODUCTION: "PROD",
+  DEPLOYMENT: "DEPLOY"
+};
+function captionFor(word) {
+  if (wordEms(word) * CAPTION_PX <= CAPTION_MAX) return word;
+  const short2 = ABBREVIATIONS[word.trim().toUpperCase()] ?? `${word.trim().slice(0, 5)}.`;
+  return short2;
+}
 function ringWord(centre, box) {
   const hole = 0.95 * 2 * (RING_RADIUS - RING_STROKE_W / 2) * (box / 40);
   if (wordEms(centre) * WORD_MIN > hole) return { inside: false, size: 0 };
@@ -5321,7 +5341,7 @@ function Ring({ ring }) {
         ]
       }
     ),
-    !inside2 && /* @__PURE__ */ jsx33("span", { className: "hb-card-ring-caption", children: centre })
+    !inside2 && /* @__PURE__ */ jsx33("span", { className: "hb-card-ring-caption", title: centre, children: captionFor(centre) })
   ] });
 }
 var SPARK_W = 64;
@@ -12221,13 +12241,13 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
 }
 
 .hb-card-band { display: flex; align-items: center; gap: 14px; }
-.hb-card-ring-wrap { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; }
+.hb-card-ring-wrap { flex: none; min-width: 64px; max-width: 120px; display: flex; flex-direction: column; align-items: center; }
 .hb-card-ring { flex: none; }
-.hb-card-ring-caption { width: max-content; max-width: calc(100% + 10px); margin: 0 -5px; text-align: center; overflow-wrap: anywhere; font-size: 9px; line-height: 12px; font-weight: 600; color: var(--hb-ink-2); }
-/* A stage word too long for the ring's hole sits whole under it: at most 10px wider than the ring so it never widens the band
-   or leaves the card. A word longer than the ring wraps onto more lines with every letter still there. */
+.hb-card-ring-caption { margin: 0; text-align: center; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; hyphens: none; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--hb-ink-2); }
+/* A stage word too long for the ring's hole sits under it on ONE line (11px): never broken mid-word, never hyphenated, never
+   ellipsised. The wrapper grows to fit it (120px at most \u2014 longer words show their defined short form). */
 .hb-card-ring-label { font-weight: 600; fill: var(--hb-ink-2); /* size set on the text */ }
-.hb-card-ring-wrap-sm { width: 52px; margin-right: 12px; /* the 12px the small ring gives up stay as margin */ }
+.hb-card-ring-wrap-sm { min-width: 52px; margin-right: 12px; /* the 12px the small ring gives up stay as margin */ }
 
 .hb-card-metrics { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .hb-card-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 16px; }

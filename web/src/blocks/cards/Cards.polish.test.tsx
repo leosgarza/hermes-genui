@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetBoards } from "../checklist/savedState";
 import { drawWithActions as draw, withStyles } from "../../core/testing";
 import cardsCss from "./cards.css?raw";
+import { ABBREVIATIONS, captionFor } from "./Cards";
 
 afterEach(cleanup);
 beforeEach(() => forgetBoards());
@@ -72,29 +73,48 @@ describe("cards: the ring's word is readable and inside the ring", () => {
   }
 });
 
-describe("cards: a long ring word is kept whole and stays inside its card", () => {
+describe("cards: a long ring word is whole or its defined short form, on one line", () => {
   const LONG = ["INTERNATIONALIZATION", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS-AND-MORE"];  // 20 and 44 characters
+  const ABBR: Record<string, string> = { IMPLEMENT: "IMPLEMENT", MAINTAIN: "MAINTAIN", VERIFY: "VERIFY", INTERNATIONALIZATION: "I18N", [LONG[1]]: "SUPER." };
   for (const size of ["sm", "md"] as const) {
-    for (const label of LONG) {
-      it(`keeps ${label.length}-character ${label.slice(0, 8)}… whole in the ${size} ring, under it, as wide as the ring`, () => {
+    for (const label of ["IMPLEMENT", "VERIFY", "MAINTAIN", ...LONG]) {
+      it(`${label.length}-character ${label.slice(0, 8)}… in the ${size} ring: shown whole or as its short form, full word kept`, () => {
         const { container } = draw(wall([{ title: "A", ring: ring({ size, label, stages: ["PLAN", label, "SHIP", "RUN"], at: 1 }) }]));
         const svg = container.querySelector(".hb-card-ring")!;
-        expect(container.querySelector(".hb-card-ring-caption")?.textContent).toBe(label);
-        expect(svg.querySelector("text")?.textContent).toBe("");
+        const cap = container.querySelector(".hb-card-ring-caption");
+        const inside = svg.querySelector("text")?.textContent ?? "";
+        if (cap) {
+          expect(cap.textContent).toBe(ABBR[label]);                     // whole word, or exactly its defined short form
+          expect(cap.getAttribute("title")).toBe(label);                 // the full word stays on hover
+          expect(inside).toBe("");
+        } else {
+          expect(inside).toBe(label);                                    // whole inside the ring (VERIFY in the md ring)
+        }
         expect(svg.querySelector("title")?.textContent).toContain(label);
         expect(svg.getAttribute("aria-label")).toContain(`PLAN to ${label} to SHIP`);
-        expect(svg.getAttribute("aria-label")).toContain(label);
+        expect(captionFor(label)).toBe(ABBR[label]);
       });
     }
   }
 
-  it("sets the caption about as wide as the ring and wraps a longer word instead of letting it spill", () => {
+  it("never changes a word that fits, and gives a listed long word its table short form", () => {
+    for (const w of ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN"]) expect(captionFor(w)).toBe(w);
+    expect(ABBREVIATIONS.IMPLEMENT).toBe("IMPL");
+    expect(ABBREVIATIONS.MAINTAIN).toBe("MAINT");
+    expect(ABBREVIATIONS.VERIFY).toBe("VERIF");
+  });
+
+  it("sets the caption on one line at 11px: no break inside a word, no hyphen, no ellipsis", () => {
     const caption = rule(".hb-card-ring-caption");
-    expect(caption).toMatch(/max-width:\s*calc\(100% \+ 10px\)/);
-    expect(caption).toMatch(/overflow-wrap:\s*anywhere/);
-    expect(caption).not.toMatch(/white-space:\s*nowrap/);
-    expect(px(rule(".hb-card-ring-wrap"), "width")).toBe(64);
-    expect(px(rule(".hb-card-ring-wrap-sm"), "width")).toBe(52);
+    expect(caption).toMatch(/white-space:\s*nowrap/);
+    expect(caption).toMatch(/word-break:\s*keep-all/);
+    expect(caption).toMatch(/overflow-wrap:\s*normal/);
+    expect(caption).toMatch(/hyphens:\s*none/);
+    expect(caption).not.toMatch(/text-overflow|overflow-wrap:\s*anywhere/);
+    expect(px(caption, "font-size")).toBeGreaterThanOrEqual(11);
+    expect(px(rule(".hb-card-ring-wrap"), "min-width")).toBe(64);
+    expect(px(rule(".hb-card-ring-wrap"), "max-width")).toBe(120);
+    expect(px(rule(".hb-card-ring-wrap-sm"), "min-width")).toBe(52);
   });
 });
 
