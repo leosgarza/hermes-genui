@@ -529,6 +529,13 @@ def test_a_tab_may_carry_a_count_badge():
             "0.tabs.0: a tab's badge is a whole number from 1 to 999"], bad
 
 
+def test_a_tab_key_is_optional_nonblank_text():
+    one, two = {"label": "Project", "children": [TEXT]}, {"label": "Portfolio", "children": [TEXT]}
+    assert check_blocks([tabs_of({**one, "key": "project-42"}, two)]) == []
+    for bad in ("", " \t", 42, None):
+        assert check_blocks([tabs_of({**one, "key": bad}, two)]) == ["0.tabs.0: a tab's key is nonblank text"]
+
+
 def test_a_tab_holds_any_blocks_read_as_if_at_the_top_level():
     columns = {"type": "columns", "children": [TEXT, TEXT]}
     section = {"type": "section", "title": "S", "children": [{"type": "row", "children": [TEXT, TEXT]}]}

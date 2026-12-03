@@ -15,10 +15,28 @@ export type Rest = (path: string, init?: { method?: string; body?: unknown }) =>
 export type SendResult = "sent" | "drafted" | "blocked" | "failed" | "nowhere";
 
 export type SendOptions = {
+  /** Mission Control project whose home conversation owns this outside-chat action. */
+  projectId?: string;
   /** The text IS the user's own message — a follow-up they tapped (its whole message already shown on the pill) or
    *  a table selection they ticked. Length no longer holds it back; the command/file guard still does, because that
    *  one is about trust, not about who typed it. */
   force?: boolean;
+};
+
+/** A tap that opens a conversation instead of sending a message (Mission Control project panes). */
+export type OpenTarget =
+  | { kind: "home"; projectId: string }
+  | { kind: "new"; projectId: string }
+  | { kind: "session"; session: string };
+
+/** "opened" — the host showed the conversation; "failed" — it could not be opened or created, nothing else happened;
+ *  "nowhere" — no app around (tests, a preview), so the tap did nothing. */
+export type OpenResult = "opened" | "failed" | "nowhere";
+
+export const OPEN_WORDS: Record<OpenResult, string> = {
+  opened: "",
+  failed: "Could not open that chat — nothing was changed.",
+  nowhere: "No chat here.",
 };
 
 export type Actions = {
@@ -27,6 +45,10 @@ export type Actions = {
   send(text: string, opts?: SendOptions): Promise<SendResult>;
   /** Puts the text in the composer for the user to edit and send. */
   fill(text: string): void;
+  /** Opens a conversation (a project's home chat, a fresh chat filed under a project, or one saved chat) without
+   *  sending anything. Absent in tests and previews. Not routed by place: opening a chat is the host's, wherever
+   *  the board is drawn. */
+  open?(target: OpenTarget): Promise<OpenResult>;
   /** The id of the stored board these blocks were drawn from ("7f3a09bc"); absent outside a `::blocks` tag. */
   blockId?: string;
   /** The conversation this board is drawn in (the host's sessionId, when the carrier knows it). Living
@@ -158,8 +180,8 @@ export type NewChatHost = {
   composer?: { setDraft?: (address: "new", text: string) => boolean | Promise<boolean> };
 };
 
-const NEW_CHAT_ATTEMPTS = 5;
-const NEW_CHAT_STEP_MS = 400;
+export const NEW_CHAT_ATTEMPTS = 5;
+export const NEW_CHAT_STEP_MS = 400;
 
 /**
  * A board drawn OUTSIDE a chat (a page such as Mission Control, with no conversation in scope) has no composer to
