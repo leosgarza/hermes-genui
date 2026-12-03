@@ -64,14 +64,15 @@ describe("cards: span", () => {
 });
 
 describe("cards: ring.size", () => {
-  it("draws a 52px ring with the marker and the centre word, and keeps the metrics where they were", () => {
+  it("draws a 52px ring with the marker and the caption word, and keeps the metrics where they were", () => {
     const { container } = draw(wall([card({ ring: { ...RING, size: "sm" }, metrics: [{ label: "velocity", value: "0.75/wk" }] })]));
     const ring = container.querySelector(".hb-card-ring")!;
     expect(ring.classList.contains("hb-card-ring-sm")).toBe(true);
     expect(ring.getAttribute("width")).toBe("52");
     expect(ring.getAttribute("height")).toBe("52");
     expect(ring.querySelectorAll("circle")).toHaveLength(4);
-    expect(ring.querySelector("text")!.textContent).toBe("smooth");
+    expect(ring.querySelector("text")).toBeNull();  // no word inside the ring
+    expect(container.querySelector(".hb-card-ring-caption")!.textContent).toBe("smooth");
     // The metrics column is still drawn beside it, at its own width.
     expect(container.querySelector(".hb-card-metrics .hb-card-metric")).toBeTruthy();
     const unstyle = withStyles(cardsCss);

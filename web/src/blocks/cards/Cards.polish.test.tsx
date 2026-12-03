@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { forgetBoards } from "../checklist/savedState";
 import { drawWithActions as draw, withStyles } from "../../core/testing";
 import cardsCss from "./cards.css?raw";
-import { ABBREVIATIONS, captionFor } from "./Cards";
+import cardsSrc from "./Cards.tsx?raw";
+import readSrc from "./read.ts?raw";
 
 afterEach(cleanup);
 beforeEach(() => forgetBoards());
@@ -18,8 +19,6 @@ const rule = (selector: string): string => {
   if (!hit) throw new Error(`no rule for ${selector}`);
   return hit[2];
 };
-// How wide a word draws in a ring, in px, at the size given: capitals are wider than lower case.
-const widthOf = (word: string, size: number) => [...word].reduce((w, ch) => w + (/[A-Z0-9]/.test(ch) ? 0.72 : 0.56) * size, 0);
 const px = (body: string, prop: string) => Number(new RegExp(`${prop}:\\s*([\\d.]+)px`).exec(body)?.[1]);
 
 describe("cards: the id stays out of sight", () => {
@@ -30,91 +29,40 @@ describe("cards: the id stays out of sight", () => {
   });
 });
 
-describe("cards: the ring's word is readable and inside the ring", () => {
-  for (const size of ["sm", "md"] as const) {
-    it(`draws the ${size} ring's word at 9px or more and within the ring`, () => {
-      const { container } = draw(wall([{ title: "A", ring: ring({ size }) }]));
-      const svg = container.querySelector(".hb-card-ring")!;
-      const box = Number(svg.getAttribute("width"));
-      const text = svg.querySelector("text")!;
-      const real = (parseFloat(text.getAttribute("font-size") ?? "") * box) / 40;
-      expect(real).toBeGreaterThanOrEqual(9);
-      const word = text.textContent ?? "";
-      expect(word).toBe("BUILD");
-      const inner = 0.95 * 2 * (16 - 2.3) * (box / 40);
-      expect(widthOf(word, real)).toBeLessThanOrEqual(inner);
-    });
-  }
+const WORDS = ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN", "LONG STAGE NAME HERE", "INTERNATIONALIZATION", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS-AND-MORE"];
 
-  // A stage word is never cut: it is whole inside the ring, or (when it cannot be at 9px) whole just under the ring.
+describe("cards: the stage word is one caption line under the ring, always whole", () => {
   for (const size of ["sm", "md"] as const) {
-    for (const label of ["BUILD", "IMPLEMENT", "VERIFY", "MAINTAIN"]) {
-      it(`never cuts ${label} in the ${size} ring, and keeps the whole word available`, () => {
-        const { container } = draw(wall([{ title: "A", ring: ring({ size, label }) }]));
-        const svg = container.querySelector(".hb-card-ring")!;
-        const box = Number(svg.getAttribute("width"));
-        const text = svg.querySelector("text")!;
-        const inside = text.textContent ?? "";
-        const caption = container.querySelector(".hb-card-ring-caption")?.textContent ?? "";
-        if (inside) {
-          expect(inside).toBe(label);
-          const real = (parseFloat(text.getAttribute("font-size") ?? "") * box) / 40;
-          expect(real).toBeGreaterThanOrEqual(9);
-          expect(widthOf(inside, real)).toBeLessThanOrEqual(0.95 * 2 * (16 - 2.3) * (box / 40));
-          expect(caption).toBe("");
-        } else {
-          expect(caption).toBe(label);
-        }
-        if (label === "BUILD") expect(inside).toBe("BUILD");  // the small ring keeps BUILD inside
-        expect(svg.querySelector("title")?.textContent).toContain(label);
-        expect(svg.getAttribute("aria-label")).toContain(label);
-      });
-    }
-  }
-});
-
-describe("cards: a long ring word is whole or its defined short form, on one line", () => {
-  const LONG = ["INTERNATIONALIZATION", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS-AND-MORE"];  // 20 and 44 characters
-  const ABBR: Record<string, string> = { IMPLEMENT: "IMPLEMENT", MAINTAIN: "MAINTAIN", VERIFY: "VERIFY", INTERNATIONALIZATION: "I18N", [LONG[1]]: "SUPER." };
-  for (const size of ["sm", "md"] as const) {
-    for (const label of ["IMPLEMENT", "VERIFY", "MAINTAIN", ...LONG]) {
-      it(`${label.length}-character ${label.slice(0, 8)}… in the ${size} ring: shown whole or as its short form, full word kept`, () => {
+    for (const label of WORDS) {
+      it(`${size} ring, "${label.slice(0, 20)}": caption is the full word; none inside the ring; title and aria carry it`, () => {
         const { container } = draw(wall([{ title: "A", ring: ring({ size, label, stages: ["PLAN", label, "SHIP", "RUN"], at: 1 }) }]));
         const svg = container.querySelector(".hb-card-ring")!;
-        const cap = container.querySelector(".hb-card-ring-caption");
-        const inside = svg.querySelector("text")?.textContent ?? "";
-        if (cap) {
-          expect(cap.textContent).toBe(ABBR[label]);                     // whole word, or exactly its defined short form
-          expect(cap.getAttribute("title")).toBe(label);                 // the full word stays on hover
-          expect(inside).toBe("");
-        } else {
-          expect(inside).toBe(label);                                    // whole inside the ring (VERIFY in the md ring)
-        }
+        expect(svg.querySelector("text")).toBeNull();
+        const cap = container.querySelector(".hb-card-ring-caption")!;
+        expect(cap.textContent).toBe(label);
+        expect(cap.getAttribute("title")).toBe(label);
         expect(svg.querySelector("title")?.textContent).toContain(label);
         expect(svg.getAttribute("aria-label")).toContain(`PLAN to ${label} to SHIP`);
-        expect(captionFor(label)).toBe(ABBR[label]);
       });
     }
   }
 
-  it("never changes a word that fits, and gives a listed long word its table short form", () => {
-    for (const w of ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN"]) expect(captionFor(w)).toBe(w);
-    expect(ABBREVIATIONS.IMPLEMENT).toBe("IMPL");
-    expect(ABBREVIATIONS.MAINTAIN).toBe("MAINT");
-    expect(ABBREVIATIONS.VERIFY).toBe("VERIF");
+  it("sets the caption at 11px or more, wrapping only at spaces: no break inside a word, hyphen, ellipsis or width cap", () => {
+    const caption = rule(".hb-card-ring-caption");
+    expect(caption).toMatch(/overflow-wrap:\s*normal/);
+    expect(caption).toMatch(/word-break:\s*keep-all/);
+    expect(caption).toMatch(/hyphens:\s*none/);
+    expect(caption).not.toMatch(/text-overflow|anywhere|break-word|ellipsis/);
+    expect(px(caption, "font-size")).toBeGreaterThanOrEqual(11);
+    expect(rule(".hb-card-ring-wrap")).not.toMatch(/max-width:\s*\d+px/);
   });
 
-  it("sets the caption on one line at 11px: no break inside a word, no hyphen, no ellipsis", () => {
-    const caption = rule(".hb-card-ring-caption");
-    expect(caption).toMatch(/white-space:\s*nowrap/);
-    expect(caption).toMatch(/word-break:\s*keep-all/);
-    expect(caption).toMatch(/overflow-wrap:\s*normal/);
-    expect(caption).toMatch(/hyphens:\s*none/);
-    expect(caption).not.toMatch(/text-overflow|overflow-wrap:\s*anywhere/);
-    expect(px(caption, "font-size")).toBeGreaterThanOrEqual(11);
-    expect(px(rule(".hb-card-ring-wrap"), "min-width")).toBe(64);
-    expect(px(rule(".hb-card-ring-wrap"), "max-width")).toBe(120);
-    expect(px(rule(".hb-card-ring-wrap-sm"), "min-width")).toBe(52);
+  it("has no slice, substring, abbreviation or in-ring fitting on stage words (source check)", () => {
+    for (const [f, src] of [["Cards.tsx", cardsSrc], ["read.ts", readSrc]] as const) {
+      // read.ts slices lists (stages, trend points), never a word: only a slice on a label/stage/word is forbidden there.
+      expect(src, f).not.toMatch(f === "Cards.tsx" ? /\.(slice|substring|substr)\(/ : /(label|stage|word|centre)\w*\.(slice|substring|substr)\(/i);
+      expect(src, f).not.toMatch(/abbrev|ABBREV|captionFor|ringWord|wordEms|fontSize|<text\b/i);
+    }
   });
 });
 

@@ -160,46 +160,8 @@ function NeedsLine({ card }: { card: CardItem }) {
   return <p className="hb-card-needs hb-tone-neutral"><span className="hb-card-dot" />unknown</p>;
 }
 
-// The ring's drawn size (px). The word inside is as big as fits the hole (11px at most) and never under 9px. A word
-// too long for that is never cut: it is drawn whole just under the ring instead (and the ring's hole stays empty).
+// The ring's drawn size (px). The ring draws only its arc; the stage word is always one caption line under it.
 const RING_BOX = { sm: 52, md: 64 } as const;
-const RING_RADIUS = 16;
-const RING_STROKE_W = 4.6;
-const WORD_MIN = 9;
-const WORD_MAX = 11;
-
-/** How wide a word draws, in ems: capitals are wider than lower case. */
-function wordEms(word: string): number {
-  let ems = 0;
-  for (const ch of word) ems += /[A-Z0-9]/.test(ch) ? 0.72 : ch === " " ? 0.3 : 0.56;
-  return ems;
-}
-
-// Under the ring a word is drawn on ONE line at 11px and never broken. It may be wider than the ring but never wider than
-// CAPTION_MAX (so a 280px card still leaves its metrics room). A word wider than that shows its defined short form from
-// this table, or (not listed) its first five letters and a full stop; the full word is always in the title and aria-label.
-const CAPTION_PX = 11;
-const CAPTION_MAX = 120;
-export const ABBREVIATIONS: Record<string, string> = {
-  IMPLEMENT: "IMPL", IMPLEMENTATION: "IMPL", MAINTAIN: "MAINT", MAINTENANCE: "MAINT", VERIFY: "VERIF", VERIFICATION: "VERIF",
-  INTERNATIONALIZATION: "I18N", DOCUMENTATION: "DOCS", DEVELOPMENT: "DEV", PRODUCTION: "PROD", DEPLOYMENT: "DEPLOY",
-};
-
-/** What is drawn under the ring for a word that is too long for the hole: the whole word, or its defined short form. */
-export function captionFor(word: string): string {
-  if (wordEms(word) * CAPTION_PX <= CAPTION_MAX) return word;
-  const short = ABBREVIATIONS[word.trim().toUpperCase()] ?? `${word.trim().slice(0, 5)}.`;
-  return short;
-}
-
-/** Where the word goes and the size to draw it at, in the ring's own 40-unit drawing. `inside` is false when the whole
- *  word cannot reach 9px in the hole: the caller then draws it under the ring. The word itself is never changed. */
-function ringWord(centre: string, box: number): { inside: boolean; size: number } {
-  const hole = 0.95 * 2 * (RING_RADIUS - RING_STROKE_W / 2) * (box / 40);  // the hole's width in px, with a little air
-  if (wordEms(centre) * WORD_MIN > hole) return { inside: false, size: 0 };
-  const real = Math.min(WORD_MAX, hole / wordEms(centre));
-  return { inside: true, size: Math.floor((real * 40 * 100) / box) / 100 };  // rounded down, so it never rounds past the hole
-}
 
 /** A four-segment lifecycle ring; the current stage is emphasised, the centre names the current word. `size: "sm"`
  *  draws the same drawing smaller (52px against 64px) for narrow cards, with the metrics column kept where it was. */
@@ -212,7 +174,6 @@ function Ring({ ring }: { ring: CardRing }) {
   const stroke = RING_STROKE[ring.tone ?? "neutral"] ?? "var(--hb-accent)";
   const small = ring.size === "sm";
   const box = RING_BOX[small ? "sm" : "md"];
-  const { inside, size } = ringWord(centre, box);
   return (
     <div className={small ? "hb-card-ring-wrap hb-card-ring-wrap-sm" : "hb-card-ring-wrap"}>
     <svg
@@ -242,9 +203,8 @@ function Ring({ ring }: { ring: CardRing }) {
           />
         );
       })}
-      <text x="20" y="20" dy="0.35em" textAnchor="middle" className="hb-card-ring-label" fontSize={size}>{inside ? centre : ""}</text>
     </svg>
-    {!inside && <span className="hb-card-ring-caption" title={centre}>{captionFor(centre)}</span>}
+    <span className="hb-card-ring-caption" title={centre}>{centre}</span>
     </div>
   );
 }

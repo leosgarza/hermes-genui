@@ -1,5 +1,4 @@
-# t_6d5965ae — ring words never cut
-Before (captures/before.json): IMPLEMENT drawn as IMPLE / IMPLEM, VERIFY as VERIF, MAINTAIN as MAINT / MAINTA.
-After (captures/after.json): word whole inside the ring when it reaches 9px; otherwise whole just under the ring.
-BUILD stays inside both rings. Full text also in svg <title> + aria-label. No hover card exists on cards.
-Real Chrome (headless, 2x). web: 1206 tests pass, tsc clean. Rebuilt desktop/plugin.js.
+# t_6d5965ae — ring words never cut (round 4, simplified)
+Rule: no word inside the ring; the stage word is one caption line under it (11px, white-space wraps only at spaces, keep-all, no ellipsis/abbreviation/slice).
+Full word also in caption title, svg <title>, aria-label.
+Asserting real-Chrome matrix: web/src/blocks/cards/Cards.chrome.test.ts (in the vitest suite) and evidence drive.mjs (exit 1 on failure; captures4/).
