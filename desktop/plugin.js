@@ -3690,10 +3690,12 @@ function Bubble({ spec }) {
       ...b2,
       n: b2.dots.length,
       locate: (x, y) => {
-        let best = -1, near = Infinity;
+        let best = -1, bestR = Infinity, reach = Infinity;
         b2.dots.forEach((d, k) => {
           const away = Math.hypot(d.cx - x, d.cy - y) - d.r;
-          if (away <= 10 && away < near) [best, near] = [k, away];
+          if (away <= 0) {
+            if (d.r <= bestR) [best, bestR, reach] = [k, d.r, -Infinity];
+          } else if (away <= 10 && reach !== -Infinity && away < reach) [best, reach] = [k, away];
         });
         return best < 0 ? null : best;
       },
@@ -3710,6 +3712,7 @@ function Bubble({ spec }) {
   });
   const b = frame.m;
   const yUnit = spec.series[0]?.unit ?? spec.unit;
+  const order = b.dots.map((_, k) => k).sort((p, q) => b.dots[q].r - b.dots[p].r || p - q);
   const yName = spec.yLabel ?? spec.series[0]?.name;
   return /* @__PURE__ */ jsx20(
     StatFigure,
@@ -3732,22 +3735,25 @@ function Bubble({ spec }) {
         b.xTicks.map((t, k) => /* @__PURE__ */ jsx20("text", { x: t.x, y: b.base + 17, textAnchor: "middle", className: "hb-chart-axis", children: t.text }, k)),
         yName && /* @__PURE__ */ jsx20("text", { x: b.left, y: b.top - 8, className: "hb-chart-axis", children: yName }),
         spec.xLabel && /* @__PURE__ */ jsx20("text", { x: b.right, y: b.H - 2, textAnchor: "end", className: "hb-chart-axis", children: spec.xLabel }),
-        b.dots.map((d, k) => /* @__PURE__ */ jsx20(
-          "circle",
-          {
-            className: "hb-bubble-dot",
-            cx: d.cx,
-            cy: d.cy,
-            r: d.r,
-            fill: "var(--hb-accent)",
-            fillOpacity: 0.35,
-            stroke: "var(--hb-accent)",
-            strokeWidth: 2,
-            opacity: dim(frame.hover, k),
-            children: /* @__PURE__ */ jsx20("title", { children: `${d.name ?? `Point ${d.i + 1}`}: ${fmt(d.y, yUnit)}${d.size !== null ? ` \xB7 size ${fmt(d.size)}` : ""}` })
-          },
-          d.i
-        )),
+        order.map((k) => {
+          const d = b.dots[k];
+          return /* @__PURE__ */ jsx20(
+            "circle",
+            {
+              className: "hb-bubble-dot",
+              cx: d.cx,
+              cy: d.cy,
+              r: d.r,
+              fill: "var(--hb-accent)",
+              fillOpacity: 0.35,
+              stroke: "var(--hb-accent)",
+              strokeWidth: 2,
+              opacity: dim(frame.hover, k),
+              children: /* @__PURE__ */ jsx20("title", { children: `${d.name ?? `Point ${d.i + 1}`}: ${fmt(d.y, yUnit)}${d.size !== null ? ` \xB7 size ${fmt(d.size)}` : ""}` })
+            },
+            d.i
+          );
+        }),
         b.dots.map((d) => {
           if (!d.showName || !d.name) return null;
           const fitsRight = d.cx + d.r + 4 + textWidth(d.name) <= b.W;

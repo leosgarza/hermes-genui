@@ -12,10 +12,13 @@ export function Bubble({ spec }: { spec: ChartSpec }) {
     const yUnit = spec.series[0]?.unit ?? spec.unit;
     return { ...b, n: b.dots.length,
       locate: (x: number, y: number) => {
-        let best = -1, near = Infinity;
+        // Under the pointer: the topmost bubble wins (drawn big-to-small, so the smallest one covering the point; a
+        // tie goes to the later one). Otherwise the nearest edge within reach.
+        let best = -1, bestR = Infinity, reach = Infinity;
         b.dots.forEach((d, k) => {
-          const away = Math.hypot(d.cx - x, d.cy - y) - d.r;   // the smaller bubble wins where two overlap
-          if (away <= 10 && away < near) [best, near] = [k, away];
+          const away = Math.hypot(d.cx - x, d.cy - y) - d.r;
+          if (away <= 0) { if (d.r <= bestR) [best, bestR, reach] = [k, d.r, -Infinity]; }
+          else if (away <= 10 && reach !== -Infinity && away < reach) [best, reach] = [k, away];
         });
         return best < 0 ? null : best;
       },
@@ -30,6 +33,7 @@ export function Bubble({ spec }: { spec: ChartSpec }) {
   });
   const b = frame.m;
   const yUnit = spec.series[0]?.unit ?? spec.unit;
+  const order = b.dots.map((_, k) => k).sort((p, q) => b.dots[q].r - b.dots[p].r || p - q);   // big first, so small ones sit on top
   const yName = spec.yLabel ?? spec.series[0]?.name;
   return (
     <StatFigure spec={spec} fallback="Bubble" frame={frame} height={b.H}
@@ -46,12 +50,12 @@ export function Bubble({ spec }: { spec: ChartSpec }) {
         {b.xTicks.map((t, k) => <text key={k} x={t.x} y={b.base + 17} textAnchor="middle" className="hb-chart-axis">{t.text}</text>)}
         {yName && <text x={b.left} y={b.top - 8} className="hb-chart-axis">{yName}</text>}
         {spec.xLabel && <text x={b.right} y={b.H - 2} textAnchor="end" className="hb-chart-axis">{spec.xLabel}</text>}
-        {b.dots.map((d, k) => (
+        {order.map((k) => { const d = b.dots[k]; return (
           <circle key={d.i} className="hb-bubble-dot" cx={d.cx} cy={d.cy} r={d.r} fill="var(--hb-accent)" fillOpacity={0.35}
             stroke="var(--hb-accent)" strokeWidth={2} opacity={dim(frame.hover, k)}>
             <title>{`${d.name ?? `Point ${d.i + 1}`}: ${fmt(d.y, yUnit)}${d.size !== null ? ` · size ${fmt(d.size)}` : ""}`}</title>
           </circle>
-        ))}
+        ); })}
         {b.dots.map((d) => {
           if (!d.showName || !d.name) return null;
           const fitsRight = d.cx + d.r + 4 + textWidth(d.name) <= b.W;
