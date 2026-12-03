@@ -9025,8 +9025,30 @@ function IconDownload() {
 // src/host/BlockTag.tsx
 import { jsx as jsx53, jsxs as jsxs48 } from "react/jsx-runtime";
 var ID_PATTERN = /^[0-9a-f]{8}$/;
+var POLL_MS = 6e4;
+var POLL_BACKOFF_MS = 3e5;
+var POLL_FAIL_LIMIT = 3;
+var HINT_MS = 3e3;
+function storedVersion(answer) {
+  const rows = answer?.versions;
+  if (!Array.isArray(rows)) return null;
+  if (rows.length === 0) return 1;
+  const cur = rows.find((r) => r?.current === true) ?? rows[0];
+  const v = cur?.version;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
+}
 function isEnvelopeCarrying(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
+}
+function holdHiddenDoor(rest, hold) {
+  return (path, init) => {
+    if (document.visibilityState !== "hidden") return rest(path, init);
+    return new Promise((resolve, reject) => {
+      hold(() => {
+        rest(path, init).then(resolve, reject);
+      }, () => reject(new Error("held-door")));
+    });
+  };
 }
 function committedVersion(data, said, viewing) {
   if (said !== void 0) return said;
@@ -9054,6 +9076,21 @@ function BlockTag({ id, streaming, load }) {
   const [refresh, setRefresh] = useState29(0);
   const [, force] = useReducer((x) => x + 1, 0);
   const [live, setLive] = useState29({});
+  const [hintAt, setHintAt] = useState29(0);
+  const versionRef = useRef19(null);
+  const restRef = useRef19(actions.rest);
+  const swapArmed = useRef19(null);
+  const lastArmed = useRef19(null);
+  const pollFails = useRef19(0);
+  const pollRest = useRef19(0);
+  const heldDraw = useRef19(false);
+  const pollBeat = useRef19(null);
+  const notePollMiss = () => {
+    pollFails.current += 1;
+    if (pollFails.current >= POLL_FAIL_LIMIT) pollRest.current = Date.now() + POLL_BACKOFF_MS;
+  };
+  versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
+  restRef.current = actions.rest;
   if (previousId.current !== id) {
     previousId.current = id;
     setState({ kind: "loading" });
@@ -9062,7 +9099,12 @@ function BlockTag({ id, streaming, load }) {
     setRole("unknown");
     setRefresh(0);
     setLive({});
+    setHintAt(0);
     drawn.current = null;
+    swapArmed.current = null;
+    lastArmed.current = null;
+    pollFails.current = 0;
+    pollRest.current = 0;
   }
   useLayoutEffect6(() => {
     if (streaming || !validId) return;
@@ -9089,6 +9131,24 @@ function BlockTag({ id, streaming, load }) {
   useEffect11(() => {
     if (streaming || !validId || role !== "home") return;
     let alive = true;
+    const holds = /* @__PURE__ */ new Set();
+    const holdForShow = (run, abandon = () => {
+    }) => {
+      let settled = false;
+      const onShow = () => {
+        if (document.visibilityState === "hidden" || settled) return;
+        release2(false);
+        run();
+      };
+      const release2 = (abandoned) => {
+        settled = true;
+        document.removeEventListener("visibilitychange", onShow);
+        holds.delete(release2);
+        if (abandoned) abandon();
+      };
+      document.addEventListener("visibilitychange", onShow);
+      holds.add(release2);
+    };
     const ask = viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
     Promise.resolve(ask).then((data) => {
       const {
@@ -9107,53 +9167,192 @@ function BlockTag({ id, streaming, load }) {
         const commitDraw = () => {
           if (!alive) return;
           if (drawn.current) carryBlocks(drawn.current, blocks);
-          if (drawn.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn.current, blocks);
+          const promoteDoor = actions.rest !== void 0 && swapArmed.current !== null && viewing === null ? holdHiddenDoor(actions.rest, holdForShow) : actions.rest;
+          if (drawn.current && viewing === null) void promoteOnUpdate(promoteDoor, id, drawn.current, blocks);
           if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
           drawn.current = blocks;
+          const done = committedVersion(data, boardVersion, viewing);
           setState({
             kind: "drawn",
             blocks,
             stored: envelope,
-            version: committedVersion(data, boardVersion, viewing),
+            version: done,
             align: boardAlign,
             textAlign: boardTextAlign,
             followUps: boardFollowUps
           });
+          if (viewing === null && lastArmed.current !== null && done !== null && done >= lastArmed.current) {
+            lastArmed.current = null;
+            swapArmed.current = null;
+            pollFails.current = 0;
+            pollRest.current = 0;
+            setHintAt(Date.now());
+            pollBeat.current?.hurry();
+          }
           if (viewing === null) {
             setLive({ version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks });
             setMeta(address, { version: boardVersion, updatedAt: boardUpdatedAt });
           }
         };
-        if (headless && actions.rest !== void 0) {
-          const rest = actions.rest;
-          void migrateArchived(
-            rest,
-            id,
-            async (v) => {
-              const answer = await rest(`/blocks/${id}?version=${v}`);
-              const read = readBlocksNoted(answer).blocks;
-              return read.length > 0 ? read : null;
+        const dispatchDraw = () => {
+          if (headless && actions.rest !== void 0) {
+            const rest = actions.rest;
+            void migrateArchived(
+              rest,
+              id,
+              async (v) => {
+                const answer = await rest(`/blocks/${id}?version=${v}`);
+                const read = readBlocksNoted(answer).blocks;
+                return read.length > 0 ? read : null;
+              },
+              blocks,
+              boardVersion ?? 2
+            ).then(commitDraw, commitDraw);
+          } else {
+            commitDraw();
+          }
+        };
+        if (swapArmed.current !== null && viewing === null && document.visibilityState === "hidden") {
+          heldDraw.current = true;
+          holdForShow(
+            () => {
+              heldDraw.current = false;
+              dispatchDraw();
             },
-            blocks,
-            boardVersion ?? 2
-          ).then(commitDraw, commitDraw);
+            () => {
+              heldDraw.current = false;
+            }
+          );
         } else {
-          commitDraw();
+          dispatchDraw();
         }
-      } else if (viewing === null) {
-        setState({ kind: "failed" });
-      } else {
+      } else if (viewing !== null) {
         setViewing(null);
+      } else if (drawn.current === null) {
+        setState({ kind: "failed" });
+      } else if (swapArmed.current !== null) {
+        swapArmed.current = null;
+        notePollMiss();
       }
     }).catch(() => {
       if (!alive) return;
-      if (viewing === null) setState({ kind: "failed" });
-      else setViewing(null);
+      if (viewing !== null) setViewing(null);
+      else if (drawn.current === null) setState({ kind: "failed" });
+      else if (swapArmed.current !== null) {
+        swapArmed.current = null;
+        notePollMiss();
+      }
     });
     return () => {
       alive = false;
+      for (const release2 of [...holds]) release2(true);
+      holds.clear();
     };
   }, [address, id, streaming, validId, role, refresh, viewing]);
+  useEffect11(() => {
+    if (streaming || !validId || role !== "home" || viewing !== null) return;
+    if (state.kind !== "drawn" || !actions.rest) return;
+    const boardId2 = id;
+    const askPath = `/blocks/${boardId2}/versions`;
+    let timer = 0;
+    let inFlight = false;
+    let cancelled = false;
+    let cycleAt = 0;
+    let deferred = null;
+    swapArmed.current = null;
+    lastArmed.current = null;
+    pollFails.current = 0;
+    pollRest.current = 0;
+    const visible = () => document.visibilityState !== "hidden";
+    const hurry = () => {
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, POLL_MS);
+    };
+    pollBeat.current = { hurry };
+    const schedule = () => {
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      const restMs = pollRest.current - Date.now();
+      timer = window.setTimeout(tick, restMs > 0 ? restMs : POLL_MS);
+    };
+    const armSwap = (v) => {
+      swapArmed.current = v;
+      lastArmed.current = v;
+      cycleAt = Date.now();
+      setRefresh((r) => r + 1);
+    };
+    async function check() {
+      if (Date.now() < pollRest.current) return;
+      const door = restRef.current;
+      if (cancelled || !door || inFlight || !visible()) return;
+      const asked = versionRef.current;
+      if (asked === null) return;
+      if (swapArmed.current !== null && asked >= swapArmed.current) swapArmed.current = null;
+      if (deferred !== null) {
+        const v = deferred;
+        deferred = null;
+        if (v > asked) armSwap(v);
+        return;
+      }
+      if (swapArmed.current !== null) {
+        if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
+        swapArmed.current = null;
+        notePollMiss();
+        if (pollFails.current >= POLL_FAIL_LIMIT) return;
+      }
+      inFlight = true;
+      let answer;
+      try {
+        answer = await door(askPath);
+      } catch {
+        answer = void 0;
+      }
+      if (cancelled) return;
+      inFlight = false;
+      const stored3 = storedVersion(answer);
+      if (stored3 === null) {
+        notePollMiss();
+        return;
+      }
+      if (stored3 <= asked) {
+        pollFails.current = 0;
+        pollRest.current = 0;
+        return;
+      }
+      if (!visible()) {
+        deferred = stored3;
+        return;
+      }
+      armSwap(stored3);
+    }
+    function tick() {
+      void check().then(schedule);
+    }
+    const nowCheck = () => {
+      if (!visible()) return;
+      window.clearTimeout(timer);
+      void check().then(schedule);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") nowCheck();
+    };
+    window.addEventListener("focus", nowCheck);
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      cancelled = true;
+      pollBeat.current = null;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", nowCheck);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [address, id, streaming, validId, role, viewing, state.kind]);
+  useEffect11(() => {
+    if (hintAt === 0) return;
+    const t = window.setTimeout(() => setHintAt(0), HINT_MS);
+    return () => window.clearTimeout(t);
+  }, [hintAt]);
   const close = () => {
     setExpanded(false);
     expandRef.current?.focus();
@@ -9254,7 +9453,8 @@ function BlockTag({ id, streaming, load }) {
         onShow: setViewing,
         canReach: Boolean(actions.rest)
       }
-    )
+    ),
+    hintAt !== 0 && /* @__PURE__ */ jsx53("div", { className: "hb-state", role: "status", "data-live-hint": "updated", children: "updated just now" })
   ] });
 }
 function tabbableIn(root) {
@@ -9490,7 +9690,7 @@ function pageRoutes(register, view) {
 
 // src/live/register.tsx
 import { jsx as jsx56 } from "react/jsx-runtime";
-var POLL_MS = 5e3;
+var POLL_MS2 = 5e3;
 var TODAY_PATH = "/genui-today";
 function registerLive(ctx, fill) {
   let hasDashboard = false;
@@ -9563,7 +9763,7 @@ function registerLive(ctx, fill) {
   ctx.setInterval(() => {
     if (typeof document !== "undefined" && document.hidden) return;
     void poll();
-  }, POLL_MS);
+  }, POLL_MS2);
 }
 
 // src/live/open.ts
