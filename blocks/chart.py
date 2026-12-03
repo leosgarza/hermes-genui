@@ -157,7 +157,7 @@ def check_chart(block: dict, path: str) -> list[tuple[str, str]]:
             return [(path, "a histogram counts, so no negative values")]
         if not any(v > 0 for v in numbers):
             return [(path, "a histogram needs a count above zero")]
-    if kind in ("pie", "donut") and not any(v > 0 for v in numbers):
+    if kind in ("pie", "donut", "treemap") and not any(v > 0 for v in numbers):
         return [(path, f"a {kind} needs at least one positive value")]
     if kind == "bubble" and block.get("labels") is not None:
         names = block["labels"]

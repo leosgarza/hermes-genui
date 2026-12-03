@@ -508,6 +508,111 @@
    }
   },
   {
+   "kind": "cards",
+   "group": "block",
+   "for": "A compact wall of project cards, one card per project.",
+   "use_when": "A portfolio of 2-14 projects: title, lifecycle ring, up to three numbers, what needs the owner, one action.",
+   "fields": "items (1-14): title, id, status (active|parked|done|archived), ring {stages[4], at 0-3, label, tone}, metrics (0-3: label, value, tone), needs {text, tone}, freshness, action {label, run|url}. owner, milestone, trend, budget, arr (short facts). columns 1|2.",
+   "example": {
+    "type": "cards",
+    "items": [
+     {
+      "title": "Mission Control",
+      "status": "active",
+      "ring": {
+       "stages": [
+        "PLAN",
+        "TRACK",
+        "IMPLEMENT",
+        "METRIC"
+       ],
+       "at": 0,
+       "label": "smooth",
+       "tone": "good"
+      },
+      "metrics": [
+       {
+        "label": "velocity",
+        "value": "0.75/wk"
+       }
+      ],
+      "needs": {
+       "text": "2 plans await your yes",
+       "tone": "warn"
+      },
+      "action": {
+       "label": "Open project chat",
+       "run": "Open the project chat"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "kind": "tasks",
+   "group": "block",
+   "for": "Work-order / action-item cards.",
+   "use_when": "A queue of tasks or work orders: what to do, who owns it, when it is due, its status and priority.",
+   "fields": "items (1-40): title, owner, due, status (todo|doing|blocked|done), priority (low|med|high), note, run.",
+   "example": {
+    "type": "tasks",
+    "title": "This week",
+    "items": [
+     {
+      "title": "Fix the roof leak",
+      "owner": "Leo",
+      "due": "Fri",
+      "status": "doing",
+      "priority": "high"
+     },
+     {
+      "title": "Order shingles",
+      "owner": "Sam",
+      "due": "Thu",
+      "status": "todo",
+      "priority": "med"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "suggestions",
+   "group": "block",
+   "for": "Proposed changes to accept or skip, each with a reason.",
+   "use_when": "Hermes proposes, the reader disposes: a short list of suggested changes, each with a reason, accepting or skipping in one tap.",
+   "fields": "items (1-20): text, reason, accept (message sent on tap), skip (message sent on tap).",
+   "example": {
+    "type": "suggestions",
+    "title": "Suggested",
+    "items": [
+     {
+      "text": "Move the deadline to Friday",
+      "reason": "two plans slipped",
+      "accept": "Accept: move the deadline to Friday",
+      "skip": "Skip that"
+     }
+    ]
+   }
+  },
+  {
+   "kind": "result",
+   "group": "block",
+   "for": "A delivered result card: a draft, a comparison, or an answer.",
+   "use_when": "When an agent has produced a finished output to show beside the work: the draft itself, the comparison itself, the answer with its sources.",
+   "fields": "body (required), title, sources (≤6: {label, url}), model.",
+   "example": {
+    "type": "result",
+    "title": "Draft reply",
+    "body": "Here is the reply I would send…",
+    "sources": [
+     {
+      "label": "IRS Notice 2026-1"
+     }
+    ],
+    "model": "Hermes"
+   }
+  },
+  {
    "kind": "checklist",
    "for": "Items to tick; ticks are saved.",
    "use_when": "Packing lists, to-dos, steps.",

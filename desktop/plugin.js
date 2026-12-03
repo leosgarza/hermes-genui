@@ -1326,9 +1326,9 @@ function totalAt(series, i) {
 function scatterPoints(series) {
   const drawn = [];
   series.forEach((s, k) => {
-    for (const point of s.points ?? []) {
-      if (numOrNull(point.x) === null || numOrNull(point.y) === null) continue;
-      drawn.push({ series: k, point, x: point.x, y: point.y });
+    for (const point3 of s.points ?? []) {
+      if (numOrNull(point3.x) === null || numOrNull(point3.y) === null) continue;
+      drawn.push({ series: k, point: point3, x: point3.x, y: point3.y });
     }
   });
   return drawn.sort((a, b) => a.x - b.x || a.y - b.y || a.series - b.series);
@@ -1338,19 +1338,19 @@ function waterfallBars(points) {
   let balance2 = 0;
   let broken = false;
   let moved = false;
-  return points.map((point) => {
+  return points.map((point3) => {
     if (broken) return null;
-    if (point.total === true) {
-      const opening = numOrNull(point.value);
+    if (point3.total === true) {
+      const opening = numOrNull(point3.value);
       if (!moved && opening !== null) balance2 = opening;
-      return { label: point.label, from: 0, to: balance2, total: true };
+      return { label: point3.label, from: 0, to: balance2, total: true };
     }
-    const value = numOrNull(point.value);
+    const value = numOrNull(point3.value);
     if (value === null) {
       broken = true;
       return null;
     }
-    const bar = { label: point.label, from: balance2, to: balance2 + value, total: false };
+    const bar = { label: point3.label, from: balance2, to: balance2 + value, total: false };
     balance2 += value;
     moved = true;
     return bar;
@@ -2034,20 +2034,20 @@ function lineEndTexts(spec) {
     return [{ series: k, at: at2, value, text }];
   });
 }
-function xyTip(spec, i, layout) {
-  if (spec.type === "histogram") return binTip(spec, i, layout);
-  if (spec.type === "range") return spanTip(spec, i, layout);
+function xyTip(spec, i, layout2) {
+  if (spec.type === "histogram") return binTip(spec, i, layout2);
+  if (spec.type === "range") return spanTip(spec, i, layout2);
   const rows = [];
-  let y = layout.base;
+  let y = layout2.base;
   let pile = 0;
   spec.series.forEach((s, k) => {
     const v = s.data[i] ?? null;
     if (v === null) return;
     rows.push({ colour: valueColour(spec, k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf(spec, s), { full: true }) });
     pile += Math.max(v, 0);
-    y = Math.min(y, layout.yOf(s)(spec.type === "stacked" || spec.type === "area" ? pile : v));
+    y = Math.min(y, layout2.yOf(s)(spec.type === "stacked" || spec.type === "area" ? pile : v));
   });
-  return { x: layout.xAt(i), y, title: String(spec.x[i]), rows, note: rows.length ? tipNote(spec, i) : "no data" };
+  return { x: layout2.xAt(i), y, title: String(spec.x[i]), rows, note: rows.length ? tipNote(spec, i) : "no data" };
 }
 function tipNote(spec, i) {
   if (spec.series.length !== 1 || spec.type !== "line") return void 0;
@@ -2079,8 +2079,8 @@ function scatterLayout(spec, width, scales) {
   const dots = scatterPoints(spec.series).map((p) => ({ ...p, cx: xAt(p.x), cy: yAt(p.y) }));
   return { W: width, H, left, right, top, base, xAt, yAt, xTicks, yTicks, dots };
 }
-function scatterTip(spec, i, layout) {
-  const dot = layout.dots[i];
+function scatterTip(spec, i, layout2) {
+  const dot = layout2.dots[i];
   const names = axisNames(spec.title);
   const unit = spec.series[dot.series].unit ?? spec.unit;
   return {
@@ -2135,14 +2135,14 @@ function waterfallValue(bar, unit) {
   const step = bar.to - bar.from;
   return `${step > 0 ? "+" : ""}${fmt(step, unit)}`;
 }
-function waterfallTip(spec, i, layout) {
-  const bar = layout.bars[i];
+function waterfallTip(spec, i, layout2) {
+  const bar = layout2.bars[i];
   const unit = spec.series[0]?.unit ?? spec.unit;
   const step = bar.to - bar.from;
   const rise = step >= 0;
   return {
-    x: layout.xAt(i),
-    y: layout.yAt(Math.max(bar.from, bar.to)),
+    x: layout2.xAt(i),
+    y: layout2.yAt(Math.max(bar.from, bar.to)),
     title: String(spec.x[i]),
     rows: [{
       colour: bar.total ? partColour(0) : rise ? "var(--hb-good)" : "var(--hb-warn)",
@@ -2152,28 +2152,28 @@ function waterfallTip(spec, i, layout) {
     note: `balance ${fmt(bar.to, unit, { full: true })}`
   };
 }
-function binTip(spec, i, layout) {
+function binTip(spec, i, layout2) {
   const s = spec.series[0];
   const v = s.data[i] ?? null;
   const rows = v === null ? [] : [{ colour: partColour(0), name: s.name ?? "Count", value: fmt(v, unitOf(spec, s), { full: true }) }];
   return {
-    x: layout.xAt(i),
-    y: v === null ? layout.base : layout.yAt(v),
+    x: layout2.xAt(i),
+    y: v === null ? layout2.base : layout2.yAt(v),
     title: String(spec.x[i]),
     rows,
     note: v === null ? "not counted" : void 0
   };
 }
-function spanTip(spec, i, layout) {
+function spanTip(spec, i, layout2) {
   const s = spec.series[0];
   const span = s.span?.[i] ?? { low: null, high: null, now: null };
   const unit = unitOf(spec, s);
   const band = span.low !== null && span.high !== null;
   const rows = band ? [{ colour: partColour(0), name: s.name ?? "Range", value: fmtSpan(span.low, span.high, unit, { full: true }) }] : [];
-  const ys = [span.high, span.now].flatMap((v) => v === null ? [] : [layout.yAt(v)]);
+  const ys = [span.high, span.now].flatMap((v) => v === null ? [] : [layout2.yAt(v)]);
   return {
-    x: layout.xAt(i),
-    y: ys.length ? Math.min(...ys) : layout.base,
+    x: layout2.xAt(i),
+    y: ys.length ? Math.min(...ys) : layout2.base,
     title: String(spec.x[i]),
     rows,
     note: spanNote(span, unit)
@@ -2407,7 +2407,7 @@ function LineMarks({ spec, layout, gid, hover }) {
     showZero && /* @__PURE__ */ jsx9("line", { x1: left, x2: right, y1: zero, y2: zero, className: "hb-chart-rule-strong", strokeDasharray: "3 3" }),
     start !== null && /* @__PURE__ */ jsx9(StartMark, { spec, layout, gid, start }),
     spec.series.map((s, k) => {
-      const runs = lineRuns(slotsOf(s.data, layout));
+      const runs = lineRuns(slotsOf(s.data, layout2));
       if (!runs.length) return null;
       const stroke = start !== null ? `url(#change-${gid})` : partColour(k);
       const end = seriesEnds(s.data).last;
@@ -2457,8 +2457,8 @@ function pointsOf(data, { xAt, yAt }) {
 function slotsOf(data, { xAt, yAt }) {
   return data.map((v, i) => v === null ? null : [xAt(i), yAt(v)]);
 }
-function StartMark({ spec, layout, gid, start }) {
-  const { left, right, top, base, yAt } = layout;
+function StartMark({ spec, layout: layout2, gid, start }) {
+  const { left, right, top, base, yAt } = layout2;
   const y = yAt(start);
   const at2 = Math.min(1, Math.max(0, (y - top) / (base - top || 1)));
   const label2 = `Start ${fmt(start, spec.series[0].unit ?? spec.unit)}`;
@@ -2489,8 +2489,8 @@ function Baseline({ layout }) {
   const y = layout.yAt(0);
   return /* @__PURE__ */ jsx10("line", { x1: layout.left, x2: layout.right, y1: y, y2: y, className: "hb-chart-rule-strong" });
 }
-function BarMarks({ spec, layout, hover }) {
-  const { xAt, yAt, bar } = layout;
+function BarMarks({ spec, layout: layout2, hover }) {
+  const { xAt, yAt, bar } = layout2;
   const count2 = spec.series.length;
   const zero = yAt(0);
   return /* @__PURE__ */ jsxs7("g", { children: [
@@ -2528,14 +2528,14 @@ function StackMarks({ bands, layout, hover }) {
     /* @__PURE__ */ jsx10(Baseline, { layout })
   ] });
 }
-function ComboMarks({ spec, layout, hover }) {
-  const { xAt, yAt, bar } = layout;
+function ComboMarks({ spec, layout: layout2, hover }) {
+  const { xAt, yAt, bar } = layout2;
   const zero = yAt(0);
   return /* @__PURE__ */ jsxs7("g", { children: [
     spec.series[0].data.map((v, i) => v === null ? /* @__PURE__ */ jsx10("g", { opacity: shade(hover, i), children: /* @__PURE__ */ jsx10(GapTick, { x: xAt(i) - bar / 2, width: bar, zero }) }, i) : /* @__PURE__ */ jsx10("path", { d: barPath(xAt(i) - bar / 2, bar, zero, yAt(v)), fill: partColour(0), opacity: shade(hover, i), className: "hb-chart-bar" }, i)),
     /* @__PURE__ */ jsx10(Baseline, { layout }),
     spec.series.slice(1).map((s, j) => {
-      const y = layout.yOf(s);
+      const y = layout2.yOf(s);
       const slots = s.data.map((v, i) => v === null ? null : [xAt(i), y(v)]);
       const runs = lineRuns(slots);
       if (!runs.length) return null;
@@ -2547,8 +2547,8 @@ function ComboMarks({ spec, layout, hover }) {
     })
   ] });
 }
-function HistogramMarks({ spec, layout, hover }) {
-  const { xAt, yAt, slot } = layout;
+function HistogramMarks({ spec, layout: layout2, hover }) {
+  const { xAt, yAt, slot } = layout2;
   const zero = yAt(0);
   const width = Math.max(slot - 1, 1);
   const unit = spec.series[0].unit ?? spec.unit;
@@ -4086,11 +4086,11 @@ function ScatterChart({ spec }) {
   function pickAt(e) {
     const r = svg.current?.getBoundingClientRect();
     if (!r || !r.width) return;
-    const x = (e.clientX - r.left) / r.width * layout.W;
-    const y = (e.clientY - r.top) / r.height * layout.H;
+    const x = (e.clientX - r.left) / r.width * layout2.W;
+    const y = (e.clientY - r.top) / r.height * layout2.H;
     let best = -1;
     let near = PICK_RADIUS;
-    layout.dots.forEach((dot, i) => {
+    layout2.dots.forEach((dot, i) => {
       const away = Math.hypot(dot.cx - x, dot.cy - y);
       if (away <= near) [best, near] = [i, away];
     });
@@ -4181,9 +4181,9 @@ function dotText(spec, dot) {
   const where = `${names.x ?? "x"} ${fmt(dot.x)}, ${names.y ?? "y"} ${fmt(dot.y)}`;
   return dot.point.label ? `${where}, ${dot.point.label}` : where;
 }
-function nameOf(spec, layout) {
+function nameOf(spec, layout2) {
   const title = spec.title ?? "Scatter";
-  const dots = layout.dots;
+  const dots = layout2.dots;
   if (!dots.length) return `${title}: no points with two numbers`;
   const names = axisNames(spec.title);
   const spread = (values) => {
@@ -4207,18 +4207,18 @@ function WaterfallChart({ spec }) {
   const layout = useMemo4(() => waterfallLayout(spec, width), [spec, width]);
   const tip = hover === null || !layout.bars[hover] ? null : waterfallTip(spec, hover, layout);
   const unit = spec.series[0]?.unit ?? spec.unit;
-  const last = layout.bars.length - 1;
-  const shown = hover ?? (layout.bars[last] ? last : null);
-  const bar = shown === null ? null : layout.bars[shown];
+  const last = layout2.bars.length - 1;
+  const shown = hover ?? (layout2.bars[last] ? last : null);
+  const bar = shown === null ? null : layout2.bars[shown];
   function pickAt(e) {
     const r = svg.current?.getBoundingClientRect();
     if (!r || !r.width) return;
-    const x = (e.clientX - r.left) / r.width * layout.W;
+    const x = (e.clientX - r.left) / r.width * layout2.W;
     let best = -1;
-    let near = layout.slot / 2;
-    layout.bars.forEach((b, i) => {
+    let near = layout2.slot / 2;
+    layout2.bars.forEach((b, i) => {
       if (b === null) return;
-      const away = Math.abs(layout.xAt(i) - x);
+      const away = Math.abs(layout2.xAt(i) - x);
       if (away <= near) [best, near] = [i, away];
     });
     setHover(best < 0 ? null : best);
@@ -4337,8 +4337,8 @@ function barText(bar, label2, unit) {
   const step = bar.to - bar.from;
   return `${label2}, ${step < 0 ? "minus" : "plus"} ${fmt(Math.abs(step), unit)}, balance ${fmt(bar.to, unit)}`;
 }
-function nameOf2(spec, layout) {
-  const drawn = layout.bars.filter((b) => b !== null);
+function nameOf2(spec, layout2) {
+  const drawn = layout2.bars.filter((b) => b !== null);
   const title = spec.title ?? "Waterfall";
   if (!drawn.length) return `${title}: no point with a value`;
   const unit = spec.series[0]?.unit ?? spec.unit;
@@ -4381,9 +4381,9 @@ function XYChart({ spec }) {
   function pickAt(e) {
     const r = svg.current?.getBoundingClientRect();
     if (!r || !r.width) return;
-    const x = (e.clientX - r.left) / r.width * layout.W;
+    const x = (e.clientX - r.left) / r.width * layout2.W;
     let best = 0;
-    for (let i = 1; i < n; i++) if (Math.abs(layout.xAt(i) - x) < Math.abs(layout.xAt(best) - x)) best = i;
+    for (let i = 1; i < n; i++) if (Math.abs(layout2.xAt(i) - x) < Math.abs(layout2.xAt(best) - x)) best = i;
     setHover(best);
   }
   function detailAt(i) {
@@ -4500,7 +4500,7 @@ function Headline({ spec, hover }) {
     ] })
   ] });
 }
-function XLabels({ spec, layout }) {
+function XLabels({ spec, layout: layout2 }) {
   const last = spec.x.length - 1;
   const anchor = (i) => layout.slotted ? "middle" : i === 0 && last > 0 ? "start" : i === last && last > 0 ? "end" : "middle";
   return /* @__PURE__ */ jsx26("g", { children: layout.xLabels.map((i) => /* @__PURE__ */ jsx26("text", { x: layout.xAt(i), y: layout.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i)) });
@@ -5348,8 +5348,8 @@ function readSeries(s, k, type, chartUnit) {
 function readScatterSeries(s, k, here) {
   const raw = Array.isArray(s?.points) ? s.points : [];
   const points = keepFirst(raw, SCATTER_POINTS, here.at(`series.${k}`), "points").flatMap((p, i) => {
-    const point = readScatterPoint(p, here.at(`series.${k}.points.${i}`));
-    return point ? [point] : [];
+    const point3 = readScatterPoint(p, here.at(`series.${k}.points.${i}`));
+    return point3 ? [point3] : [];
   });
   return { name: typeof s?.name === "string" ? s.name : void 0, data: [], points };
 }
@@ -5361,8 +5361,8 @@ function readScatterPoint(raw, here) {
 function readWaterfallSeries(s, here) {
   const raw = Array.isArray(s?.points) ? s.points : [];
   const points = raw.flatMap((p, i) => {
-    const point = readWaterfallPoint(p, here.at(`points.${i}`));
-    return point ? [point] : [];
+    const point3 = readWaterfallPoint(p, here.at(`points.${i}`));
+    return point3 ? [point3] : [];
   });
   return { name: typeof s?.name === "string" ? s.name : void 0, data: [], points };
 }
@@ -6024,7 +6024,7 @@ function readChips(raw, here) {
 }
 
 // src/blocks/form/Form.tsx
-import { useContext as useContext6 } from "react";
+import { useContext as useContext9 } from "react";
 
 // src/blocks/form/read.ts
 var MAX_FIELDS = 12;
@@ -6244,7 +6244,7 @@ function fitting(field, value) {
 // src/blocks/form/Form.tsx
 import { jsx as jsx36, jsxs as jsxs33 } from "react/jsx-runtime";
 function Form(form) {
-  const { send } = useContext6(BlockActions);
+  const { send } = useContext9(BlockActions);
   const [draft, writeDraft] = useStoredValue({
     door: "identity",
     field: "~v",
@@ -7333,7 +7333,7 @@ function paint(ctx, el, width, height, shapes, tones, labels2, open) {
 }
 
 // src/blocks/layers/read.ts
-var TONES2 = ["blue", "amber", "green", "violet", "accent", "grey"];
+var TONES3 = ["blue", "amber", "green", "violet", "accent", "grey"];
 function readLayers(raw, here) {
   const layers = [];
   (firstList([raw.layers, raw.levels]) ?? []).forEach((l, i) => {
@@ -7563,7 +7563,7 @@ function ringLength(shape) {
 function startTurn(shape) {
   return `rotate(${shape === "dashboard" ? 135 : -90} 60 60)`;
 }
-function Ring({ shape, share, percent, marks, segments, goal }) {
+function Ring2({ shape, share, percent, marks, segments, goal }) {
   const length = ringLength(shape);
   const track = shape === "dashboard" ? /* @__PURE__ */ jsx45("path", { className: "hb-progress-ring-track", d: "M 25 95 A 50 50 0 1 1 95 95" }) : /* @__PURE__ */ jsx45("circle", { className: "hb-progress-ring-track", cx: "60", cy: "60", r: RING_R });
   let at2 = 0;
@@ -7612,7 +7612,7 @@ function Ring({ shape, share, percent, marks, segments, goal }) {
 }
 
 // src/blocks/progress/read.ts
-var TONES3 = {
+var TONES4 = {
   good: "good",
   success: "good",
   positive: "good",
@@ -7627,7 +7627,7 @@ var TONES3 = {
 };
 var SHAPES = { line: "line", bar: "line", circle: "circle", ring: "circle", dashboard: "dashboard", gauge: "dashboard" };
 function progressTone(v) {
-  return typeof v === "string" ? TONES3[v.toLowerCase()] : void 0;
+  return typeof v === "string" ? TONES4[v.toLowerCase()] : void 0;
 }
 function progressShape(v) {
   return typeof v === "string" ? SHAPES[v.toLowerCase()] : void 0;
@@ -8296,7 +8296,7 @@ var MAX_COLUMNS2 = 8;
 var MAX_ROWS = 30;
 var KINDS3 = ["text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"];
 var OPS = ["sum", "avg", "min", "max", "count"];
-var TONES4 = ["accent", "good", "warn", "neutral"];
+var TONES5 = ["accent", "good", "warn", "neutral"];
 function isObject(v) {
   return v !== null && typeof v === "object" && !Array.isArray(v);
 }
@@ -9580,7 +9580,7 @@ function blockKey(b, i, carried2) {
   return i;
 }
 function Slotted({ block, flat }) {
-  const parent = useContext13(BlockSlot);
+  const parent = useContext16(BlockSlot);
   const slot = parent === null ? flat : `${parent}/${flat}`;
   return /* @__PURE__ */ jsx61(BlockSlot.Provider, { value: slot, children: /* @__PURE__ */ jsx61(Placed, { block }) });
 }
@@ -9595,7 +9595,7 @@ function drawAll(blocks) {
   });
 }
 function Placed({ block }) {
-  const { board, text } = useContext13(AlignScope);
+  const { board, text } = useContext16(AlignScope);
   const at2 = alignOf(block) ?? board ?? "left";
   const ta = TEXT_BEARING.has(block.type) ? textAlignOf(block) ?? text ?? "left" : "left";
   const view = /* @__PURE__ */ jsx61(BlockView, { block });
@@ -9808,7 +9808,7 @@ function LinkChip({ link }) {
   ] });
 }
 function LinkedBoard({ link }) {
-  const actions = useContext14(BlockActions);
+  const actions = useContext17(BlockActions);
   const rest = actions.rest;
   const [board, setBoard] = useState28("loading");
   useEffect10(() => {
@@ -10574,7 +10574,7 @@ function committedVersion(data, said, viewing) {
 var NO_BLOCKS = [];
 function BlockTag({ id, streaming, load }) {
   const validId = typeof id === "string" && ID_PATTERN.test(id);
-  const actions = useContext16(BlockActions);
+  const actions = useContext19(BlockActions);
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
   const [state, setState] = useState30({ kind: "loading" });
   const [viewing, setViewing] = useState30(null);
@@ -11605,6 +11605,107 @@ var callout_default = ".hb-callout strong { color: var(--hb-ink); font-weight: 6
 // src/blocks/kpis/kpis.css
 var kpis_default = "/* Headline numbers */\n/* Cards keep a readable width (130-200px) instead of stretching across a wide chat. */\n.hb-kpis {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(130px, 200px));\n  gap: 8px;\n}\n.hb-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; }\n.hb-kpi-label { font-size: 12px; font-weight: 500; color: var(--hb-muted); }\n.hb-kpi-value {\n  font-size: 22px;\n  line-height: 1.2;\n  font-weight: 650;\n  letter-spacing: -0.01em;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n.hb-kpi-value-text { font-size: 15px; font-weight: 700; }\n/* A value nobody measured: the words in the quiet text colour, so the card doesn't read as a figure. */\n.hb-kpi-value-empty { font-size: 15px; font-weight: 600; color: var(--hb-muted); }\n.hb-kpi-change { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }\n.hb-kpi-up { color: var(--hb-good); }\n.hb-kpi-down { color: var(--hb-warn); }\n.hb-kpi-flat { color: var(--hb-muted); }\n/* A card where a fall is the good news (invert_tone): the two directions keep their class and swap their tone. */\n.hb-kpi-change.hb-kpi-invert.hb-kpi-up { color: var(--hb-warn); }\n.hb-kpi-change.hb-kpi-invert.hb-kpi-down { color: var(--hb-good); }\n.hb-kpi-spark { display: block; width: 100%; height: 28px; margin-top: 6px; overflow: visible; }\n.hb-kpi-spark path {\n  fill: none;\n  stroke: var(--hb-chart-1);\n  stroke-width: 1.75;\n  stroke-linejoin: round;\n  stroke-linecap: round;\n  vector-effect: non-scaling-stroke;\n}\n";
 
+// src/blocks/cards/cards.css
+var cards_default = `/* Cards: a compact wall of project cards. One border, one radius, one padding per card \u2014 no nested panels. A 2-up grid
+   on a wide board, a single column when narrow. Colours are tokens only, so light/dark and every theme follow. */
+.hb-cards { display: grid; gap: var(--hb-gap, 10px); }
+.hb-cards-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.hb-cards-1 { grid-template-columns: 1fr; }
+
+.hb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+  padding: var(--hb-card-pad-y, 14px) var(--hb-card-pad-x, 16px);
+  border: 1px solid var(--hb-line);
+  border-radius: 14px;
+  background: var(--hb-card);
+}
+
+.hb-card-head { display: flex; align-items: flex-start; gap: 10px; }
+.hb-card-titles { min-width: 0; flex: 1; }
+.hb-card-title { margin: 0; font-size: 15.5px; line-height: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.hb-card-id {
+  margin-top: 2px;
+  font-family: var(--dt-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+  color: var(--hb-muted);
+}
+
+.hb-card-chip {
+  flex: none;
+  align-self: flex-start;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+}
+
+.hb-card-band { display: flex; align-items: center; gap: 14px; }
+.hb-card-ring { flex: none; }
+.hb-card-ring-label { font-size: 7px; font-weight: 600; fill: var(--hb-ink-2); }
+
+.hb-card-metrics { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
+.hb-card-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 16px; }
+.hb-card-metric dt { color: var(--hb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hb-card-metric dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.hb-card-needs { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12px; line-height: 16px; }
+.hb-card-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: currentColor; }
+
+.hb-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; }
+.hb-card-fresh { font-size: 10.5px; color: var(--hb-muted); }
+.hb-card-action {
+  flex: none;
+  padding: 3px 9px;
+  border: 1px solid var(--hb-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--hb-accent-ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hb-card-action:hover { background: var(--hb-accent-soft); }
+.hb-card-action:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
+
+/* Compact boards retighten the card's own rhythm (the padding already follows the density tokens). */
+.hb-blocks[data-density="compact"] .hb-card { gap: 6px; }
+.hb-blocks[data-density="compact"] .hb-card-metrics { gap: 2px; }
+
+.hb-tone-good { color: var(--hb-good); }
+.hb-tone-warn { color: var(--hb-warn); }
+.hb-tone-bad { color: var(--hb-warn); }
+.hb-tone-neutral { color: var(--hb-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .hb-card-action { transition: none; }
+}
+
+
+/* Card facts: owner \xB7 milestone \xB7 trend \xB7 budget \xB7 ARR (only the ones set). */
+.hb-card-facts { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--hb-line); }
+.hb-card-facts > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.hb-card-facts dt { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--hb-muted); }
+.hb-card-facts dd { margin: 0; font-size: 12px; font-weight: 600; color: var(--hb-ink); }
+`;
+
+// src/blocks/tasks/tasks.css
+var tasks_default = "/* Tasks: work-order / action-item cards. */\n.hb-tasks { margin: 0; padding: 14px 16px 10px; }\n.hb-task-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }\n.hb-task-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 10px; font: inherit; color: inherit; }\nbutton.hb-task-hit { cursor: pointer; }\nbutton.hb-task-hit:hover { background: var(--hb-well); }\n.hb-task-box { flex: none; width: 18px; text-align: center; font-size: 13px; font-weight: 700; line-height: 20px; }\n.hb-task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.hb-task-title { font-size: 13.5px; font-weight: 600; line-height: 19px; }\n.hb-task-done { text-decoration: line-through; color: var(--hb-muted); }\n.hb-task-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: 11px; color: var(--hb-muted); }\n.hb-task-owner { color: var(--hb-ink-2); }\n.hb-task-prio { text-transform: uppercase; letter-spacing: 0.03em; font-weight: 700; font-size: 10px; }\n.hb-task-note { font-size: 11.5px; color: var(--hb-ink-2); }\n";
+
+// src/blocks/result/result.css
+var result_default = "/* Result: a delivered result card. */\n.hb-result { margin: 0; padding: 14px 16px 12px; border: 1px solid var(--hb-line); border-radius: 14px; background: var(--hb-card); }\n.hb-result-title { font-size: 14px; font-weight: 650; margin-bottom: 6px; }\n.hb-result-body { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--hb-ink); white-space: pre-wrap; }\n.hb-result-sources { margin: 10px 0 0; padding: 0 0 0 16px; font-size: 11.5px; color: var(--hb-muted); }\n.hb-result-sources a { color: var(--hb-accent-ink); }\n.hb-result-model { margin-top: 8px; font-size: 10.5px; color: var(--hb-muted); }\n";
+
+// src/blocks/suggestions/suggestions.css
+var suggestions_default = "/* Suggestions: proposed changes to accept or skip. */\n.hb-suggestions { margin: 0; padding: 14px 16px 10px; }\n.hb-sug-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }\n.hb-sug { display: flex; flex-direction: column; gap: 3px; padding: 9px 11px; border: 1px solid var(--hb-line); border-radius: 10px; background: var(--hb-card); }\n.hb-sug-text { font-size: 13.5px; font-weight: 600; }\n.hb-sug-reason { font-size: 12px; color: var(--hb-muted); }\n.hb-sug-actions { display: flex; gap: 8px; margin-top: 4px; }\n.hb-sug-btn { padding: 3px 11px; border-radius: 8px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; border: 1px solid var(--hb-line); background: transparent; }\n.hb-sug-accept { color: var(--hb-good); border-color: color-mix(in srgb, var(--hb-good) 45%, transparent); }\n.hb-sug-accept:hover { background: color-mix(in srgb, var(--hb-good) 12%, transparent); }\n.hb-sug-skip { color: var(--hb-muted); }\n.hb-sug-skip:hover { background: var(--hb-well); }\n.hb-sug-btn:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n";
+
 // src/blocks/timeline/timeline.css
 var timeline_default = "/* Timeline */\n.hb-timeline { display: flex; flex-direction: column; gap: 14px; }\n.hb-timeline-group { display: flex; flex-direction: column; }\n.hb-timeline-group > .hb-chip { margin-bottom: 10px; }\n.hb-stop { display: grid; grid-template-columns: 46px 22px 1fr; column-gap: 8px; }\n.hb-stop-time {\n  padding-top: 2px;\n  text-align: right;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-stop-rail { display: flex; flex-direction: column; align-items: center; }\n.hb-stop-dot {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 22px;\n  height: 22px;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n}\n.hb-stop-pip { width: 6px; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-stop-line { flex: 1; width: 1px; margin: 4px 0; background: var(--hb-line); }\n.hb-stop-body { min-width: 0; }\n.hb-stop-body-gap { padding-bottom: 14px; }\n.hb-stop-title { font-size: 14.5px; line-height: 21px; font-weight: 600; }\n.hb-stop-place {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  margin-top: 1px;\n  font-size: 12.5px;\n  color: var(--hb-muted);\n}\n.hb-stop-note { margin-top: 3px; font-size: 13px; line-height: 18px; color: var(--hb-ink-2); }\n";
 
@@ -11886,6 +11987,10 @@ var STYLE_PARTS = [
   source_default,
   callout_default,
   kpis_default,
+  cards_default,
+  tasks_default,
+  result_default,
+  suggestions_default,
   timeline_default,
   layout_default,
   chart_default,
