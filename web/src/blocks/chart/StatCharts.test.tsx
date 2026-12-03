@@ -153,7 +153,7 @@ describe("pointer", () => {
     const svg = container.querySelector("svg.hb-chart-svg") as SVGSVGElement;
     const H = Number(svg.getAttribute("viewBox")!.split(" ")[3]);
     vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 560, bottom: H, width: 560, height: H, x: 0, y: 0, toJSON: () => ({}) });
-    const c = container.querySelectorAll("circle.hb-bubble-dot")[1];
+    const c = [...container.querySelectorAll("circle.hb-bubble-dot")].find((e) => e.querySelector("title")!.textContent!.startsWith("Beta"))!;
     fireEvent.pointerMove(svg, { clientX: Number(c.getAttribute("cx")), clientY: Number(c.getAttribute("cy")), pointerType: "mouse" });
     const tip = container.querySelector(".hb-tip-on")!;
     expect(tip.textContent).toContain("Beta");
