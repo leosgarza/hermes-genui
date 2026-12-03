@@ -41,6 +41,8 @@ export type Stored<T> = {
   initial: () => T;
   /** The stored bytes as a value to draw, or null when they say nothing usable. */
   revive: (saved: unknown) => T | null;
+  /** Optional legacy decode. A recognized legacy door value is written back in the current format. */
+  migrate?: (saved: unknown) => T | null;
   /** What the store keeps: JSON-safe. */
   stored: (value: T) => unknown;
   /** Asked when the door's answer arrives: true means a value on screen this one must not stomp (a
@@ -78,7 +80,7 @@ export function useStoredValue<T>(spec: Stored<T>): [T, (next: T, touched?: bool
     if (!byIdentity) return spec.initial();
     const held = peekStored(blockId, idKey);
     if (held === undefined) return spec.initial();
-    return spec.revive(held.value) ?? spec.initial();
+    return spec.revive(held.value) ?? spec.migrate?.(held.value) ?? spec.initial();
   });
 
   useEffect(() => {
@@ -91,14 +93,14 @@ export function useStoredValue<T>(spec: Stored<T>): [T, (next: T, touched?: bool
       if (!live || touched.current || (spec.skip?.() ?? false)) return;
       const saved = seedValue(state, doorKey);
       if (saved === undefined) return;
-      const revived = spec.revive(saved);
+      const current = spec.revive(saved);
+      const migrated = current === null ? spec.migrate?.(saved) ?? null : null;
+      const revived = current ?? migrated;
       if (revived !== null) {
         setValue(revived);
-        // Keep the page's mirror in step with the accepted server answer,
-        // without sending another write to the door.
+        // Keep the page's mirror in step with the door. Only legacy bytes need a write back.
         if (idKey !== null) {
-          recordValue(undefined, blockId, idKey, doorKey,
-            spec.stored(revived), "never");
+          recordValue(rest, blockId, idKey, doorKey, spec.stored(revived), migrated === null ? "never" : "coalesce");
         }
       }
     });

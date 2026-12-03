@@ -1,11 +1,11 @@
 // tabs: a bar of labelled tabs, each holding its own blocks; the reader switches views by clicking. Top level only.
 // A tabs block with style "rail" is a vertical pane list beside one panel, and may hold up to 20 panes; any other
 // style value is read as plain tabs. Plain tabs are untouched, byte for byte.
-import { firstList, firstText, keepFirst, type Trail } from "../../core/fields";
+import { firstList, firstText, keepFirst, str, type Trail } from "../../core/fields";
 import type { ReadChild } from "../../core/types";
 import type { Block } from "../../registry";
 
-export type Tab = { label: string; children: Block[]; badge?: number };
+export type Tab = { label: string; children: Block[]; badge?: number; key?: string; fullLabel?: string };
 export type TabsBlock = { type: "tabs"; tabs: Tab[]; style?: "rail" };
 
 const MAX_TABS = 6;
@@ -18,6 +18,7 @@ const MAX_BADGE = 999;
  * - tabs (also `items`): [{label (also `title`; cut to 30), children (also `items`, `blocks`, `content`), badge}]. A
  *   tab's children are read as if at the top level, so columns and sections work inside one. `badge` is an optional
  *   count shown beside the label: a whole number from 1 to 999, else left off.
+ *   A nonblank `key` optionally names the tab across reorder and rename; use a unique, stable value per tab.
  * - `style` "rail": the bar draws as a vertical pane list and up to 20 tabs are kept; any other style value is
  *   read as plain tabs (max 6). Only a rail block carries `style` on.
  * - A tab without a label, or with no child that can be drawn, is dropped (noted). One usable tab left: its
@@ -60,12 +61,19 @@ export function readTabs(raw: any, here: Trail, depth: number, readChild: ReadCh
  *  {label: "Rent", children: [{type: "text", text: "x"}]} → {label: "Rent", children: [text]};  {label: "Rent", children: []} → null */
 function readTab(item: any, here: Trail, depth: number, readChild: ReadChild): Tab | null {
   if (!item || typeof item !== "object" || Array.isArray(item)) return here.drop("tab is not an object");
-  const label = firstText([item.label, item.title], MAX_LABEL);
-  if (!label) return here.drop("tab needs a label");
+  const fullLabel = firstText([item.label, item.title], Infinity);
+  if (!fullLabel) return here.drop("tab needs a label");
+  const label = fullLabel.slice(0, MAX_LABEL);
   const children = readTabChildren(firstList([item.children, item.items, item.blocks, item.content]) ?? [], here, depth, readChild);
   if (!children.length) return here.drop("tab has no children it can draw");
   const badge = item.badge;
-  return Number.isInteger(badge) && badge >= 1 && badge <= MAX_BADGE ? { label, children, badge } : { label, children };
+  const tab: Tab = { label, children };
+  if (Number.isInteger(badge) && badge >= 1 && badge <= MAX_BADGE) tab.badge = badge;
+  const key = str(item.key, Infinity);
+  if (key !== undefined) tab.key = key;
+  // The dot can change the display cut, but must not change the underlying project name.
+  if (fullLabel !== label) tab.fullLabel = fullLabel;
+  return tab;
 }
 
 /** A tab's children, read at the tab's depth (0 at the top level, so columns and sections are drawn). A tabs block

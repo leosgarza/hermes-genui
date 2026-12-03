@@ -368,7 +368,8 @@ def schema(guide: str = "full") -> dict:
                     "type": "array",
                     "items": dict(OPEN_OBJECT),
                     "description": "The blocks to draw, in order. Each has a `type`, and may ask for its place "
-                    "with `align`: left | center | right (its words with `text_align`).",
+                    "with `align`: left | center | right (its words with `text_align`). In a tabs block, each entry "
+                    "in `tabs` may have a short, unique nonblank string `key` kept unchanged across refreshes.",
                 },
                 "target": {
                     "type": "string",

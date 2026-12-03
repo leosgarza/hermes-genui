@@ -55,4 +55,15 @@ describe("tabs", () => {
     expect(container.querySelector(".hb-tabs [role=tablist]")).toBeTruthy();
     expect(screen.getAllByRole("tab").length).toBe((example as any).tabs.length);
   });
+  it("uses the author key when a tab is renamed and moved, even next to an unkeyed tab with that name", () => {
+    const tab = (label: string, text: string, key?: string) => ({ label, key, children: [{ type: "text", text }] });
+    const view = (...tabs: ReturnType<typeof tab>[]) => <Blocks blocks={readBlocks([{ type: "tabs", tabs }])} />;
+    const overview = tab("Overview", "Summary");
+    const unkeyed = tab("Project", "Unkeyed project");
+    const { rerender } = render(view(overview, tab("Old name", "Keyed project", "Project"), unkeyed));
+    fireEvent.click(screen.getByRole("tab", { name: "Old name" }));
+    rerender(view(overview, unkeyed, tab("New name", "Renamed project", "Project")));
+    expect(screen.getByRole("tab", { name: "New name", selected: true })).toBeTruthy();
+    expect(screen.getByRole("tabpanel").textContent).toBe("Renamed project");
+  });
 });

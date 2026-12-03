@@ -138,5 +138,5 @@ export const REGISTRY: Registry = {
   section: { read: readContainer, Component: ({ block, draw }) => <Section title={block.title} collapsed={block.collapsed}>{draw(block.children)}</Section> },
   grid: { read: readContainer, Component: ({ block, draw }) => <Grid>{draw(block.children)}</Grid> },
   columns: { read: readContainer, Component: ({ block, draw }) => <Columns>{draw(block.children)}</Columns> },
-  tabs: { read: readTabs, Component: ({ block, draw }) => <Tabs rail={block.style === "rail"} labels={block.tabs.map((t) => t.label)} badges={block.tabs.map((t) => t.badge)} panel={(i) => draw(block.tabs[i].children)} /> },
+  tabs: { read: readTabs, Component: ({ block, draw }) => <Tabs rail={block.style === "rail"} tabs={block.tabs} panel={(i) => draw(block.tabs[i].children)} /> },
 };
