@@ -64,30 +64,30 @@ describe("cards: span", () => {
 });
 
 describe("cards: ring.size", () => {
-  it("draws a 28px ring with the marker and the centre word, and keeps the metrics where they were", () => {
+  it("draws a 50px ring with the marker and the centre word, and keeps the metrics where they were", () => {
     const { container } = draw(wall([card({ ring: { ...RING, size: "sm" }, metrics: [{ label: "velocity", value: "0.75/wk" }] })]));
     const ring = container.querySelector(".hb-card-ring")!;
     expect(ring.classList.contains("hb-card-ring-sm")).toBe(true);
-    expect(ring.getAttribute("width")).toBe("28");
-    expect(ring.getAttribute("height")).toBe("28");
+    expect(ring.getAttribute("width")).toBe("50");
+    expect(ring.getAttribute("height")).toBe("50");
     expect(ring.querySelectorAll("circle")).toHaveLength(4);
     expect(ring.textContent).toBe("smooth");
     // The metrics column is still drawn beside it, at its own width.
     expect(container.querySelector(".hb-card-metrics .hb-card-metric")).toBeTruthy();
     const unstyle = withStyles(cardsCss);
     try {
-      // The 12px the ring gives up stays in the band, so the metrics column does not move between the sizes.
-      expect(getComputedStyle(ring).marginRight).toBe("12px");
+      // The 14px the ring gives up stays in the band, so the metrics column does not move between the sizes.
+      expect(getComputedStyle(ring).marginRight).toBe("14px");
     } finally {
       unstyle();
     }
   });
 
-  it("draws the 40px ring when the size says nothing or says md", () => {
+  it("draws the 64px ring when the size says nothing or says md", () => {
     const { container } = draw(wall([card({ ring: RING }), card({ ring: { ...RING, size: "md" } })]));
     const rings = container.querySelectorAll(".hb-card-ring");
-    expect(rings[0].getAttribute("width")).toBe("40");
-    expect(rings[1].getAttribute("width")).toBe("40");
+    expect(rings[0].getAttribute("width")).toBe("64");
+    expect(rings[1].getAttribute("width")).toBe("64");
     expect(container.querySelector(".hb-card-ring-sm")).toBeNull();
   });
 });

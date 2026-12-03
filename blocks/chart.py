@@ -165,7 +165,8 @@ def check_chart(block: dict, path: str) -> list[tuple[str, str]]:
             return [(path, "labels must be names (text)")]
         if len(names) != len(x):
             return [(path, f"labels has {len(names)} names but x has {len(x)} labels")]
-    return _check_tone(block, kind, len(series), path) + _check_controls(block, kind, path)
+    problems = _check_centre(block, kind, path) + _check_highlight(block, kind, x, path)
+    return problems + _check_tone(block, kind, len(series), path) + _check_controls(block, kind, path)
 
 
 def _check_controls(block: dict, kind: str, path: str) -> list[tuple[str, str]]:

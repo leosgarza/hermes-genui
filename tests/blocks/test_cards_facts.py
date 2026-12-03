@@ -28,10 +28,10 @@ def test_an_unknown_metric_reads_as_the_word_not_a_blank_or_zero():
     assert "clear" not in text and " 0" not in text
 
 
-def test_a_card_with_nothing_pending_reads_clear():
+def test_a_card_with_nothing_pending_says_nothing_of_needs():
     text = tf.blocks_as_text([{"type": "cards", "items": [
         {"title": "Quiet", "metrics": [{"label": "velocity", "value": "0.75/wk"}]}]}])
-    assert "clear" in text
+    assert "clear" not in text and "needs you" not in text
 
 
 def test_the_five_facts_survive_the_text_fallback():

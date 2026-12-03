@@ -106,7 +106,13 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
   };
   // Losing focus to the dialog is not leaving the pie: the picked slice must survive open and close.
   const pickKeep = (i: number | null) => { if (i !== null || !drill) pick(i); };
-  const faded = (i: number) => (picked === null || picked === i ? 1 : 0.5);
+  // A slice is faded when another is pointed at; without a pointer (or keyboard pick) the model's highlighted slice
+  // is the one that stays lit, so a lifecycle wheel shows its current stage at rest.
+  const faded = (i: number) => {
+    if (picked !== null) return picked === i ? 1 : 0.5;
+    if (spec.highlight !== undefined) return spec.highlight === i ? 1 : 0.55;
+    return 1;
+  };
   const mouse = (i: number | null) => (e: { pointerType: string }) => e.pointerType === "mouse" && pickKeep(i);
 
   return (
