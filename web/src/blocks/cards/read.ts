@@ -126,16 +126,21 @@ function readCard(item: any): CardItem | null {
   });
 }
 
+/** A ring word, whole: trimmed, never shortened. */
+function wholeWord(v: unknown): string | undefined {
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
+}
+
 function readRing(v: any): CardRing | undefined {
   if (!v || typeof v !== "object" || !Array.isArray(v.stages)) return undefined;
   const stages = v.stages
     .filter((s: unknown) => typeof s === "string" && s.trim() !== "")
-    .map((s: string) => s.trim().slice(0, 24))
+    .map((s: string) => s.trim())  // never cut: the whole word is kept
     .slice(0, 4);
   if (stages.length !== 4) return undefined;
   const at = Number.isInteger(v.at) && v.at >= 0 && v.at <= 3 ? (v.at as number) : undefined;
   const size = ringSize(v.size);
-  return clean({ stages, at, label: str(v.label, 24), tone: tone(v.tone), size });
+  return clean({ stages, at, label: wholeWord(v.label), tone: tone(v.tone), size });
 }
 
 function readMetrics(v: any): CardMetric[] | undefined {

@@ -15,5 +15,9 @@ const board = [{ type: "cards", columns: 2, items: [
   { title: "VERIFY md", status: "active", ring: { ...RING, label: "VERIFY", size: "md" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
   { title: "MAINTAIN sm", status: "active", ring: { ...RING, label: "MAINTAIN", size: "sm" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
   { title: "MAINTAIN md", status: "active", ring: { ...RING, label: "MAINTAIN", size: "md" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
+  { title: "INTERN sm", status: "active", ring: { ...RING, label: "INTERNATIONALIZATION", size: "sm" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
+  { title: "INTERN md", status: "active", ring: { ...RING, label: "INTERNATIONALIZATION", size: "md" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
+  { title: "SUPERC sm", status: "active", ring: { ...RING, label: "SUPERCALIFRAGILISTICEXPIALIDOCIOUS-AND-MORE", size: "sm" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
+  { title: "SUPERC md", status: "active", ring: { ...RING, label: "SUPERCALIFRAGILISTICEXPIALIDOCIOUS-AND-MORE", size: "md" }, metrics: [{ label: "velocity", value: "0.75/wk" }] },
 ] }];
 createRoot(document.getElementById("root")!).render(<div style={{ width: 760, padding: 12 }}><Blocks blocks={readBlocks(board) as any} /></div>);

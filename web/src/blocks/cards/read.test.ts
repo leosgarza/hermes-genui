@@ -23,6 +23,15 @@ describe("cards: ring.size", () => {
   });
 });
 
+describe("cards: ring words are never cut", () => {
+  it("keeps stage words and the label whole, however long", () => {
+    const long = "x".repeat(60);
+    const item = cards({ items: [card({ ring: { stages: ["PLAN", long, "SHIP", "RUN"], at: 1, label: long } })] }).items[0];
+    expect(item.ring.stages[1]).toBe(long);
+    expect(item.ring.label).toBe(long);
+  });
+});
+
 describe("cards: tags", () => {
   it("keeps up to three, each cut to 24 characters", () => {
     expect(cards({ items: [card({ tags: ["blocked", "no evidence"] })] }).items[0].tags).toEqual(["blocked", "no evidence"]);

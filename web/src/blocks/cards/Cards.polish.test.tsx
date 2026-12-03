@@ -72,6 +72,32 @@ describe("cards: the ring's word is readable and inside the ring", () => {
   }
 });
 
+describe("cards: a long ring word is kept whole and stays inside its card", () => {
+  const LONG = ["INTERNATIONALIZATION", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS-AND-MORE"];  // 20 and 44 characters
+  for (const size of ["sm", "md"] as const) {
+    for (const label of LONG) {
+      it(`keeps ${label.length}-character ${label.slice(0, 8)}… whole in the ${size} ring, under it, as wide as the ring`, () => {
+        const { container } = draw(wall([{ title: "A", ring: ring({ size, label, stages: ["PLAN", label, "SHIP", "RUN"], at: 1 }) }]));
+        const svg = container.querySelector(".hb-card-ring")!;
+        expect(container.querySelector(".hb-card-ring-caption")?.textContent).toBe(label);
+        expect(svg.querySelector("text")?.textContent).toBe("");
+        expect(svg.querySelector("title")?.textContent).toContain(label);
+        expect(svg.getAttribute("aria-label")).toContain(`PLAN to ${label} to SHIP`);
+        expect(svg.getAttribute("aria-label")).toContain(label);
+      });
+    }
+  }
+
+  it("sets the caption about as wide as the ring and wraps a longer word instead of letting it spill", () => {
+    const caption = rule(".hb-card-ring-caption");
+    expect(caption).toMatch(/max-width:\s*calc\(100% \+ 10px\)/);
+    expect(caption).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(caption).not.toMatch(/white-space:\s*nowrap/);
+    expect(px(rule(".hb-card-ring-wrap"), "width")).toBe(64);
+    expect(px(rule(".hb-card-ring-wrap-sm"), "width")).toBe(52);
+  });
+});
+
 describe("cards: the status chip leads the tags", () => {
   it("draws the status chip larger and heavier than a tag, and ahead of the tags", () => {
     const chip = rule(".hb-card-chip");
