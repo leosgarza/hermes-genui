@@ -141,23 +141,16 @@ def door():
 
 @pytest.fixture(scope="module")
 def harness_js():
-    """tests/host_harness_r3.tsx bundled for the browser. The temp file sits INSIDE web/ so esbuild
-    resolves react and react-dom from web/node_modules exactly the way the plugin build does; the
-    harness's own bundled React is what it hands the loader as globalThis.__HERMES_REACT__, so the
-    plugin under test renders with the SAME module instance the host mirror does (mirroring shipped
-    NU/FU)."""
+    """Bundle the host mirror from stdin in web/ to resolve the same React as the plugin build.
+    The mirror passes that instance through globalThis.__HERMES_REACT__ (shipped NU/FU)."""
     if CHROME is None:
         pytest.skip("no Chrome/Chromium binary on this machine")
     src = (ROOT / "tests" / "host_harness_r3.tsx").read_text()
-    with tempfile.TemporaryDirectory(prefix="r3-harness-", dir=str(ROOT / "web")) as work:
-        entry = Path(work) / "harness.tsx"
-        entry.write_text(src)
-        proc = subprocess.run(
-            [str(ESBUILD), "--bundle", "--format=iife", "--jsx=automatic", "--loader:.tsx=tsx",
-             "--log-level=warning", str(entry.relative_to(ROOT / "web"))],
-            capture_output=True, text=True, timeout=180, cwd=str(ROOT / "web"))
-        assert proc.returncode == 0, proc.stderr
-        return proc.stdout
+    proc = subprocess.run(
+        [str(ESBUILD), "--bundle", "--format=iife", "--jsx=automatic", "--loader=tsx", "--log-level=warning"],
+        input=src, capture_output=True, text=True, timeout=180, cwd=ROOT / "web")
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
 
 
 @contextmanager
