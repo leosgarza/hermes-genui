@@ -2,8 +2,10 @@
 // the corner it belongs to; the rings carry the scale.
 import { fmt, partColour, seriesName, type ChartSpec } from "./chartData";
 import { radarLayout } from "./statLayout";
-import { ChartLegend } from "./Legend";
 import { StatFigure, useStatFrame } from "./StatFrame";
+
+/** The first series is the theme's accent, the rest the palette that follows it. */
+const tone = (k: number) => (k === 0 ? "var(--hb-accent)" : partColour(k));
 
 export function Radar({ spec }: { spec: ChartSpec }) {
   const series = spec.series.slice(0, 3);
@@ -26,7 +28,7 @@ export function Radar({ spec }: { spec: ChartSpec }) {
         const reach = Math.max(...series.map((s) => (typeof s.data[i] === "number" ? (s.data[i] as number) : 0)), 0);
         const [x, y] = r.at(i, r.R * Math.min(1, reach / r.niceMax));
         return { x, y, title: a.label,
-          rows: series.map((s, k) => ({ colour: partColour(k), name: seriesName(series, k),
+          rows: series.map((s, k) => ({ colour: tone(k), name: seriesName(series, k),
             value: typeof s.data[i] === "number" ? fmt(s.data[i] as number, s.unit ?? spec.unit) : "–" })) };
       } };
   });
@@ -34,7 +36,10 @@ export function Radar({ spec }: { spec: ChartSpec }) {
   return (
     <StatFigure spec={spec} fallback="Radar" frame={frame} height={r.H}
       label={`${spec.title ?? "Radar"} across ${spec.x.join(", ")}`}
-      legend={series.length > 1 ? <ChartLegend series={series} /> : undefined}>
+      legend={series.length > 1 ? (
+        <div className="hb-legend">
+          {series.map((_, k) => <span key={k} className="hb-legend-item"><i className="hb-legend-dot" style={{ background: tone(k) }} />{seriesName(series, k)}</span>)}
+        </div>) : undefined}>
       <g aria-hidden="true">
         {r.rings.map((g) => (
           <polygon key={g.f} fill="none" className="hb-chart-rule" strokeWidth={1}
@@ -46,9 +51,9 @@ export function Radar({ spec }: { spec: ChartSpec }) {
         ))}
         {r.polys.map((poly, k) => (
           <g key={k}>
-            <polygon className="hb-radar-area" points={poly.points.map((p) => p.join(",")).join(" ")} fill={partColour(k)} fillOpacity={0.18}
-              stroke={partColour(k)} strokeWidth={2} strokeLinejoin="round" />
-            {poly.points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={3.5} fill={partColour(k)} stroke="var(--hb-surface)" strokeWidth={1.5} opacity={frame.hover === null || frame.hover === i ? 1 : 0.55} />)}
+            <polygon className="hb-radar-area" points={poly.points.map((p) => p.join(",")).join(" ")} fill={tone(k)} fillOpacity={0.18}
+              stroke={tone(k)} strokeWidth={2} strokeLinejoin="round" />
+            {poly.points.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={3.5} fill={tone(k)} stroke="var(--hb-surface)" strokeWidth={1.5} opacity={frame.hover === null || frame.hover === i ? 1 : 0.55} />)}
           </g>
         ))}
         {r.axes.map((a) => (

@@ -67,7 +67,8 @@ export function gaugeLayout(spec: ChartSpec, W: number): GaugeLayout {
   };
   const arc = (from: number, to: number) => {
     const [x0, y0] = pt(from), [x1, y1] = pt(to);
-    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${R} ${R} 0 ${Math.abs(to - from) > 0.5 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+    // a half circle never holds more than 180 degrees: the large-arc flag is always 0 (1 bends the arc the long way round)
+    return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${R} ${R} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
   };
   const edges = (spec.bands ?? []).map(t);
   const bands = edges.map((to, i) => ({ from: i === 0 ? 0 : edges[i - 1], to, tone: bandTone(i, edges.length) })).filter((b) => b.to > b.from);
@@ -154,7 +155,7 @@ export function paretoLayout(spec: ChartSpec, W: number): ParetoLayout {
   const items = rows.map((r, i): ParetoItem => {
     running += r.v;
     const cum = total > 0 ? running / total : 0;
-    return { src: r.src, label: r.label, text: clip(r.label, Math.max(slot - 4, 36)), shown: i % every === 0, v: r.v, cum,
+    return { src: r.src, label: r.label, text: clip(r.label, Math.max(slot - 2, 36)), shown: i % every === 0, v: r.v, cum,
       share: total > 0 ? r.v / total : 0, x: left + slot * (i + 0.5), w: clamp(slot * 0.62, 8, 64),
       barTop: yAt(r.v), cumY: cumAt(cum), valueLabel: fmt(r.v, unit) };
   });
