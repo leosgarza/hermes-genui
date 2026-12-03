@@ -161,6 +161,34 @@ describe("pointer", () => {
   });
 });
 
+describe("bubble overlap", () => {
+  const hoverAt = (raw: object, pick: (c: Element[]) => Element) => {
+    const { container } = draw(raw);
+    const svg = container.querySelector("svg.hb-chart-svg") as SVGSVGElement;
+    const H = Number(svg.getAttribute("viewBox")!.split(" ")[3]);
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 560, bottom: H, width: 560, height: H, x: 0, y: 0, toJSON: () => ({}) });
+    const c = pick([...container.querySelectorAll("circle.hb-bubble-dot")]);
+    fireEvent.pointerMove(svg, { clientX: Number(c.getAttribute("cx")), clientY: Number(c.getAttribute("cy")), pointerType: "mouse" });
+    return { container, tip: container.querySelector(".hb-tip-on")!.textContent ?? "" };
+  };
+  const stacked = { kind: "bubble", x: [1, 1], labels: ["Big", "Small"],
+    series: [{ name: "Margin", data: [10, 10] }, { name: "Revenue", data: [100, 5] }] };
+  it("a small bubble sitting inside a big one is the one hovered at their shared centre", () => {
+    const { tip } = hoverAt(stacked, (c) => c[0]);
+    expect(tip).toContain("Small");
+    expect(tip).not.toContain("Big");
+  });
+  it("the small bubble is drawn above the big one whatever the data order", () => {
+    const { container } = hoverAt({ ...stacked, labels: ["Small", "Big"], series: [{ name: "Margin", data: [10, 10] }, { name: "Revenue", data: [5, 100] }] }, (c) => c[0]);
+    const rs = [...container.querySelectorAll("circle.hb-bubble-dot")].map((c) => Number(c.getAttribute("r")));
+    expect(rs[0]).toBeGreaterThan(rs[1]);
+  });
+  it("apart bubbles still pick the one under the pointer", () => {
+    const { tip } = hoverAt(BOARDS.bubble as object, (c) => c.find((e) => e.querySelector("title")!.textContent!.startsWith("Gamma"))!);
+    expect(tip).toContain("Gamma");
+  });
+});
+
 describe("type size", () => {
   it("no text the new kinds draw is smaller than 11px", () => {
     const sizes = [...chartCss.matchAll(/font-size:\s*([\d.]+)px/g)].map((m) => Number(m[1]));
