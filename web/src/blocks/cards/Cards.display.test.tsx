@@ -71,13 +71,13 @@ describe("cards: ring.size", () => {
     expect(ring.getAttribute("width")).toBe("52");
     expect(ring.getAttribute("height")).toBe("52");
     expect(ring.querySelectorAll("circle")).toHaveLength(4);
-    expect(ring.textContent).toBe("smooth");
+    expect(ring.querySelector("text")!.textContent).toBe("smooth");
     // The metrics column is still drawn beside it, at its own width.
     expect(container.querySelector(".hb-card-metrics .hb-card-metric")).toBeTruthy();
     const unstyle = withStyles(cardsCss);
     try {
       // The 12px the ring gives up stays in the band, so the metrics column does not move between the sizes.
-      expect(getComputedStyle(ring).marginRight).toBe("12px");
+      expect(getComputedStyle(ring.parentElement!).marginRight).toBe("12px");  // the ring's wrapper carries the margin
     } finally {
       unstyle();
     }

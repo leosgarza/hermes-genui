@@ -160,8 +160,8 @@ function NeedsLine({ card }: { card: CardItem }) {
   return <p className="hb-card-needs hb-tone-neutral"><span className="hb-card-dot" />unknown</p>;
 }
 
-// The ring's drawn size (px). The word inside is as big as fits the hole (11px at most) and never under 9px: a word
-// too long for that is cut, so it never spills outside the ring.
+// The ring's drawn size (px). The word inside is as big as fits the hole (11px at most) and never under 9px. A word
+// too long for that is never cut: it is drawn whole just under the ring instead (and the ring's hole stays empty).
 const RING_BOX = { sm: 52, md: 64 } as const;
 const RING_RADIUS = 16;
 const RING_STROKE_W = 4.6;
@@ -175,13 +175,13 @@ function wordEms(word: string): number {
   return ems;
 }
 
-/** The word the ring holds and the size to draw it at, in the ring's own 40-unit drawing. */
-function ringWord(centre: string, box: number): { word: string; size: number } {
+/** Where the word goes and the size to draw it at, in the ring's own 40-unit drawing. `inside` is false when the whole
+ *  word cannot reach 9px in the hole: the caller then draws it under the ring. The word itself is never changed. */
+function ringWord(centre: string, box: number): { inside: boolean; size: number } {
   const hole = 0.95 * 2 * (RING_RADIUS - RING_STROKE_W / 2) * (box / 40);  // the hole's width in px, with a little air
-  let word = centre.slice(0, 8);
-  while (word.length > 1 && wordEms(word) * WORD_MIN > hole) word = word.slice(0, -1);
-  const real = Math.min(WORD_MAX, hole / wordEms(word));
-  return { word, size: Math.floor((real * 40 * 100) / box) / 100 };  // rounded down, so it never rounds past the hole
+  if (wordEms(centre) * WORD_MIN > hole) return { inside: false, size: 0 };
+  const real = Math.min(WORD_MAX, hole / wordEms(centre));
+  return { inside: true, size: Math.floor((real * 40 * 100) / box) / 100 };  // rounded down, so it never rounds past the hole
 }
 
 /** A four-segment lifecycle ring; the current stage is emphasised, the centre names the current word. `size: "sm"`
@@ -195,8 +195,9 @@ function Ring({ ring }: { ring: CardRing }) {
   const stroke = RING_STROKE[ring.tone ?? "neutral"] ?? "var(--hb-accent)";
   const small = ring.size === "sm";
   const box = RING_BOX[small ? "sm" : "md"];
-  const { word, size } = ringWord(centre, box);
+  const { inside, size } = ringWord(centre, box);
   return (
+    <div className={small ? "hb-card-ring-wrap hb-card-ring-wrap-sm" : "hb-card-ring-wrap"}>
     <svg
       className={small ? "hb-card-ring hb-card-ring-sm" : "hb-card-ring"}
       viewBox="0 0 40 40"
@@ -205,6 +206,7 @@ function Ring({ ring }: { ring: CardRing }) {
       role="img"
       aria-label={ringLabel(ring)}
     >
+      <title>{ringLabel(ring)}</title>
       {ring.stages.map((_, i) => {
         const current = ring.at === i;
         return (
@@ -223,8 +225,10 @@ function Ring({ ring }: { ring: CardRing }) {
           />
         );
       })}
-      <text x="20" y="20" dy="0.35em" textAnchor="middle" className="hb-card-ring-label" fontSize={size}>{word}</text>
+      <text x="20" y="20" dy="0.35em" textAnchor="middle" className="hb-card-ring-label" fontSize={size}>{inside ? centre : ""}</text>
     </svg>
+    {!inside && <span className="hb-card-ring-caption">{centre}</span>}
+    </div>
   );
 }
 

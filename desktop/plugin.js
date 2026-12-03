@@ -5273,10 +5273,9 @@ function wordEms(word) {
 }
 function ringWord(centre, box) {
   const hole = 0.95 * 2 * (RING_RADIUS - RING_STROKE_W / 2) * (box / 40);
-  let word = centre.slice(0, 8);
-  while (word.length > 1 && wordEms(word) * WORD_MIN > hole) word = word.slice(0, -1);
-  const real = Math.min(WORD_MAX, hole / wordEms(word));
-  return { word, size: Math.floor(real * 40 * 100 / box) / 100 };
+  if (wordEms(centre) * WORD_MIN > hole) return { inside: false, size: 0 };
+  const real = Math.min(WORD_MAX, hole / wordEms(centre));
+  return { inside: true, size: Math.floor(real * 40 * 100 / box) / 100 };
 }
 function Ring({ ring }) {
   const r = 16;
@@ -5286,40 +5285,44 @@ function Ring({ ring }) {
   const stroke = RING_STROKE[ring.tone ?? "neutral"] ?? "var(--hb-accent)";
   const small = ring.size === "sm";
   const box = RING_BOX[small ? "sm" : "md"];
-  const { word, size } = ringWord(centre, box);
-  return /* @__PURE__ */ jsxs30(
-    "svg",
-    {
-      className: small ? "hb-card-ring hb-card-ring-sm" : "hb-card-ring",
-      viewBox: "0 0 40 40",
-      width: box,
-      height: box,
-      role: "img",
-      "aria-label": ringLabel(ring),
-      children: [
-        ring.stages.map((_, i) => {
-          const current = ring.at === i;
-          return /* @__PURE__ */ jsx33(
-            "circle",
-            {
-              cx: "20",
-              cy: "20",
-              r,
-              fill: "none",
-              stroke: current ? stroke : "var(--hb-line-strong, var(--hb-line))",
-              strokeOpacity: current ? 1 : 0.55,
-              strokeWidth: current ? 4.6 : 3,
-              strokeLinecap: "round",
-              strokeDasharray: `${arc2} ${circumference - arc2}`,
-              transform: `rotate(${i * 90 - 90} 20 20)`
-            },
-            i
-          );
-        }),
-        /* @__PURE__ */ jsx33("text", { x: "20", y: "20", dy: "0.35em", textAnchor: "middle", className: "hb-card-ring-label", fontSize: size, children: word })
-      ]
-    }
-  );
+  const { inside: inside2, size } = ringWord(centre, box);
+  return /* @__PURE__ */ jsxs30("div", { className: small ? "hb-card-ring-wrap hb-card-ring-wrap-sm" : "hb-card-ring-wrap", children: [
+    /* @__PURE__ */ jsxs30(
+      "svg",
+      {
+        className: small ? "hb-card-ring hb-card-ring-sm" : "hb-card-ring",
+        viewBox: "0 0 40 40",
+        width: box,
+        height: box,
+        role: "img",
+        "aria-label": ringLabel(ring),
+        children: [
+          /* @__PURE__ */ jsx33("title", { children: ringLabel(ring) }),
+          ring.stages.map((_, i) => {
+            const current = ring.at === i;
+            return /* @__PURE__ */ jsx33(
+              "circle",
+              {
+                cx: "20",
+                cy: "20",
+                r,
+                fill: "none",
+                stroke: current ? stroke : "var(--hb-line-strong, var(--hb-line))",
+                strokeOpacity: current ? 1 : 0.55,
+                strokeWidth: current ? 4.6 : 3,
+                strokeLinecap: "round",
+                strokeDasharray: `${arc2} ${circumference - arc2}`,
+                transform: `rotate(${i * 90 - 90} 20 20)`
+              },
+              i
+            );
+          }),
+          /* @__PURE__ */ jsx33("text", { x: "20", y: "20", dy: "0.35em", textAnchor: "middle", className: "hb-card-ring-label", fontSize: size, children: inside2 ? centre : "" })
+        ]
+      }
+    ),
+    !inside2 && /* @__PURE__ */ jsx33("span", { className: "hb-card-ring-caption", children: centre })
+  ] });
 }
 var SPARK_W = 64;
 var SPARK_H = 20;
@@ -12215,11 +12218,14 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
 }
 
 .hb-card-band { display: flex; align-items: center; gap: 14px; }
+.hb-card-ring-wrap { flex: none; display: flex; flex-direction: column; align-items: center; }
 .hb-card-ring { flex: none; }
+/* A stage word too long for the ring's hole sits whole under it: zero wide, so it never widens the band. */
+.hb-card-ring-caption { width: 0; display: flex; justify-content: center; white-space: nowrap; font-size: 9px; line-height: 12px; font-weight: 600; color: var(--hb-ink-2); }
 .hb-card-ring-label { font-weight: 600; fill: var(--hb-ink-2); }  /* the size is set on the text, to fit the ring */
 /* A narrow card's ring is 52px instead of 64px; the 12px it gives up stays in the band as a margin, so the metrics
    column starts where it always did and nothing jumps between the two sizes. */
-.hb-card-ring-sm { margin-right: 12px; }
+.hb-card-ring-wrap-sm { margin-right: 12px; }
 
 .hb-card-metrics { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .hb-card-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 16px; }

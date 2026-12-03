@@ -45,17 +45,31 @@ describe("cards: the ring's word is readable and inside the ring", () => {
     });
   }
 
-  it("keeps a longer word inside the ring too", () => {
-    for (const size of ["sm", "md"] as const) {
-      const { container } = draw(wall([{ title: "A", ring: ring({ size, label: "IMPLEMENT" }) }]));
-      const svg = container.querySelector(".hb-card-ring")!;
-      const box = Number(svg.getAttribute("width"));
-      const text = svg.querySelector("text")!;
-      const real = (parseFloat(text.getAttribute("font-size") ?? "") * box) / 40;
-      expect(real).toBeGreaterThanOrEqual(9);
-      expect(widthOf(text.textContent ?? "", real)).toBeLessThanOrEqual(0.95 * 2 * (16 - 2.3) * (box / 40));
+  // A stage word is never cut: it is whole inside the ring, or (when it cannot be at 9px) whole just under the ring.
+  for (const size of ["sm", "md"] as const) {
+    for (const label of ["BUILD", "IMPLEMENT", "VERIFY", "MAINTAIN"]) {
+      it(`never cuts ${label} in the ${size} ring, and keeps the whole word available`, () => {
+        const { container } = draw(wall([{ title: "A", ring: ring({ size, label }) }]));
+        const svg = container.querySelector(".hb-card-ring")!;
+        const box = Number(svg.getAttribute("width"));
+        const text = svg.querySelector("text")!;
+        const inside = text.textContent ?? "";
+        const caption = container.querySelector(".hb-card-ring-caption")?.textContent ?? "";
+        if (inside) {
+          expect(inside).toBe(label);
+          const real = (parseFloat(text.getAttribute("font-size") ?? "") * box) / 40;
+          expect(real).toBeGreaterThanOrEqual(9);
+          expect(widthOf(inside, real)).toBeLessThanOrEqual(0.95 * 2 * (16 - 2.3) * (box / 40));
+          expect(caption).toBe("");
+        } else {
+          expect(caption).toBe(label);
+        }
+        if (label === "BUILD") expect(inside).toBe("BUILD");  // the small ring keeps BUILD inside
+        expect(svg.querySelector("title")?.textContent).toContain(label);
+        expect(svg.getAttribute("aria-label")).toContain(label);
+      });
     }
-  });
+  }
 });
 
 describe("cards: the status chip leads the tags", () => {

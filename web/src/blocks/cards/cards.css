@@ -89,11 +89,14 @@
 }
 
 .hb-card-band { display: flex; align-items: center; gap: 14px; }
+.hb-card-ring-wrap { flex: none; display: flex; flex-direction: column; align-items: center; }
 .hb-card-ring { flex: none; }
+/* A stage word too long for the ring's hole sits whole under it: zero wide, so it never widens the band. */
+.hb-card-ring-caption { width: 0; display: flex; justify-content: center; white-space: nowrap; font-size: 9px; line-height: 12px; font-weight: 600; color: var(--hb-ink-2); }
 .hb-card-ring-label { font-weight: 600; fill: var(--hb-ink-2); }  /* the size is set on the text, to fit the ring */
 /* A narrow card's ring is 52px instead of 64px; the 12px it gives up stays in the band as a margin, so the metrics
    column starts where it always did and nothing jumps between the two sizes. */
-.hb-card-ring-sm { margin-right: 12px; }
+.hb-card-ring-wrap-sm { margin-right: 12px; }
 
 .hb-card-metrics { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .hb-card-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 16px; }
