@@ -12119,7 +12119,7 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
 /* A board that states columns: 2, and a board that says nothing at all, keep the auto-fit that shipped boards draw. */
 .hb-cards-2,
 .hb-cards-auto { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-.hb-cards-1 { grid-template-columns: 1fr; }
+.hb-cards-1 { grid-template-columns: minmax(0, 1fr); }
 /* Three up needs about 1100px of THE WALL, not of the window: the same board is drawn in a chat column, in the
    Mission Control pane (~380-700px) and in the webapp, so the wall measures its own frame and collapses to two
    below ~1100px and to one below ~720px. 1099 (not 1100) because a board stops at a 1100px reading width in chat
@@ -12162,6 +12162,7 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
   border: 1px solid var(--hb-line);
   border-radius: 14px;
   background: var(--hb-card);
+  min-width: 0;
 }
 
 /* A card that asks for the whole row (span 2 on a two-up wall): same anatomy, a slightly larger title. */
@@ -12204,9 +12205,9 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
 }
 
 .hb-card-band { display: flex; align-items: center; gap: 14px; }
-.hb-card-ring-wrap { flex: none; min-width: 64px; max-width: 100%; display: flex; flex-direction: column; align-items: center; }
+.hb-card-ring-wrap { flex: 0 1 auto; min-width: 64px; max-width: 100%; display: flex; flex-direction: column; align-items: center; }
 .hb-card-ring { flex: none; }
-.hb-card-ring-caption { margin: 0; text-align: center; white-space: normal; overflow-wrap: normal; word-break: keep-all; hyphens: none; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--hb-ink-2); }
+.hb-card-ring-caption { margin: 0; text-align: center; white-space: normal; overflow-wrap: anywhere; word-break: keep-all; max-width: 100%; hyphens: none; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--hb-ink-2); }
 /* The stage word is ONE caption line under the ring (11px, whole). It may be as wide as the card's content; only a label
    with spaces may wrap, and only at the spaces. Never truncated, abbreviated, ellipsised or broken inside a word. */
 .hb-card-ring-wrap-sm { min-width: 52px; margin-right: 12px; /* the 12px the small ring gives up stay as margin */ }

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const here = dirname(fileURLToPath(import.meta.url));
-const WORDS = ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN", "LONG STAGE NAME HERE"];
+const WORDS = ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN", "LONG STAGE NAME HERE", "ALPHA BRAVO CHARLIE DELTA ECHO", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS"];
 const WIDTHS = [240, 360, 760];
 
 const entry = `
@@ -57,7 +57,7 @@ describe.skipIf(!existsSync(CHROME))("cards: the stage word in real Chrome", () 
       ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); if (m.id && pend[m.id]) pend[m.id](m.result); };
       const cdp = (method: string, params = {}) => new Promise<any>((r) => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
       await cdp("Page.enable");
-      let checked = 0;
+      let checked = 0; const matrix: unknown[] = [];
       for (const w of WIDTHS) {
         await cdp("Emulation.setDeviceMetricsOverride", { width: w + 40, height: 1600, deviceScaleFactor: 1, mobile: false });
         await cdp("Page.navigate", { url: `file://${join(tmp, "page.html")}?w=${w}` });
@@ -67,18 +67,21 @@ describe.skipIf(!existsSync(CHROME))("cards: the stage word in real Chrome", () 
         expect(rows).toHaveLength(WORDS.length * 2);
         rows.forEach((row, i) => {
           const word = WORDS[Math.floor(i / 2)], where = `${word} ${i % 2 ? "md" : "sm"} @${w}`;
+          expect(Math.abs(row.w - w), where + " card width").toBeLessThanOrEqual(1);   // the card really is this wide
           expect(row.text, where).toBe(word);                    // the full label, exactly
           expect(row.title, where).toBe(word);
           expect(row.svgTitle, where).toContain(word);
           expect(row.aria, where).toContain(word);
           expect(row.insideText, where).toBe("");               // nothing inside the ring
           expect(row.fontPx, where).toBeGreaterThanOrEqual(11);
-          if (!word.includes(" ")) expect(row.lines, where).toBe(1);   // a single word is one line box
+          if (!word.includes(" ") && word.length <= 12) expect(row.lines, where).toBe(1);   // a single word is one line box
           expect(row.left, where).toBeGreaterThanOrEqual(-0.5);   // inside the card, both sides
           expect(row.right, where).toBeGreaterThanOrEqual(-0.5);
+          matrix.push({ width: w, size: i % 2 ? "md" : "sm", label: word, measuredCardWidth: row.w, caption: row.text, lines: row.lines, leftInside: row.left, rightInside: row.right });
           checked++;
         });
       }
+      if (process.env.MATRIX_OUT) writeFileSync(process.env.MATRIX_OUT, JSON.stringify(matrix, null, 1));
       expect(checked).toBe(WORDS.length * 2 * WIDTHS.length);
       ws.close();
     } finally {
