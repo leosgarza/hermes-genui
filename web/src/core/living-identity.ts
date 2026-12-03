@@ -50,7 +50,11 @@ export function canonicalize(v: unknown, root: boolean): string {
 }
 
 export function identityOf(block: unknown): string {
-  const json = canonicalize(block, true);
+  // An explicitly keyed checklist keeps its ledger when rows are reordered, hidden or relabelled.
+  const candidate = block as { type?: unknown; key?: unknown } | null;
+  const json = candidate?.type === "checklist" && typeof candidate.key === "string"
+    ? JSON.stringify(["checklist", candidate.key])
+    : canonicalize(block, true);
   let h = 0x811c9dc5;
   for (let i = 0; i < json.length; i++) {
     h ^= json.charCodeAt(i);

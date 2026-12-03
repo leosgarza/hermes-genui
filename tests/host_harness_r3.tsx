@@ -56,15 +56,38 @@ const PLUGIN_ID = "hermes-genui";
 
 let composerTarget: ((sessionId: string | null) => string | null) | null = null;
 const host = {
+  async request(method: string, params: Record<string, unknown>) {
+    window.__draftCalls.push([method, params]);
+    if (method === "projects.for_cwd") return { project: null, cwd: "/Users/preview", branch: "" };
+    if (method !== "session.create") throw new Error(`Unexpected request: ${method}`);
+    const id = `draft-${hostModel.sessions.size}`;
+    hostModel.sessions.set(id, { id, title: "Fresh draft", messages: [], draft: "" });
+    return { session_id: `runtime-${id}`, stored_session_id: id };
+  },
+  async openSession(id: string) {
+    window.__draftCalls.push(["openSession", id]);
+    if (!hostModel.sessions.has(id)) throw new Error("Unknown session");
+    hostModel.setActive(id);
+  },
   composer: {
+    setDraft: async (id: string, text: string) => {
+      window.__draftCalls.push(["setDraft", id, text]);
+      const session = hostModel.sessions.get(id);
+      if (!session) return false;
+      session.draft = text;
+      hostModel.bump();
+      return true;
+    },
     // bA-shaped: every call RESOLVES THE TARGET from the sessionId, null = the active session,
     // and nothing is recorded — the text goes INTO the session's transcript/draft model.
     submit: (sessionId: string | null, text: string): boolean => {
+      window.__draftCalls.push(["submit", sessionId, text]);
       const id = composerTarget ? composerTarget(sessionId) : null;
       if (id === null) return false;
       return hostModel.appendMessage(id, text);
     },
     insertText: async (sessionId: string | null, text: string): Promise<boolean> => {
+      window.__draftCalls.push(["insertText", sessionId, text]);
       const id = composerTarget ? composerTarget(sessionId) : null;
       if (id === null) return false;
       return hostModel.appendToDraft(id, text);
@@ -369,6 +392,7 @@ function ChatPane({ session }: { session: Session }) {
           React.createElement(Message, { sessionId: session.id, text: m })));
   return React.createElement("section", {
     className: "hh-pane", "data-session": session.id, "data-active": active ? "1" : "0",
+    "data-slot": "aui_thread-viewport",
     style: active ? {} : { display: "none" },
   },
     body,
@@ -389,6 +413,9 @@ function App() {
         key: s.id, type: "button", className: "hh-session", "data-session": s.id,
         onClick: () => hostModel.setActive(s.id),
       }, s.title))),
+    spec.board && spec.standalone && hostModel.active === "chat-new"
+      ? React.createElement("aside", null, React.createElement(Message, { sessionId: "chat-new", text: boardTag }))
+      : null,
     sessions.map((s) => React.createElement(ChatPane, { key: s.id, session: s })));
 }
 
@@ -396,6 +423,7 @@ function App() {
 
 window.__boot = Date.now();
 window.__net = [];
+window.__draftCalls = [];
 const realFetch = window.fetch;
 window.fetch = (u: RequestInfo | string, o?: RequestInit) => {
   window.__net.push([String(u), String(o?.method ?? "GET")]);
@@ -412,7 +440,10 @@ const rest = (path: string, init?: { method?: string; body?: unknown }) =>
   }).then((r) =>
     r.ok ? r.json() : r.text().then((t) => Promise.reject(new Error(`${path} -> ${r.status} ${t}`))));
 
-hostModel.sessions.set("chat-new", { id: "chat-new", title: "New chat", messages: [], draft: "" });
+const boardTag = `::blocks{id="${spec.board}"}`;
+hostModel.sessions.set("chat-new", {
+  id: "chat-new", title: "New chat", messages: spec.board && !spec.standalone ? [boardTag] : [], draft: "",
+});
 // The MIRROR's own rule is the shipped one: the chat.empty slot stands where the chat is EMPTY.
 // Two empty chats exist (a fresh "New chat" and a second one) — the targeting proof needs the
 // composer's null-target to FOLLOW whichever chat is active, so both must carry the shelf entry.

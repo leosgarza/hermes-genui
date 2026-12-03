@@ -39,7 +39,10 @@ describe("checklist", () => {
     expect(rest).toHaveBeenCalledWith("/blocks/7f3a09bc/state");
     await act(async () => { fireEvent.click(box("ID card")); });
     expect(screen.getByText("2 of 3 done")).toBeTruthy();
-    await waitFor(() => expect(rest).toHaveBeenCalledWith("/blocks/7f3a09bc/state", { method: "PUT", body: { state: { "0": [1, 2] } } }));
+    await waitFor(() => expect(rest).toHaveBeenCalledWith("/blocks/7f3a09bc/state", { method: "PUT", body: { state: { "0": { changes: {
+        "index:0": { checked: false }, "index:1": { checked: true },
+        "index:2": { checked: true, changed_at: expect.any(String) },
+      } } } } }));
   });
 
   it("keeps ticking on screen when the server can't be reached", async () => {
@@ -140,7 +143,7 @@ describe("checklist states", () => {
     await act(async () => { fireEvent.click(box("Publish the wheel")); });
     expect(box("Publish the wheel").getAttribute("aria-checked")).toBe("true");
     await waitFor(() => expect(rest).toHaveBeenCalledWith("/blocks/7f3a09bc/state",
-      { method: "PUT", body: { state: { "0": [0, 1] } } }));
+      { method: "PUT", body: { state: { "0": { changes: { "index:1": { checked: true, changed_at: expect.any(String) } } } } } }));
   });
 });
 
@@ -178,7 +181,7 @@ describe("checklist compact density", () => {
       (init ? ((saved.state = (init as { body: { state: unknown } }).body.state), { ok: true }) : { state: saved.state }));
     const view = draw([phases], { rest, blockId: "7f3a09bc" });
     await act(async () => { fireEvent.click(screen.getByRole("checkbox", { name: /Post the changelog, in progress/ })); });
-    await waitFor(() => expect(rest).toHaveBeenCalledWith("/blocks/7f3a09bc/state", { method: "PUT", body: { state: { "0": [0, 2] } } }));
+    await waitFor(() => expect(rest).toHaveBeenCalledWith("/blocks/7f3a09bc/state", { method: "PUT", body: { state: { "0": { changes: { "index:2": { checked: true, changed_at: expect.any(String) } } } } } }));
     view.unmount();
     draw([phases], { rest, blockId: "7f3a09bc" });
     // The restored tick makes the segment done — its name and checked state both say so on the next mount.

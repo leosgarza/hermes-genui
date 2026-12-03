@@ -3,6 +3,7 @@
 // url is a plain link that opens in the browser.
 import { useContext, useState } from "react";
 import { BlockActions } from "../../host/actions";
+import { ExplicitButton } from "../actions/ExplicitButton";
 import type { ListBlock, ListItem } from "./read";
 import { InlineText } from "../../lib/InlineText";
 import { Icon } from "../../lib/Icon";
@@ -51,8 +52,11 @@ function ListRow({ item, rank, ceiling }: { item: ListItem; rank: number | null;
           {item.value && <span className="hb-list-value"><InlineText text={item.value} /></span>}
         </span>
       )}
-      {(item.run || item.url) && <Chevron />}
+      {(item.run || item.url || item.draft || item.tab) && <Chevron />}
     </>
+  );
+  if (item.draft || item.tab) return (
+    <ExplicitButton className="hb-list-row hb-list-link hb-list-button" draft={item.draft} tab={item.tab}>{body}</ExplicitButton>
   );
   if (item.run) {
     const run = item.run;

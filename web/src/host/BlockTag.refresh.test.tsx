@@ -696,7 +696,9 @@ describe("open board living refresh — round-2 corrections", () => {
       .find((c) => c.textContent?.includes("Passport"))!);
     await tick(2_000);                                    // the tick reaches the door
     const filed = structuredClone(d.state.get(id) ?? {});
-    expect(Object.values(filed).some((v) => JSON.stringify(v) === "[0]")).toBe(true);
+    expect(Object.values(filed)).toContainEqual({
+      changes: { "index:0": { checked: true, changed_at: expect.any(String) } },
+    });
 
     bumpAt(d, id, [HEADING2, CHECKLIST_B]);               // SAME slot, a DIFFERENT block
     await tick(61_000);

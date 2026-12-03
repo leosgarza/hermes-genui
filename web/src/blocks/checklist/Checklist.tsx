@@ -8,7 +8,7 @@ import { useStoredValue } from "../../core/blockState";
 import type { ChecklistBlock, ChecklistItem, ItemState } from "./read";
 import { InlineText } from "../../lib/InlineText";
 import { Icon } from "../../lib/Icon";
-import { readTicks, toggleTick } from "./savedState";
+import { readTickChanges, tickKeys, type TickChanges } from "./tickChanges";
 
 /** The word drawn beside an item (and read with it): pending has none, done is carried by the tick and the count. */
 const STATE_WORDS: Record<ItemState, string | undefined> = {
@@ -26,7 +26,7 @@ function segmentName(item: ChecklistItem, on: boolean): string {
 }
 
 export function Checklist({ title, numbered, items, ticked, path, density }: ChecklistBlock) {
-  const [ticks, tap] = useSavedTicks(path, ticked, items.length);
+  const [ticks, tap] = useSavedTicks(path, ticked, items);
   const uid = useId();
   const done = ticks.length;
   const allDone = done === items.length;
@@ -148,12 +148,16 @@ function segmentsOf(items: ChecklistItem[]): { label?: string; rows: Row[] }[] {
  *  door (by position until an update makes the board living, by identity after) and restored on every mount —
  *  a tap made while the door is still answering stays the truth the reader last touched. With no board and no
  *  door (or when the server fails) the ticks just live on screen. */
-function useSavedTicks(path: string, ticked: number[], count: number): [number[], (i: number) => void] {
-  const [ticks, setTicks] = useStoredValue<number[]>({
+function useSavedTicks(path: string, ticked: number[], items: ChecklistItem[]): [number[], (i: number) => void] {
+  const keys = tickKeys(items.map((item) => item.id));
+  const [changes, setChanges] = useStoredValue<TickChanges>({
     path, door: "always",
-    initial: () => ticked,
-    revive: (saved) => readTicks(saved, count),
-    stored: (value) => value,
+    initial: () => ({}),
+    revive: (saved) => readTickChanges(saved, keys),
+    stored: (value) => ({ changes: value }),
   });
-  return [ticks, (i) => setTicks(toggleTick(ticks, i))];
+  const ticks = keys.flatMap((key, i) => (changes[key]?.checked ?? ticked.includes(i)) ? [i] : []);
+  return [ticks, (i) => setChanges({
+    ...changes, [keys[i]]: { checked: !ticks.includes(i), changed_at: new Date().toISOString() },
+  })];
 }

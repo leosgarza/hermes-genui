@@ -1,7 +1,8 @@
 import { actsBeforeTheModel, clean, firstList, firstText, firstTextOrNumber, firstWords, https, icon, keepFirst, NO_SEND, type Trail } from "../../core/fields";
+import { readExplicitAction, type Draft } from "../actions/explicit";
 import type { IconName } from "../../lib/icons";
 
-export type ListItem = { title: string; subtitle?: string; value?: string; bar?: number; icon?: IconName; image?: string; run?: string; url?: string };
+export type ListItem = { title: string; subtitle?: string; value?: string; bar?: number; icon?: IconName; image?: string; run?: string; url?: string; draft?: Draft; tab?: string };
 export type ListBlock = { type: "list"; title?: string; ranked: boolean; max?: number; items: ListItem[] };
 
 const MAX_ITEMS = 12;
@@ -33,11 +34,13 @@ export function readList(raw: any, here: Trail): ListBlock | null {
       here.at("items").at(i).drop("row has no title");
       return;
     }
+    const action = typeof item === "object" && item ? readExplicitAction(item, here.at("items").at(i)) : undefined;
+    if (action === null) return;
     if (actsBeforeTheModel(row.run)) {
       here.at("items").at(i).drop(NO_SEND);
       return;
     }
-    items.push(row);
+    items.push(action ? { ...row, ...action } : row);
   });
   if (!items.length) return here.drop("list has no row with a title");
   const ranked = raw.ranked === true || raw.numbered === true;

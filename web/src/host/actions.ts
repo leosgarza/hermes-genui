@@ -1,6 +1,7 @@
 // What blocks in a reply can do in the app: send a message as the user, put text in the composer for them to send, and
 // reach the plugin's backend for the board they belong to (a checklist's saved ticks).
 import { createContext } from "react";
+import type { Draft } from "../blocks/actions/explicit";
 import { actsBeforeTheModel } from "../core/fields";
 
 export type Rest = (path: string, init?: { method?: string; body?: unknown }) => Promise<unknown>;
@@ -39,7 +40,11 @@ export const OPEN_WORDS: Record<OpenResult, string> = {
   nowhere: "No chat here.",
 };
 
+export type DraftResult = "drafted" | "failed" | "nowhere";
+
 export type Actions = {
+  /** Open a fresh chat and draft there. Never routes through send or fill. */
+  draft?(draft: Draft): Promise<DraftResult>;
   /** Sends the text as the user's next message. Resolves once the host has said where it actually went (see
    *  SendResult) — never with a claim the host has not acknowledged, and never as a rejected promise. */
   send(text: string, opts?: SendOptions): Promise<SendResult>;

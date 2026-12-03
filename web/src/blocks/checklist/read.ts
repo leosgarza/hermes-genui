@@ -1,6 +1,6 @@
 // checklist: things to do or pack, or steps to follow; the user ticks them off and the ticks are saved with the board.
 // An item can also say where the work stands (state), who holds it (owner) and why it waits (note).
-import { clean, firstList, firstText, keepFirst, type Trail } from "../../core/fields";
+import { clean, firstList, firstText, keepFirst, str, type Trail } from "../../core/fields";
 
 /** The words a model may write for an item's state. "done" is read as a tick, so a read item never carries it. */
 export const CHECKLIST_STATES = ["pending", "active", "done", "blocked", "skipped"] as const;
@@ -21,7 +21,7 @@ const STATE_ALIASES: Record<string, ChecklistState> = {
 /** sourceIds are short labels for sources elsewhere in the reply: the card prints them, it does not link them. */
 export type ChecklistItem = { text: string; group?: string; id?: string; state?: ItemState; owner?: string; note?: string; sourceIds?: string[] };
 /** compact draws one segment per item; expanded (the default) draws the rows. */
-export type ChecklistBlock = { type: "checklist"; title?: string; numbered: boolean; items: ChecklistItem[]; ticked: number[]; path: string; density?: "compact" };
+export type ChecklistBlock = { type: "checklist"; title?: string; numbered: boolean; items: ChecklistItem[]; ticked: number[]; path: string; key?: string; density?: "compact" };
 
 const MAX_ITEMS = 40;
 
@@ -54,7 +54,7 @@ export function readChecklist(raw: any, here: Trail): ChecklistBlock | null {
   const numbered = raw.numbered === true || raw.ordered === true;
   const title = firstText([raw.title, raw.label], 80);
   const density: "compact" | undefined = readDensity(raw.density);
-  return clean({ type: "checklist" as const, title, numbered, items, ticked, path: here.path, density });
+  return clean({ type: "checklist" as const, title, numbered, items, ticked, path: here.path, key: str(raw.key, Infinity), density });
 }
 
 type Found = { text: string; group?: string; done: boolean; id?: string; state?: ItemState; owner?: string; note?: string; sourceIds?: string[] };

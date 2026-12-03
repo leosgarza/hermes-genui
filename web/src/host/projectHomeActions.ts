@@ -1,8 +1,10 @@
+import type { Draft } from "../blocks/actions/explicit";
 import { actsBeforeTheModel } from "../core/fields";
-import { NEW_CHAT_ATTEMPTS, NEW_CHAT_STEP_MS, newChatActions, type NewChatHost, type OpenResult, type OpenTarget, type Rest, type SendOptions, type SendResult } from "./actions";
+import { type DraftResult, NEW_CHAT_ATTEMPTS, NEW_CHAT_STEP_MS, newChatActions, type NewChatHost, type OpenResult, type OpenTarget, type Rest, type SendOptions, type SendResult } from "./actions";
 
 type ProjectHomeHost = NewChatHost & {
-  composer?: NewChatHost["composer"] & {
+  composer?: {
+    setDraft?: (address: string, text: string) => boolean | Promise<boolean>;
     insertText?: (sessionId: string | null, text: string, options?: { mode?: "block" | "inline" | "prefix" }) => Promise<boolean>;
     submit?: (sessionId: string | null, text: string) => boolean;
     focus?: (sessionId: string | null) => void;
@@ -105,6 +107,19 @@ function stamp(now = new Date()): string {
   const minute = String(now.getMinutes()).padStart(2, "0");
   const second = String(now.getSeconds()).padStart(2, "0");
   return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${minute}:${second} ${now.getHours() < 12 ? "AM" : "PM"}`;
+}
+
+/** A bare home is not a Desktop workspace. Unlike newChat(), this does not inherit the entered project. */
+async function createUnfiledChat(host: ProjectHomeHost): Promise<string | null> {
+  const place = record(await host.request!("projects.for_cwd", { cwd: "~" }));
+  const home = nonEmpty(place?.cwd);
+  if (place?.project !== null || place.branch !== "" || !home?.startsWith("/")) return null;
+  const nonce = globalThis.crypto?.randomUUID?.();
+  if (!nonce) return null;
+  const created = createdSession(await host.request!("session.create", {
+    source: "desktop", cwd: home, cwd_explicit: true, request_id: nonce,
+  }));
+  return created?.storedId ?? null;
 }
 
 /** Allocate in the project's primary folder, then title and open the newly allocated chat. */
@@ -228,7 +243,7 @@ export function projectHomeActions(
   host: ProjectHomeHost | undefined,
   rest: Rest | undefined,
   { attempts, stepMs }: Options = {},
-): { send(text: string, opts?: SendOptions): Promise<SendResult>; open(target: OpenTarget): Promise<OpenResult> } {
+): { send(text: string, opts?: SendOptions): Promise<SendResult>; open(target: OpenTarget): Promise<OpenResult>; draft(target: Draft): Promise<DraftResult> } {
   let sendQueue: Promise<void> = Promise.resolve();
   const retry: Required<Options> = { attempts: attempts ?? NEW_CHAT_ATTEMPTS, stepMs: stepMs ?? NEW_CHAT_STEP_MS };
 
@@ -238,6 +253,25 @@ export function projectHomeActions(
   };
 
   return {
+    draft({ text, project }) {
+      if (!host?.composer?.setDraft || !host.openSession || !host.request) return Promise.resolve("nowhere");
+      const pending = sendQueue.then(async (): Promise<DraftResult> => {
+        try {
+          const storedId = project ? await createProjectChat(host, rest, project) : await createUnfiledChat(host);
+          if (!storedId) return "failed";
+          await host.openSession!(storedId, { awaitHydration: true });
+          for (let attempt = 1; ; attempt += 1) {
+            if (await host.composer?.setDraft?.(storedId, text) === true) return "drafted";
+            if (attempt >= retry.attempts) return "failed";
+            await new Promise((resolve) => setTimeout(resolve, retry.stepMs));
+          }
+        } catch {
+          return "failed";
+        }
+      });
+      sendQueue = pending.then(() => undefined, () => undefined);
+      return pending;
+    },
     send(text, opts) {
       const fallback = newChatActions(host, { attempts, stepMs });
       const projectId = nonEmpty(opts?.projectId);

@@ -28,6 +28,7 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -625,6 +626,65 @@ def ticks_state(cdp: CDP, scope: str) -> str:
     }})()""")
 
 
+def test_keyed_tick_time_round_trips_through_the_living_board_state_door(door, bundle):
+    api, door_url, work = door
+    first = {"id": "row-a", "text": "Duplicate label"}
+    second = {"id": "row-b", "text": "Duplicate label"}
+    other = {"key": "other", "label": "Other", "children": [{"type": "text", "text": "Elsewhere"}]}
+
+    def portfolio(items):
+        return {"key": "portfolio", "label": "Portfolio", "children": [
+            {"type": "checklist", "key": "court", "items": items},
+        ]}
+
+    def board(tabs):
+        return {"blocks": [{"type": "tabs", "style": "rail", "tabs": tabs}]}
+
+    original = board([portfolio([first, second]), other])
+    addr = api.store.save(original, root=work)
+    api.store.update(addr, original, root=work)  # serve v2: checklist writes under its Living Board identity slot
+    checkboxes = '[role="checkbox"]'
+
+    with chrome_page(bundle, addr, door_url) as p:
+        drawn(p.cdp)
+        click(p.cdp, checkboxes, 0)
+        wait_js(p.cdp, "window.__net.some(([url, method]) => url.endsWith('/state') && method === 'PUT')", 10)
+        end = time.monotonic() + 10
+        edits = {}
+        while time.monotonic() < end:
+            state = api.store.load_state(addr, root=work)
+            edits = next((v["changes"] for k, v in state.items() if k.startswith("k:") and "changes" in v), {})
+            if edits:
+                break
+            time.sleep(0.05)
+        assert set(edits) == {"id:row-a"}
+        checked = edits["id:row-a"]
+        assert checked["checked"] is True
+        first_time = datetime.fromisoformat(checked["changed_at"])
+        assert checked["changed_at"].endswith("Z")
+
+    api.store.update(addr, board([other, portfolio([second, first])]), root=work)
+    with chrome_page(bundle, addr, door_url) as p:
+        drawn(p.cdp)
+        click(p.cdp, '[role="tab"]', 1)
+        wait_js(p.cdp, "(() => [...document.querySelectorAll('[role=checkbox]')]"
+                       ".map(c => c.getAttribute('aria-checked')).join(','))() === 'false,true'", 10)
+        click(p.cdp, checkboxes, 1)
+        end = time.monotonic() + 10
+        latest = {}
+        while time.monotonic() < end:
+            state = api.store.load_state(addr, root=work)
+            latest = next((v["changes"]["id:row-a"] for k, v in state.items()
+                           if k.startswith("k:") and "id:row-a" in v.get("changes", {})
+                           and not v["changes"]["id:row-a"]["checked"]), {})
+            if latest:
+                break
+            time.sleep(0.05)
+        assert latest["checked"] is False
+        assert datetime.fromisoformat(latest["changed_at"]) > first_time
+        assert p.cdp.js("window.__send") == []
+
+
 class TestReopenStateIsolation:
     """Two distinct boards, same shape, divergent truths: the reopened board answers to ITS id."""
 
@@ -676,13 +736,19 @@ class TestReopenStateIsolation:
             wait_js(cdp, "(() => [...document.querySelectorAll('.hb-library-board [role=\"checkbox\"]')]"
                          ".map((c) => c.getAttribute('aria-checked')).join(','))()"
                          " === 'false,true,true'", 10)
+            saved = {}
             end = time.monotonic() + 10
             while time.monotonic() < end:
-                if json.loads((work / f"{saved_id}.state.json").read_text()).get("1") == [1, 2]:
+                saved = api.store.load_state(saved_id, root=work)
+                if isinstance(saved.get("1"), dict):
                     break
                 time.sleep(0.1)
-            assert json.loads((work / f"{saved_id}.state.json").read_text()) == {
-                "1": [1, 2], "2": {"sent": True, "values": {"where": "Hills"}}}
+            changes = saved["1"]["changes"]
+            assert changes["index:0"] == {"checked": False}
+            assert changes["index:1"] == {"checked": True}
+            assert changes["index:2"]["checked"] is True
+            assert changes["index:2"]["changed_at"].endswith("Z")
+            assert saved["2"] == {"sent": True, "values": {"where": "Hills"}}
             assert (work / f"{host_id}.state.json").read_bytes() == a_before, "the host board's state file moved"
             # and the PAGE asked for exactly one state write — B's.
             puts = [(u[len(door_url):], m) for u, m in cdp.js("window.__net") if m == "PUT"]

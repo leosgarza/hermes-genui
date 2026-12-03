@@ -1,5 +1,6 @@
 """list: rows with a title, a subtitle and a value; ranked rows are numbered."""
 
+from .actions import check_explicit_action
 from .common import (
     NO_SEND, acts_before_the_model, first_list, first_of, fmt_num,
     has_any_text, has_text, is_number, safe_text,
@@ -24,10 +25,17 @@ def check_list(block: dict, path: str) -> list[tuple[str, str]]:
     """
     key = next((k for k in ("items", "rows") if isinstance(block.get(k), list)), "items")
     rows = first_list(block, "items", "rows")
-    risky = [(f"{path}.{key}.{i}", NO_SEND) for i, item in enumerate(rows)
-             if isinstance(item, dict) and acts_before_the_model(item.get("run"))]
-    if risky:
-        return risky
+    problems = []
+    for i, item in enumerate(rows):
+        if not isinstance(item, dict):
+            continue
+        explicit = check_explicit_action(item)
+        if explicit is None and acts_before_the_model(item.get("run")):
+            explicit = NO_SEND
+        if explicit:
+            problems.append((f"{path}.{key}.{i}", explicit))
+    if problems:
+        return problems
     for item in rows:
         if has_text(item) or (isinstance(item, dict) and has_any_text(item, "title", "name", "label", "text")):
             return []

@@ -55,7 +55,7 @@ export default {
         name: "blocks",
         render: ({ attrs, sessionId, streaming }:
           { attrs: Record<string, string>; sessionId?: string; streaming: boolean }) => (
-          <BlockActions.Provider value={{ send, fill, open: openChat, outside: { send: sendOutside, fill: fillOutside },
+          <BlockActions.Provider value={{ send, fill, open: openChat, draft: projectHomes.draft, outside: { send: sendOutside, fill: fillOutside },
             rest, blockId: attrs?.id, sessionScope: sessionId }}>
             <BlockTag id={attrs?.id} streaming={Boolean(streaming)} load={load} />
           </BlockActions.Provider>

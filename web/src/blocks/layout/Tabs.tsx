@@ -7,6 +7,7 @@ import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useStoredValue } from "../../core/blockState";
 import { InlineText } from "../../lib/InlineText";
 import { slotList } from "../../core/drawSlot";
+import { TabSelection } from "./tabSelection";
 import type { Tab } from "./readTabs";
 
 /**
@@ -61,6 +62,12 @@ export function Tabs({ tabs, rail = false, panel }: {
     pick(keys[next]);
     buttons.current[next]?.focus();
   };
+  const selectTab = (key: string) => {
+    const next = tabs.findIndex((tab) => tab.key === key);
+    if (next === -1 || next === picked || tabs.some((tab, i) => i !== next && tab.key === key)) return;
+    pick(keys[next]);
+    buttons.current[next]?.focus();
+  };
   const bar = rail ? { "aria-orientation": "vertical" as const } : {};
   const tree = (
     <div className={rail ? "hb-tabs hb-tabs-rail" : "hb-tabs"}>
@@ -77,7 +84,7 @@ export function Tabs({ tabs, rail = false, panel }: {
         ))}
       </div>
       <div className="hb-tab-panel hb-appear" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${picked}`} key={keys[picked]}>
-        {slotList(panel(picked))}
+        <TabSelection.Provider value={selectTab}>{slotList(panel(picked))}</TabSelection.Provider>
       </div>
     </div>
   );

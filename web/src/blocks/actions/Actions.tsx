@@ -2,6 +2,7 @@
 // message as the user's (hovering shows it exactly, as the title); a button with a url instead opens that page.
 import { useContext, useState } from "react";
 import { BlockActions, OPEN_WORDS, SENT_WORDS, type OpenTarget } from "../../host/actions";
+import { ExplicitButton } from "./ExplicitButton";
 import type { ActionItem, ButtonBlock } from "./read";
 import { Icon } from "../../lib/Icon";
 
@@ -16,7 +17,7 @@ export function Actions({ items }: { items: ActionItem[] }) {
   const [note, setNote] = useState("");
   const tap = (a: ActionItem) => {
     const target = a.open ? targetOf(a) : undefined;
-    if (!a.open) {
+    if (!a.open && a.run) {
       // A send that failed says so (a project button that could not reach its home chat); the other answers show in the chat itself.
       const sent = a.projectId ? send(a.run, { projectId: a.projectId }) : send(a.run);
       return void Promise.resolve(sent).then((result) => setNote(result === "failed" ? SENT_WORDS.failed : ""), () => {});
@@ -27,7 +28,11 @@ export function Actions({ items }: { items: ActionItem[] }) {
   };
   return (
     <div className="hb-actions">
-      {items.map((a, i) => (
+      {items.map((a, i) => a.draft || a.tab ? (
+        <ExplicitButton key={i} className="hb-pill" draft={a.draft} tab={a.tab}>
+          <Icon name="spark" size={14} stroke={2.2} />{a.label}
+        </ExplicitButton>
+      ) : (
         <button key={i} type="button" className="hb-pill" title={a.run} onClick={() => tap(a)}>
           <Icon name="spark" size={14} stroke={2.2} />{a.label}
         </button>
@@ -37,8 +42,13 @@ export function Actions({ items }: { items: ActionItem[] }) {
   );
 }
 
-export function Button({ label, run, url }: ButtonBlock) {
+export function Button({ label, run, url, draft, tab }: ButtonBlock) {
   const { send } = useContext(BlockActions);
+  if (draft || tab) return (
+    <div className="hb-actions">
+      <ExplicitButton className="hb-pill" draft={draft} tab={tab}><Icon name="spark" size={14} stroke={2.2} />{label}</ExplicitButton>
+    </div>
+  );
   if (run) {
     return (
       <div className="hb-actions">
