@@ -368,7 +368,13 @@ def schema(guide: str = "full") -> dict:
                     "type": "array",
                     "items": dict(OPEN_OBJECT),
                     "description": "The blocks to draw, in order. Each has a `type`, and may ask for its place "
-                    "with `align`: left | center | right (its words with `text_align`).",
+                    "with `align`: left | center | right (its words with `text_align`). In a tabs block, each entry "
+                    "in `tabs` may have a short, unique nonblank string `key` kept unchanged across refreshes. "
+                    "A button, actions item, or list row can use `draft: {text, project?}` to open a fresh "
+                    "chat with unsent text (project is an optional Mission Control PJ-… ID), or `tab: key` "
+                    "to select a sibling tab within its containing tabs block. Do not mix either with other "
+                    "action fields like run, url, or open. Use a stable `key` on the checklist and unique `id` "
+                    "strings on its items to retain saved ticks and their UTC change times across item reorders.",
                 },
                 "target": {
                     "type": "string",

@@ -4,7 +4,7 @@
 // (GET /blocks/{id}[?version=N], GET /blocks/{id}/markdown[?version=N], GET/PUT /blocks/{id}/state);
 // the store object is what show_blocks and store.update leave on disk in the app.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetBoards, peekStored } from "../blocks/checklist/savedState";
 import { BlockActions, type Rest } from "./actions";
 import { BlockTag } from "./BlockTag";
@@ -100,6 +100,60 @@ function mountTag(id: string, d: Door, scope = "s1", rest = restFor(d)) {
   );
 }
 
+it("persists the time of each tap and untap by item ID through rail and item reorder", async () => {
+  const d = door();
+  const id = "a901cafe";
+  const first = { id: "row-a", text: "Same words" };
+  const second = { id: "row-b", text: "Same words" };
+  const portfolio = (items: unknown[]) => ({ label: "Portfolio", key: "portfolio", children: [
+    { type: "checklist", key: "court", items },
+  ] });
+  const other = { label: "Other", key: "other", children: [{ type: "text", text: "Elsewhere" }] };
+  const spec = (tabs: unknown[]) => [{ type: "tabs", style: "rail", tabs }];
+  const original = spec([portfolio([first, second]), other]);
+  d.boards.set(id, { version: 2, blocks: original });
+  const entered = "2026-12-03T14:20:00.125Z";
+  const undone = "2026-12-03T14:21:23.567Z";
+  const otherTime = "2026-12-03T14:21:01.000Z";
+  const exact = (checked: boolean, changed_at: string) => ({ checked, changed_at });
+  const stateSlot = () => Object.entries(d.state.get(id) ?? {}).find(([, value]) =>
+    typeof value === "object" && value !== null && "changes" in value);
+  const view = mountTag(id, d);
+  await screen.findAllByRole("checkbox");
+  try {
+    vi.setSystemTime(new Date(entered));
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    await waitFor(() => expect(stateSlot()).toEqual([
+      expect.stringMatching(/^k:/), { changes: { "id:row-a": exact(true, entered) } },
+    ]));
+    vi.setSystemTime(new Date(otherTime));
+    fireEvent.click(screen.getAllByRole("checkbox")[1]);
+    await waitFor(() => expect(stateSlot()?.[1]).toEqual({ changes: {
+      "id:row-a": exact(true, entered), "id:row-b": exact(true, otherTime),
+    } }));
+    vi.setSystemTime(new Date(undone));
+    fireEvent.click(screen.getAllByRole("checkbox")[0]);
+    await waitFor(() => expect(stateSlot()?.[1]).toEqual({ changes: {
+      "id:row-a": exact(false, undone), "id:row-b": exact(true, otherTime),
+    } }));
+  } finally {
+    vi.useRealTimers();
+    view.unmount();
+  }
+  // Discard the page's store, then load from serialized door bytes under a fresh view.
+  const saved = structuredClone(d.state.get(id)!);
+  const reordered = door();
+  const reopenedId = "b901cafe";
+  reordered.boards.set(reopenedId, { version: 3, blocks: spec([other, portfolio([second, first])]) });
+  reordered.boards.set(`${reopenedId}.versions`, [{ version: 2, board: original }]);
+  reordered.state.set(reopenedId, saved);
+  mountTag(reopenedId, reordered);
+  fireEvent.click(await screen.findByRole("tab", { name: "Portfolio" }));
+  await waitFor(() => expect(screen.getAllByRole("checkbox").map((el) => el.getAttribute("aria-checked")))
+    .toEqual(["true", "false"]));
+  expect(reordered.calls).toContain(`/blocks/${reopenedId}/state`);
+});
+
 const HEADING = { type: "heading", text: "Portfolio · Q4" };
 const CHECKLIST = { type: "checklist", items: ["Passport", "Tickets"], ticked: [], path: "0" };
 
@@ -149,7 +203,8 @@ describe("addressed update-in-place", () => {
     const checklistNode = container.querySelector(".hb-checklist");
     // The reader ticks item 0 — saved positionally under "0", the accepted rule for a never-updated board.
     fireEvent.click(screen.getByRole("checkbox", { name: /Passport/ }));
-    await waitFor(() => expect(d.state.get(id)?.["1"]).toEqual([0]));  // slot 1: the checklist sits after the heading
+    const savedTick = { changes: { "index:0": { checked: true, changed_at: expect.any(String) } } };
+    await waitFor(() => expect(d.state.get(id)?.["1"]).toEqual(savedTick));  // positional slot 1 after the heading
 
     // The chat quotes the SAME address after show_blocks updated the board at the store: v2, a heading
     // inserted BEFORE the checklist (position 0 is no longer the checklist's slot).
@@ -164,8 +219,9 @@ describe("addressed update-in-place", () => {
     expect(container.querySelector(".hb-checklist")).toBe(checklistNode);
     expect((container.querySelector(".hb-check") as HTMLElement).getAttribute("aria-checked")).toBe("true");
     // And the promote filed the tick under the checklist's identity for the living board:
-    await waitFor(() => expect(Object.keys(d.state.get(id) ?? {}).some((k) => k.startsWith("k:"))).toBe(true));
-    expect(d.state.get(id)?.["1"]).toEqual([0]);  // the vacated position keeps its bytes: never erased
+    await waitFor(() => expect(Object.entries(d.state.get(id) ?? {}).find(([k]) => k.startsWith("k:"))?.[1])
+      .toEqual(savedTick));
+    expect(d.state.get(id)?.["1"]).toEqual(savedTick);  // the vacated position keeps its bytes: never erased
     // The pointer note says one live view, with the version it knows:
     expect(document.querySelectorAll('[data-pointer]').length).toBe(1);
   });

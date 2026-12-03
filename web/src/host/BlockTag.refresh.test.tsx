@@ -14,6 +14,8 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { forgetBoards } from "../blocks/checklist/savedState";
+import { identityOf, kkey } from "../core/living-identity";
+import { readBlocks } from "../core/readBlocks";
 import { BlockActions, type Rest } from "./actions";
 import { BlockTag } from "./BlockTag";
 
@@ -233,6 +235,59 @@ const CALC = { type: "calculator", title: "Trip",
   inputs: [{ id: "n", label: "Nights", value: 2, min: 1, max: 10, step: 1 }], outputs: [] };
 
 describe("open board living refresh", () => {
+  it.each([undefined, "rail"])("keeps a named tab across refreshes (style: %s)", async (style) => {
+    const d = door();
+    const id = "b0a01001";
+    const pane = (label: string, text = label) => ({ label, children: [{ type: "text", text }] });
+    const portfolio = pane("Portfolio", "All projects");
+    const genui = pane("🔴 GenUI", "GenUI project");
+    const other = pane("Other", "Other project");
+    const board = (...tabs: ReturnType<typeof pane>[]) => [{ type: "tabs", style, tabs }];
+    d.boards.set(id, board(portfolio, genui, other));
+    const { container } = mountTag(id, d);
+    await drawn(container, "All projects");
+    fireEvent.click(container.querySelectorAll('[role="tab"]')[1]);
+    await drawn(container, "GenUI project");
+
+    bumpAt(d, id, board(portfolio, other, genui));
+    await tick(61_000);
+    expect(container.querySelectorAll('[role="tab"]')[2].textContent).toBe("🔴 GenUI");
+    const selected = () => container.querySelector('[role="tab"][aria-selected="true"]');
+    const panel = () => container.querySelector('[role="tabpanel"]');
+    expect(selected()?.textContent).toBe("🔴 GenUI");
+    expect(panel()?.textContent).toContain("GenUI project");
+
+    bumpAt(d, id, board(portfolio, other, pane("⚪️ GenUI", "GenUI refreshed")));
+    await tick(61_000);
+    expect(selected()?.textContent).toBe("⚪️ GenUI");
+    expect(panel()?.textContent).toContain("GenUI refreshed");
+
+    bumpAt(d, id, board(portfolio, other, pane("New", "New project")));
+    await tick(61_000);
+    expect(container.querySelectorAll('[role="tab"]')[2].textContent).toBe("New");
+    expect(selected()?.textContent).toBe("Portfolio");
+    expect(panel()?.textContent).toContain("All projects");
+  });
+
+  it("decodes a late legacy index against the first rendered order, not the refreshed order", async () => {
+    const d = door();
+    const id = "b0a01002";
+    const key = kkey(`${identityOf(readBlocks([RAIL])[0])}:0`);
+    d.boards.set(id, [RAIL]);
+    d.holdState = 1;
+    const { container } = mountTag(id, d);
+    await drawn(container, "body 0");
+    expect(d.pendingState).toHaveLength(1);
+
+    bumpAt(d, id, [{ ...RAIL, tabs: [RAIL.tabs[0], RAIL.tabs[2], RAIL.tabs[1]] }]);
+    await tick(61_000);
+    expect(container.querySelectorAll('[role="tab"]')[1].textContent).toBe("P2");
+    await releaseState(d, { state: { [key]: 2 } });
+    await tick(200);
+    expect(container.querySelector('[aria-selected="true"]')?.textContent).toBe("P2");
+    expect(d.state.get(id)?.[key]).toEqual(expect.stringContaining("P2"));
+  });
+
   it("a version bump at the address redraws the open board within one interval — no reopen", async () => {
     const d = door();
     const id = "b0a00001";
@@ -641,7 +696,9 @@ describe("open board living refresh — round-2 corrections", () => {
       .find((c) => c.textContent?.includes("Passport"))!);
     await tick(2_000);                                    // the tick reaches the door
     const filed = structuredClone(d.state.get(id) ?? {});
-    expect(Object.values(filed).some((v) => JSON.stringify(v) === "[0]")).toBe(true);
+    expect(Object.values(filed)).toContainEqual({
+      changes: { "index:0": { checked: true, changed_at: expect.any(String) } },
+    });
 
     bumpAt(d, id, [HEADING2, CHECKLIST_B]);               // SAME slot, a DIFFERENT block
     await tick(61_000);

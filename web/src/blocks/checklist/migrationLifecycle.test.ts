@@ -8,6 +8,7 @@ import {
   saveBoardValue,
   forgetBlock,
 } from "./savedState";
+import { identityOf, kkey } from "../../core/living-identity";
 
 afterEach(() => {
   forgetBoards();
@@ -95,6 +96,26 @@ describe("archive migration lifecycle", () => {
 
 
 describe("update promotion lifecycle", () => {
+  it.each([false, true])("only promotes a provable key adoption while open (twins: %s)", async (twins) => {
+    const id = twins ? "key-adoption-twins" : "key-adoption-unique";
+    const old = { type: "checklist", items: [{ id: "row", text: "Item" }], path: "0" };
+    const next = { ...old, key: "court" };
+    const oldKey = kkey(`${identityOf(old)}:0`);
+    const newKey = kkey(`${identityOf(next)}:0`);
+    let server: Record<string, unknown> = { [oldKey]: [0] };
+    const rest = vi.fn(async (_path: string, init?: { method?: string; body?: unknown }) => {
+      if (init?.method === "PUT") server = { ...(init.body as { state: Record<string, unknown> }).state };
+      return { state: { ...server } };
+    });
+    await loadBoardState(rest, id);
+    await promoteOnUpdate(rest, id, twins ? [old, { ...old, path: "1" }] : [old], [next]);
+    forgetBlock(id);
+    expect(await loadBoardState(rest, id)).toEqual(twins ? { [oldKey]: [0] } : {
+      [oldKey]: [0], [newKey]: { changes: { "id:row": { checked: true } } },
+    });
+    forgetBlock(id);
+  });
+
   it("does not promote an old update into a replacement cache", async () => {
     const id = "a3000002";
 

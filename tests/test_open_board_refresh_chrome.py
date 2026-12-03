@@ -6,7 +6,7 @@
 # updated through the REAL core/store.py update(): same address, version bumped, the old bytes archived
 # beside it. A window focus redraws the board immediately; the 60 s beat redraws it with no prompting at
 # all; a page that reloads never (window.__boot is the same before and after); and the rail the reader
-# picked is the SAME DOM element still lit on P2 — the swap landed in place, not as a second renderer.
+# picked is the SAME DOM element still lit on P2, even after it moves and gains an attention dot.
 # After a swap, a beat that finds nothing new asks its one /versions and fetches NO board: unchanged
 # means no re-render. The window itself is never reloaded, never re-navigated: the only page acts are
 # one real pointer click and the two events a reader's machine fires (focus, and time passing).
@@ -56,6 +56,9 @@ V2 = [
     {"type": "heading", "text": "FRONT DOOR v2"},
     V1[1],
 ]
+V2_REORDERED = [*V2[:2], {**V1[1], "tabs": [
+    V1[1]["tabs"][0], {**V1[1]["tabs"][2], "label": "🟡 P2"}, V1[1]["tabs"][1],
+]}]
 
 
 @pytest.fixture
@@ -223,15 +226,16 @@ class TestOpenBoardRefresh:
             boot = cdp.js("window.__boot")
             assert cdp.js(counts(cdp, "/versions")) == 0, "the page asked its version before anything moved"
 
-            api.store.update(board_id, V2, work)          # the scheduled builder, mid-session, for real
+            api.store.update(board_id, V2_REORDERED, work)  # the scheduled builder, mid-session, for real
             cdp.js("window.dispatchEvent(new Event('focus')); true")
 
             wait_js(cdp, says(cdp, "FRONT DOOR v2"), 20)  # focus = ask NOW, not at the next beat
             assert cdp.js("window.__boot") == boot, "the redraw was a reload, not an in-place swap"
             selected = ("(() => { const t = [...document.querySelectorAll('[role=\"tab\"]')]"
-                        ".find(x => x.textContent === 'P2');"
+                        ".find(x => x.textContent === '🟡 P2');"
                         " return t && t.__mine === 'rail' && t.getAttribute('aria-selected') === 'true'; })()")
             assert cdp.js(selected), "the rail was remounted or the reader's pane pick was lost"
+            assert cdp.js("document.querySelector('[role=tabpanel]').textContent.includes('body two')")
             assert cdp.js("document.querySelector('.hb-rail').__mine === 'container'")
             assert cdp.js("document.querySelector('.hb-live-version').textContent") == "v2"
             assert cdp.js(counts(cdp, "/versions")) == 1  # exactly the focus's cheap version ask did it

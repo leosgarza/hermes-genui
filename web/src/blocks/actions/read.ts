@@ -1,9 +1,13 @@
 // actions: a short row of buttons, each sending a message as the user; button: one on its own.
 import { actsBeforeTheModel, clean, firstList, firstText, https, keepFirst, NO_SEND, type Trail } from "../../core/fields";
 
-export type ActionItem = { label: string; run: string };
+import { readExplicitAction, type Draft } from "./explicit";
+
+/** `open` makes a tap open a chat instead of sending `run` (which then only labels it: the hover title and the
+ *  text-only surfaces). "home" and "new" need the project the item belongs to; "session" names a saved chat. */
+export type ActionItem = { label: string; run?: string; draft?: Draft; tab?: string; projectId?: string; open?: "home" | "new" | "session"; session?: string };
 export type ActionsBlock = { type: "actions"; items: ActionItem[] };
-export type ButtonBlock = { type: "button"; label: string; run?: string; url?: string };
+export type ButtonBlock = { type: "button"; label: string; run?: string; url?: string; draft?: Draft; tab?: string };
 
 const MAX_BUTTONS = 3;
 
@@ -21,6 +25,12 @@ export function readActions(raw: any, here: Trail): ActionsBlock | null {
   const items: ActionItem[] = [];
   list.forEach((item: any, i) => {
     const label = firstText([item?.label, item?.text], 40);
+    const action = label ? readExplicitAction(item, here.at("items").at(i)) : undefined;
+    if (action === null) return;
+    if (label && action) {
+      items.push({ label, ...action });
+      return;
+    }
     const run = firstText([item?.run, item?.ask, item?.message], 300);
     if (!label || !run) {
       here.at("items").at(i).drop("button needs a label and a run message");
@@ -30,7 +40,13 @@ export function readActions(raw: any, here: Trail): ActionsBlock | null {
       here.at("items").at(i).drop(NO_SEND);
       return;
     }
-    items.push({ label, run });
+    const open = item?.open === "home" || item?.open === "new" || item?.open === "session" ? item.open : undefined;
+    const session = open === "session" && typeof item?.session === "string" && item.session.trim() ? item.session.trim().slice(0, 200) : undefined;
+    if (open === "session" && !session) {
+      here.at("items").at(i).drop("an open-a-chat button needs a session");
+      return;
+    }
+    items.push({ label, run, ...(open ? { open } : {}), ...(session ? { session } : {}) });
   });
   if (!items.length) return here.drop("actions has no usable button");
   return { type: "actions", items: keepFirst(items, MAX_BUTTONS, here, "buttons") };
@@ -45,6 +61,8 @@ export function readActions(raw: any, here: Trail): ActionsBlock | null {
 export function readButton(raw: any, here: Trail): ButtonBlock | null {
   const label = firstText([raw.label, raw.text], 40);
   if (!label) return here.drop("button needs a label");
+  const action = readExplicitAction(raw, here);
+  if (action !== undefined) return action && { type: "button", label, ...action };
   const run = firstText([raw.run, raw.ask, raw.message], 300);
   const url = https(raw.url);
   if (!run && !url) return here.drop("button needs run or an https url");

@@ -12,7 +12,7 @@ from .hooks.prompt_section import MAX_CHARS, drawing_rule
 from .hooks.text_fallback import text_only
 from .hooks.tool_photos import note_tool_photos
 from .hooks.media_provenance import media_provenance
-from .hooks import tool_photos
+from .hooks import project_home_kanban, tool_photos
 from .hooks.visual_nudge import visual_nudge
 from .tools import assistant, board_page, photos, tools_for
 from .tools.save_recipe import CATEGORY, set_skill_writer
@@ -49,6 +49,7 @@ def register(ctx):
     except Exception:  # noqa: BLE001 - outside Hermes, or no profile store yet: nothing to refresh
         pass
     ctx.register_hook("transform_llm_output", text_only)
+    project_home_kanban.register(ctx)
     ctx.register_system_prompt_section(NAME, drawing_rule, max_chars=MAX_CHARS)
     # Each shipped recipe, read in place: skill_view("<plugin>:trip-planner"). Nothing is copied into the profile.
     for recipe in recipes.shipped():

@@ -1,6 +1,28 @@
 """actions: a row of up to 3 buttons that send a message; button: one on its own (a message or an https page)."""
 
+import re
+
 from .common import NO_SEND, acts_before_the_model, has_text, is_https, md_link, safe_text, safe_url
+
+
+
+def check_explicit_action(action: dict) -> str | None:
+    """None means legacy action; an empty string means a valid explicit action."""
+    draft, tab = "draft" in action, "tab" in action
+    if not draft and not tab:
+        return None
+    legacy = ("run", "ask", "message", "url", "open", "session", "project_id")
+    if (draft and tab) or any(key in action for key in legacy):
+        return "draft or tab must be the only action"
+    if tab:
+        return "" if has_text(action["tab"]) else "tab needs a nonblank key"
+    value = action["draft"]
+    if not isinstance(value, dict) or not has_text(value.get("text")):
+        return "draft needs text"
+    if "project" in value and (not isinstance(value["project"], str)
+                               or not re.fullmatch(r"PJ-[0-9]{8}-[0-9]{3}", value["project"])):
+        return "draft project must be a Mission Control project ID"
+    return ""
 
 
 def check_actions(block: dict, path: str) -> list[tuple[str, str]]:
@@ -14,9 +36,13 @@ def check_actions(block: dict, path: str) -> list[tuple[str, str]]:
         return [(path, "actions needs 1-3 items")]
     problems = []
     for i, it in enumerate(items):
-        if not (isinstance(it, dict) and has_text(it.get("label")) and has_text(it.get("run"))):
+        explicit = check_explicit_action(it) if isinstance(it, dict) else None
+        if explicit:
+            problems.append((f"{path}.items.{i}", explicit))
+        elif not (isinstance(it, dict) and has_text(it.get("label"))
+                  and (explicit == "" or has_text(it.get("run")))):
             problems.append((f"{path}.items.{i}", "button needs label and run"))
-        elif acts_before_the_model(it["run"]):
+        elif explicit is None and acts_before_the_model(it["run"]):
             problems.append((f"{path}.items.{i}", NO_SEND))
     return problems
 
@@ -29,6 +55,9 @@ def check_button(block: dict, path: str) -> list[tuple[str, str]]:
     """
     if not has_text(block.get("label")):
         return [(path, "button needs a label")]
+    explicit = check_explicit_action(block)
+    if explicit is not None:
+        return [(path, explicit)] if explicit else []
     if acts_before_the_model(block.get("run")):
         return [(path, NO_SEND)]
     if has_text(block.get("run")) or is_https(block.get("url")):

@@ -378,7 +378,10 @@ describe("Library state isolation (review round 2, blocking #1)", () => {
     fireEvent.click(boxes[2]);
     await waitFor(() => expect(door.calls).toContain("PUT /blocks/aabbccdd/state"));
     await waitFor(() => expect(door.states.get("aabbccdd")).toEqual({
-      "0": [1, 2], "1": { sent: true, values: { where: "Hills" } },
+      "0": { changes: {
+        "index:0": { checked: false }, "index:1": { checked: true },
+        "index:2": { checked: true, changed_at: expect.any(String) },
+      } }, "1": { sent: true, values: { where: "Hills" } },
     }));
     expect(door.states.get("7f3a09bc")).toEqual({ "0": [0] });  // A's state, byte-for-byte as it was
     expect(door.calls.filter((c) => c.startsWith("PUT /blocks/7f3a09bc"))).toEqual([]);

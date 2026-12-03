@@ -50,7 +50,28 @@ export function canonicalize(v: unknown, root: boolean): string {
 }
 
 export function identityOf(block: unknown): string {
-  const json = canonicalize(block, true);
+  // An explicitly keyed checklist keeps its ledger when rows are reordered, hidden or relabelled.
+  const candidate = block as { type?: unknown; key?: unknown } | null;
+  const json = candidate?.type === "checklist" && typeof candidate.key === "string"
+    ? JSON.stringify(["checklist", candidate.key])
+    : canonicalize(block, true);
+  return hashIdentity(json);
+}
+
+/** The exact words the accepted reader hashed, before it retained checklist.key. */
+export function legacyChecklistWords(block: object): string {
+  const { key: _ignored, ...words } = block as Record<string, unknown>;
+  return canonicalize(words, true);
+}
+
+export function legacyChecklistIdentity(block: unknown): string {
+  if (block !== null && typeof block === "object" && (block as { type?: unknown }).type === "checklist") {
+    return hashIdentity(legacyChecklistWords(block));
+  }
+  return identityOf(block);
+}
+
+function hashIdentity(json: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < json.length; i++) {
     h ^= json.charCodeAt(i);
@@ -243,41 +264,34 @@ export function kkey(slot: string): string {
 /** Visit every BLOCK of a drawn tree with its slots: the full chain (the state key) and its own flat
  *  identity (the move-matcher). Walks exactly the lists drawAll draws: a container's children under the
  *  container's chain; a tab entry is a holder, not a block — its panel lists chain under the tabs block. */
-export function eachSlot(root: unknown[], visit: (block: object, full: string, flat: string) => void, prefix = ""): void {
-  slotList(root, visit, prefix);
-}
-
-function slotList(list: unknown[], visit: (block: object, full: string, flat: string) => void, prefix: string): void {
-  const seen = new Map<string, number>();
-  for (const item of list) {
-    if (typeof item !== "object" || item === null) continue;
-    const id = identityOf(item);
-    const n = seen.get(id) ?? 0;
-    seen.set(id, n + 1);
-    const flat = `${id}:${n}`;
-    const full = prefix === "" ? flat : `${prefix}/${flat}`;
-    const block = isBlock(item);
-    if (block) visit(item as object, full, flat);
-    slotDescend(item, visit, block ? full : prefix);  // a holder's children chain under the block above it
+export function eachSlot(
+  root: unknown[], visit: (block: object, full: string, flat: string) => void, prefix = "", identify = identityOf,
+): void {
+  function slotList(list: unknown[], parent: string): void {
+    const seen = new Map<string, number>();
+    for (const item of list) {
+      if (typeof item !== "object" || item === null) continue;
+      const id = identify(item);
+      const n = seen.get(id) ?? 0;
+      seen.set(id, n + 1);
+      const flat = `${id}:${n}`;
+      const full = parent === "" ? flat : `${parent}/${flat}`;
+      const block = isBlock(item);
+      if (block) visit(item, full, flat);
+      slotDescend(item, block ? full : parent);  // a holder's children chain under the block above it
+    }
   }
-}
 
-function slotDescend(block: unknown, visit: (block: object, full: string, flat: string) => void, full: string): void {
-  if (typeof block !== "object" || block === null) return;
-  for (const value of Object.values(block as Record<string, unknown>)) slotValue(value, visit, full);
-}
-
-function slotValue(value: unknown, visit: (block: object, full: string, flat: string) => void, full: string): void {
-  if (!holdsBlocks(value)) return;
-  if (Array.isArray(value)) {
-    slotList(value, visit, full);
-    return;
+  function slotDescend(block: unknown, full: string): void {
+    if (typeof block !== "object" || block === null) return;
+    for (const value of Object.values(block as Record<string, unknown>)) {
+      if (!holdsBlocks(value)) continue;
+      if (Array.isArray(value)) slotList(value, full);
+      else if (isBlock(value)) slotList([value], full);  // one nested block under a named field
+      else slotDescend(value, full);  // a holder (a tab entry) chains its lists under the block above it
+    }
   }
-  if (isBlock(value)) {
-    slotList([value], visit, full);  // one nested block under a named field: its own one-item list, like the carry
-    return;
-  }
-  slotDescend(value, visit, full);   // a holder (a tab entry): its lists live in its fields, chained above
+  slotList(root, prefix);
 }
 
 /** When an update carried a block, the block OBJECT of the previous tree it was carried from — the trail

@@ -9,7 +9,11 @@
 // never read the old occupant's answer. Saving never shows an error: without the server the values simply
 // live on screen (and, on this page, in the store below) until the reply is drawn again.
 import type { Rest } from "../../host/actions";
-import { carrySource, eachSlot, kkey } from "../../core/living-identity";
+import { carrySource, eachSlot, kkey, legacyChecklistIdentity, legacyChecklistWords } from "../../core/living-identity";
+import type { ChecklistBlock } from "./read";
+import { readTickChanges, tickKeys } from "./tickChanges";
+
+export { readTicks } from "./tickChanges";
 
 type FailedEdit = {
   value: unknown;
@@ -302,7 +306,47 @@ export function forgetBlock(blockId: string): void {
 /** Where one new-tree block came from at the update: the block it was CARRIED from in its own list, or —
  *  only when nothing else in the old tree shares its flat identity — the unique block it clearly MOVED
  *  away from. Answers ride that trail. */
-type Trail = { from: string; position?: string };
+type Trail = { from: string; position?: string; source: object };
+
+function isChecklist(block: object): block is ChecklistBlock {
+  return (block as { type?: unknown }).type === "checklist" && Array.isArray((block as ChecklistBlock).items);
+}
+
+/** Rebuild the accepted slot using the original parsed words; reject twins rather than using their ordinal. */
+function checklistSlots(spec: unknown[]) {
+  const byBlock = new Map<object, string>();
+  const bySlot = new Map<string, ChecklistBlock>();
+  const byOld = new Map<string, ChecklistBlock>();
+  const byWords = new Map<string, ChecklistBlock[]>();
+  const oldCounts = new Map<string, number>();
+  const counts = new Map<string, number>();
+  const hash = (slot: string) => slot.slice(slot.lastIndexOf("/") + 1).split(":")[0];
+  eachSlot(spec, (block, full) => {
+    counts.set(hash(full), (counts.get(hash(full)) ?? 0) + 1);
+    if (!isChecklist(block)) return;
+    byBlock.set(block, full);
+    bySlot.set(full, block);
+    const words = legacyChecklistWords(block);
+    const matches = byWords.get(words) ?? [];
+    matches.push(block);
+    byWords.set(words, matches);
+  });
+  eachSlot(spec, (block, full) => {
+    oldCounts.set(hash(full), (oldCounts.get(hash(full)) ?? 0) + 1);
+    if (isChecklist(block)) byOld.set(full, block);
+  }, "", legacyChecklistIdentity);
+  return {
+    byBlock, bySlot, byOld, byWords,
+    uniqueOld: (block: ChecklistBlock) => oldCounts.get(legacyChecklistIdentity(block)) === 1,
+    unique: (slot: string) => counts.get(hash(slot)) === 1,
+  };
+}
+
+function migrateChecklistValue(value: unknown, source: object, target: object): unknown {
+  if (!Array.isArray(value) || !isChecklist(source) || !isChecklist(target) || target.key === undefined) return value;
+  // Interpret indexes against the source order, including unticks of defaults; do not invent times.
+  return { changes: readTickChanges(value, tickKeys(source.items.map(item => item.id))) };
+}
 
 function trailsFrom(prev: unknown[] | null, next: unknown[]): Map<object, Trail> {
   const trails = new Map<object, Trail>();
@@ -314,7 +358,7 @@ function trailsFrom(prev: unknown[] | null, next: unknown[]): Map<object, Trail>
     const position = (block as { path?: unknown }).path;
     const seen = prevFlat.get(flat);
     if (seen === undefined) {
-      prevFlat.set(flat, { from: full, position: typeof position === "string" ? position : undefined, count: 1 });
+      prevFlat.set(flat, { from: full, position: typeof position === "string" ? position : undefined, source: block, count: 1 });
     } else {
       seen.count += 1;
     }
@@ -325,14 +369,30 @@ function trailsFrom(prev: unknown[] | null, next: unknown[]): Map<object, Trail>
       const was = prevFull.get(src);
       if (was !== undefined) {
         const position = (src as { path?: unknown }).path;
-        trails.set(block, { from: was, position: typeof position === "string" ? position : undefined });
+        trails.set(block, { from: was, position: typeof position === "string" ? position : undefined, source: src });
       }
       return;
     }
     const cand = prevFlat.get(flat);
     if (cand !== undefined && cand.count === 1 && cand.from !== full) {
-      trails.set(block, { from: cand.from, position: cand.position });
+      trails.set(block, cand);
     }
+  });
+  let before: ReturnType<typeof checklistSlots> | undefined;
+  let after: ReturnType<typeof checklistSlots> | undefined;
+  eachSlot(next, (block, full) => {
+    if (!isChecklist(block) || block.key === undefined || trails.has(block)) return;
+    after ??= checklistSlots(next);
+    if (!after.unique(full) || !after.uniqueOld(block)) return;
+    // A still-present (or moved but already keyed) checklist never adopts another checklist's state.
+    before ??= checklistSlots(prev);
+    if ([...before.bySlot.values()].some(prior => prior.key === block.key)) return;
+    const matches = before.byWords.get(legacyChecklistWords(block));
+    if (matches?.length !== 1) return;
+    const source = matches[0];
+    if (source.key !== undefined || !before.uniqueOld(source)) return;
+    const from = before.byBlock.get(source);
+    if (from !== undefined) trails.set(block, { from, position: source.path, source });
   });
   return trails;
 }
@@ -363,7 +423,7 @@ export async function promoteOnUpdate(
       const suffix = key.slice(from.length);
       if (suffix !== "" && suffix[0] !== "/" && suffix[0] !== "~") continue;  // this block's own field keys and subtree
       const target = `${blockId}\u0000${full}${suffix}`;
-      if (!stored.has(target)) stored.set(target, value);
+      if (!stored.has(target)) stored.set(target, migrateChecklistValue(value, came.source, block));
     }
   });
   if (rest === undefined) return;
@@ -407,12 +467,12 @@ function fileDoor(
     if (came === undefined) return;
     const moved = came.from === full ? undefined : state[kkey(came.from)];
     if (moved !== undefined) {
-      state[key] = moved;
+      state[key] = migrateChecklistValue(moved, came.source, block);
       dirty = true;
       return;
     }
     if (came.position !== undefined && state[came.position] !== undefined && !claimed.has(came.position)) {
-      state[key] = state[came.position];
+      state[key] = migrateChecklistValue(state[came.position], came.source, block);
       claimed.add(came.position);
       dirty = true;
     }
@@ -503,14 +563,21 @@ export async function migrateArchived(
     }
     return specs.get(v) ?? null;
   };
+  const chainIndex = new Map<number, Set<string>>([[version, here]]);
   const chainsAt = async (v: number): Promise<Set<string> | null> => {
+    const known = chainIndex.get(v);
+    if (known !== undefined) return known;
     const spec = await specOf(v);
     if (spec === null) return null;
     const set = new Set<string>();
     eachSlot(spec, (_block, full) => set.add(full));
+    chainIndex.set(v, set);
     return set;
   };
+  const steps = new Map<number, Map<string, string>>();
   const stepMap = async (from: number, to: number): Promise<Map<string, string> | null> => {
+    const known = steps.get(to);
+    if (known !== undefined) return known;
     const prev = await specOf(from);
     const nx = await specOf(to);
     if (prev === null || nx === null) return null;
@@ -520,7 +587,34 @@ export async function migrateArchived(
       const came = trails.get(block);
       if (came !== undefined) map.set(came.from, full);
     });
+    steps.set(to, map);
     return map;
+  };
+  const checklistIndex = new Map<number, ReturnType<typeof checklistSlots>>();
+  const checklistsAt = async (v: number) => {
+    if (!checklistIndex.has(v)) {
+      const spec = await specOf(v);
+      if (spec === null) return null;
+      checklistIndex.set(v, checklistSlots(spec));
+    }
+    return checklistIndex.get(v)!;
+  };
+  const follow = async (chain: string, origin: number, checklistOnly = false): Promise<string | undefined> => {
+    let cur = chain;
+    for (let v = origin + 1; v <= version; v++) {
+      const at = await chainsAt(v);
+      if (at === null) return;  // an unreadable middle version breaks the trail
+      if (!at.has(cur)) {
+        const moved = (await stepMap(v - 1, v))?.get(cur);
+        if (moved === undefined) return;
+        cur = moved;
+      }
+      if (checklistOnly) {
+        const checklists = await checklistsAt(v);
+        if (!checklists?.bySlot.has(cur) || !checklists.unique(cur)) return;
+      }
+    }
+    return here.has(cur) ? cur : undefined;
   };
   let position1: Map<string, string> | null | undefined;
   const positionsOfV1 = async (): Promise<Map<string, string> | null> => {
@@ -537,6 +631,10 @@ export async function migrateArchived(
     }
     return position1;
   };
+  const liveChecklists = await checklistsAt(version);
+  const hasKeyedChecklist = [...(liveChecklists?.bySlot.values() ?? [])].some(block => block.key !== undefined);
+  const legacyCopies = new Map<string, unknown>();
+  const positionalCopies = new Map<string, unknown>();
   let dirty = false;
   for (const key of orphans) {
     if (!isCurrent()) return;
@@ -544,10 +642,44 @@ export async function migrateArchived(
     let chain: string;
     let field = "";
     let origin: number;
+    let positionalSource: ChecklistBlock | undefined;
     if (key.startsWith("k:")) {
       const parts = splitKKey(key);
       chain = parts.chain;
       field = parts.field;
+      if (hasKeyedChecklist && field === "" && Array.isArray(value)) {
+        const liveAlias = liveChecklists?.byOld.get(chain);
+        const liveSlot = liveAlias?.key === undefined ? undefined : liveChecklists?.byBlock.get(liveAlias);
+        if (liveSlot !== undefined && state[kkey(liveSlot)] !== undefined) continue;  // already migrated or edited
+        // An old renderer could write this array at any living version. Every stored spec that
+        // claims its old slot must agree on its destination; there is no writer version in an array.
+        let claim: { target: string; words: string; value: unknown } | undefined;
+        let uncertain = false;
+        for (let v = version; v >= 2; v--) {
+          const at = await checklistsAt(v);
+          if (at === null) { uncertain = true; break; }
+          const source = at.byOld.get(chain);
+          if (source === undefined) continue;
+          const slot = at.byBlock.get(source)!;
+          const target = at.uniqueOld(source) && at.unique(slot) ? await follow(slot, v, true) : undefined;
+          if (target === undefined) { uncertain = true; break; }
+          const destination = liveChecklists?.bySlot.get(target);
+          if (destination?.key === undefined) { uncertain = true; break; }
+          const words = legacyChecklistWords(source);
+          if (claim !== undefined && (claim.target !== target || claim.words !== words)) {
+            uncertain = true;
+            break;
+          }
+          claim = { target, words, value: migrateChecklistValue(value, source, destination) };
+        }
+        if (claim !== undefined) {
+          const target = kkey(claim.target);
+          const existing = legacyCopies.get(target);
+          const agrees = existing === undefined || sameSavedValue(existing, claim.value);
+          legacyCopies.set(target, !uncertain && agrees ? claim.value : null);
+          if (!uncertain) continue;
+        }
+      }
       origin = -1;
       for (let v = version - 1; v >= 1; v--) {
         const at = await chainsAt(v);
@@ -564,31 +696,35 @@ export async function migrateArchived(
       if (from === undefined) continue;  // that slot held no block at v1 — or no filing ever came from it
       chain = from;
       origin = 1;
+      if (Array.isArray(value) && hasKeyedChecklist) positionalSource = (await checklistsAt(1))?.bySlot.get(from);
     }
-    let cur = chain;
-    let lost = false;
-    for (let v = origin + 1; v <= version; v++) {
-      const at = await chainsAt(v);
-      if (at === null) {
-        lost = true;
-        break;  // a middle version is unreadable: the trail is broken, and a broken trail proves nothing
-      }
-      if (at.has(cur)) continue;  // the chain rode the transition unchanged — its own confirmed trail
-      const moved = (await stepMap(v - 1, v))?.get(cur);
-      if (moved === undefined) {
-        lost = true;
-        break;  // the block the answer belongs to is not this board's anymore (or was never unique)
-      }
-      cur = moved;
-    }
-    if (lost || !here.has(cur)) continue;  // the misfire guard: retention unconfirmed — the bytes stay put
+    const cur = await follow(chain, origin);
+    if (cur === undefined) continue;  // retention unconfirmed — the bytes stay put
+    const destination = liveChecklists?.bySlot.get(cur);
+    // A legacy identity array entering a keyed checklist must pass the stricter accepted-slot proof above.
+    if (destination?.key !== undefined && Array.isArray(value) && positionalSource === undefined) continue;
     const target = kkey(cur + field);
+    if (positionalSource !== undefined && destination?.key !== undefined) {
+      positionalCopies.set(target, migrateChecklistValue(value, positionalSource, destination));
+      continue;  // an identity answer is newer than the v1 positional answer
+    }
     // The archive request may have outlived its board view.
     if (!isCurrent()) return;
     if (state[target] === undefined) {
       state[target] = value;
       dirty = true;
     }
+  }
+  if (!isCurrent()) return;
+  for (const [target, value] of legacyCopies) {
+    if (value === null || state[target] !== undefined) continue;
+    state[target] = value;
+    dirty = true;
+  }
+  for (const [target, value] of positionalCopies) {
+    if (legacyCopies.has(target) || state[target] !== undefined) continue;
+    state[target] = value;
+    dirty = true;
   }
   if (!dirty || !isCurrent()) return;
   const snapshot = { ...state };
@@ -606,16 +742,6 @@ export function toggleTick(ticks: number[], i: number): number[] {
   return [...ticks, i].sort((a, b) => a - b);
 }
 
-/** What was saved for a checklist of `count` items, as ticks it can show; null when nothing usable was saved.
- *  [3, 0, 3] with 5 items → [0, 3];  [0, 9] with 5 items → [0] (item 9 isn't there);  "yes" → null;  undefined → null */
-export function readTicks(saved: unknown, count: number): number[] | null {
-  if (!Array.isArray(saved)) return null;
-  const ticks = new Set<number>();
-  for (const t of saved) {
-    if (Number.isInteger(t) && t >= 0 && t < count) ticks.add(t);
-  }
-  return [...ticks].sort((a, b) => a - b);
-}
 
 /** What a checklist shows once its board's state arrives: the saved ticks, or the model's starting ticks when nothing
  *  is saved; but if the user tapped before it arrived (a slow connection), their taps, which are newer.

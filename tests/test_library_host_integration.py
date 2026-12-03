@@ -65,7 +65,9 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "78d86214586afcb05cdebc49b61058b55db4cfc09daed8a1ccb30b7793c8de7b"  # upstream-0.4.0 sync rebuild
+BUNDLE_SHA256 = "2d34bbeab766875e9491fbd098bc771c213d34ca49f0403a12e9cab0395dbff2"  # keyed checklist migration rebuild
+# the previous pin was 78d86214…de7b (feat/pane-chat-actions @ 93c5d22) — the pane-chat feature commits rebuilt
+# desktop/plugin.js WITHOUT re-pinning this test (the installed bytes 2c04e44b… pre-dated this fix); corrected here.
 # (t_d46e3e4e: merge upstream/main 4d20b25 (#96: 0.4.0 release — text_fallback/missing-tag hook improvements,
 # market_history/photos fixes, manifest → 0.4.0) on 7ab5da6 (#95: an invisible mark can't hide a command in a
 # button's message — web/src/core/fields.ts actsBeforeTheModel now strips Cf/Cc first, so the new-chat route
@@ -139,32 +141,25 @@ def door():
 
 @pytest.fixture(scope="module")
 def harness_js():
-    """tests/host_harness_r3.tsx bundled for the browser. The temp file sits INSIDE web/ so esbuild
-    resolves react and react-dom from web/node_modules exactly the way the plugin build does; the
-    harness's own bundled React is what it hands the loader as globalThis.__HERMES_REACT__, so the
-    plugin under test renders with the SAME module instance the host mirror does (mirroring shipped
-    NU/FU)."""
+    """Bundle the host mirror from stdin in web/ to resolve the same React as the plugin build.
+    The mirror passes that instance through globalThis.__HERMES_REACT__ (shipped NU/FU)."""
     if CHROME is None:
         pytest.skip("no Chrome/Chromium binary on this machine")
     src = (ROOT / "tests" / "host_harness_r3.tsx").read_text()
-    with tempfile.TemporaryDirectory(prefix="r3-harness-", dir=str(ROOT / "web")) as work:
-        entry = Path(work) / "harness.tsx"
-        entry.write_text(src)
-        proc = subprocess.run(
-            [str(ESBUILD), "--bundle", "--format=iife", "--jsx=automatic", "--loader:.tsx=tsx",
-             "--log-level=warning", str(entry.relative_to(ROOT / "web"))],
-            capture_output=True, text=True, timeout=180, cwd=str(ROOT / "web"))
-        assert proc.returncode == 0, proc.stderr
-        return proc.stdout
+    proc = subprocess.run(
+        [str(ESBUILD), "--bundle", "--format=iife", "--jsx=automatic", "--loader=tsx", "--log-level=warning"],
+        input=src, capture_output=True, text=True, timeout=180, cwd=ROOT / "web")
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout
 
 
 @contextmanager
-def host_page(harness: str, door_url: str, plugin_src: str):
+def host_page(harness: str, door_url: str, plugin_src: str, **scenario):
     """A real Chrome on a page that carries the harness + the FROZEN artifact as bytes."""
     with tempfile.TemporaryDirectory() as work:
         (Path(work) / "driver.js").write_text(harness)
         page = Path(work) / "probe.html"
-        spec = json.dumps({"door": door_url}).replace("</", "<\\/")
+        spec = json.dumps({"door": door_url, **scenario}).replace("</", "<\\/")
         blob = json.dumps(plugin_src).replace("</", "<\\/")
         page.write_text(
             "<!doctype html><html><head><meta charset='utf-8'></head><body style='margin:0'>"
@@ -247,6 +242,112 @@ class TestFrozenArtifactLoadsThroughTheShippedLoader:
             net = cdp.js("JSON.stringify(window.__net)")
             shelf_reads = [u for u, _ in json.loads(net) if not any(f in str(u) for f in ("/dashboard/head", "/pages"))]
             assert shelf_reads == []  # an unopened shelf costs the door nothing (Today's reads are its own)
+
+
+@pytest.mark.parametrize("standalone", [True, False], ids=["standalone", "transcript"])
+def test_frozen_bundle_drafts_exact_text_in_a_new_chat_without_sending(door, harness_js, standalone):
+    api, door_url, work = door
+    text = "New idea for NEMO: "
+    addr = api.store.save({"blocks": [
+        {"type": "button", "label": "New idea", "draft": {"text": text}},
+    ]}, root=work)
+    artifact = (ROOT / "desktop" / "plugin.js").read_text()
+    assert hashlib.sha256(artifact.encode()).hexdigest() == BUNDLE_SHA256
+    with host_page(harness_js, door_url, artifact, board=addr, standalone=standalone) as cdp:
+        assert cdp.js("window.__loadError ?? null") is None
+        wait_js(cdp, "!!document.querySelector('button.hb-pill')", 10)
+        click(cdp, "button.hb-pill")
+        wait_js(cdp, "document.querySelector('.hh-pane[data-active=\"1\"] .hh-composer')?.value === "
+                     + json.dumps(text), 10)
+        calls = cdp.js("window.__draftCalls")
+        assert [call[0] for call in calls] == ["projects.for_cwd", "session.create", "openSession", "setDraft"]
+        assert calls[0][1] == {"cwd": "~"}
+        assert calls[1][1]["cwd"] == "/Users/preview"
+        assert calls[2:] == [["openSession", "draft-2"], ["setDraft", "draft-2", text]]
+        original = [] if standalone else [f'::blocks{{id="{addr}"}}']
+        sessions = {s["id"]: s for s in cdp.js("window.__hostSessions()")}
+        assert sessions["chat-new"]["messages"] == original
+        assert sessions["chat-new"]["draft"] == ""
+        assert sessions["draft-2"]["messages"] == []
+
+
+@pytest.fixture(scope="module")
+def accepted_checklist_bundle():
+    # Use the exact accepted renderer, not a state object assembled using the candidate's hash.
+    proc = subprocess.run(
+        ["git", "show", "707a916219338ed04b140016c5215c72dd1098f0:desktop/plugin.js"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    if proc.returncode != 0:
+        pytest.skip("accepted PR #8 Git object unavailable in this checkout")
+    return proc.stdout
+
+
+@pytest.mark.parametrize("variant", ["already-keyed", "adopts-key", "ambiguous", "duplicate-key"])
+def test_frozen_bundle_reopens_accepted_living_checklist_ticks(door, harness_js, accepted_checklist_bundle, variant):
+    api, door_url, work = door
+    row_a = {"id": "a", "text": "Item"}
+    row_b = {"id": "b", "text": "Second item", "done": True}
+    old = {"type": "checklist", "items": [row_a, row_b]}
+    keyed = {**old, "key": "court"}
+    original = [keyed] if variant == "already-keyed" else [old, old] if variant == "ambiguous" else [old]
+    addr = api.store.save(original, root=work)
+    selector = '[role="checkbox"]'
+    if variant == "already-keyed":
+        # Leave a conflicting old positional answer too. The later identity answer must win.
+        with host_page(harness_js, door_url, accepted_checklist_bundle, board=addr, standalone=True) as cdp:
+            wait_js(cdp, "document.querySelector('[role=checkbox]')?.getAttribute('aria-checked') === 'false'", 10)
+            click(cdp, selector, 1)
+            end = time.monotonic() + 10
+            while time.monotonic() < end and api.store.load_state(addr, root=work) != {"0": []}:
+                time.sleep(0.05)
+            assert api.store.load_state(addr, root=work) == {"0": []}
+    api.store.update(addr, original, root=work)  # accepted renderer writes identity state at v2
+    with host_page(harness_js, door_url, accepted_checklist_bundle, board=addr, standalone=True) as cdp:
+        wait_js(cdp, "document.querySelector('[role=checkbox]')?.getAttribute('aria-checked') === 'false'", 10)
+        click(cdp, selector)
+        if variant != "already-keyed":
+            click(cdp, selector, 1)  # override a spec default as well as ticking the first row
+        end = time.monotonic() + 10
+        legacy = api.store.load_state(addr, root=work)
+        def identity_values(state):
+            return [value for key, value in state.items() if key.startswith("k:")]
+
+        while identity_values(legacy) != [[0]] and time.monotonic() < end:
+            time.sleep(0.05)
+            legacy = api.store.load_state(addr, root=work)
+        assert identity_values(legacy) == [[0]]
+
+    if variant == "duplicate-key":
+        api.store.update(addr, [keyed, {**keyed, "items": [{"id": "c", "text": "Unrelated"}]}], root=work)
+    elif variant != "already-keyed":
+        api.store.update(addr, [keyed], root=work)  # no renderer saw the update that adopted the key
+    if variant == "adopts-key":
+        api.store.update(addr, [{**keyed, "items": [row_b, row_a]}], root=work)
+
+    current = (ROOT / "desktop" / "plugin.js").read_text()
+    states = "[...document.querySelectorAll('[role=checkbox]')].map(c => c.getAttribute('aria-checked')).join(',')"
+    expected = {
+        "already-keyed": "true,false", "adopts-key": "false,true", "ambiguous": "false,true",
+        "duplicate-key": "false,true,false",
+    }[variant]
+    migrated_ok = variant in {"already-keyed", "adopts-key"}
+    for _ in range(2):  # independently reopen after migration, without another tap
+        with host_page(harness_js, door_url, current, board=addr, standalone=True) as cdp:
+            wait_js(cdp, f"document.querySelectorAll('[role=checkbox]').length === {len(expected.split(','))}", 10)
+            assert cdp.js(states) == expected
+            if migrated_ok:
+                end = time.monotonic() + 10
+                while time.monotonic() < end and api.store.load_state(addr, root=work) == legacy:
+                    time.sleep(0.05)
+    saved = api.store.load_state(addr, root=work)
+    if not migrated_ok:
+        assert saved == legacy
+    else:
+        migrated = {k: v for k, v in saved.items() if k not in legacy}
+        assert len(migrated) == 1
+        assert next(iter(migrated.values())) == {"changes": {"id:a": {"checked": True}, "id:b": {"checked": False}}}
+        assert all(saved[k] == v for k, v in legacy.items())
 
 
 class TestReattachReachesAndRendersInTheNewChat:

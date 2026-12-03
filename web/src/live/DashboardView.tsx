@@ -2,6 +2,7 @@
 // renderer as any board in chat. Nothing here is bespoke: the blocks come from the catalog, the layout from the spec a
 // skill wrote. Taps only fill a chat (there is no chat on this page), and a checklist tick is saved by the item's id,
 // so it follows the item even as the list changes.
+import { readTickChanges, tickKeys, type TickChanges } from "../blocks/checklist/tickChanges";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Blocks } from "../core/Blocks";
 import { readBlocks } from "../core/readBlocks";
@@ -67,7 +68,7 @@ export function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, ref
   const [board, setBoard] = useState<Drawn | null>(null);
   const [missing, setMissing] = useState(false);
   const live = useRef(false);
-  const lastTicks = useRef<Record<string, number[]>>({});
+  const lastTicks = useRef<Record<string, TickChanges>>({});
   const reload = useCallback(async () => {
     try {
       const next = await load();
@@ -120,8 +121,8 @@ export function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, ref
   }
   const ids = checklistsByPath(board.blocks);
   const sig = signature(ids);
-  // The checklist block saves {state: {"<path>": [ticked item numbers]}}. Send only what changed since the last save,
-  // as {"<item id>": ticked}, so a tap never touches the other items.
+  // This older tracker door accepts item booleans, not Living Board state. Forward only the items whose
+  // answers changed, not every item on the checklist and not its timestamps.
   const rest: Rest = async (path, init) => {
     if (init?.method === "POST" && post && path.startsWith("/assistant/items/")) {
       try { return await post(path, init); } finally { void reload(); }
@@ -129,12 +130,15 @@ export function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, ref
     if (init?.method !== "PUT") return {};
     const state = ((init.body as { state?: Record<string, unknown> } | undefined)?.state) ?? {};
     const ticks: Record<string, boolean> = {};
-    for (const [where, ticked] of Object.entries(state)) {
-      const now = Array.isArray(ticked) ? (ticked as number[]) : [];
-      const before = new Set(lastTicks.current[`${sig}:${where}`] ?? []);
-      const after = new Set(now);
-      (ids[where] ?? []).forEach((id, n) => {
-        if (id && before.has(n) !== after.has(n)) ticks[id] = after.has(n);
+    for (const [where, value] of Object.entries(state)) {
+      const items = ids[where] ?? [];
+      const keys = tickKeys(items);
+      const now = readTickChanges(value, keys);
+      if (now === null) continue;
+      const before = lastTicks.current[`${sig}:${where}`];
+      items.forEach((id, n) => {
+        const edit = now[keys[n]];
+        if (id && edit && edit.checked !== before?.[keys[n]]?.checked) ticks[id] = edit.checked;
       });
       lastTicks.current[`${sig}:${where}`] = now;
     }

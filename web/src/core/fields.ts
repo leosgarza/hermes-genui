@@ -65,6 +65,11 @@ export function boardId(v: unknown): string | undefined {
   return typeof v === "string" && /^[0-9a-f]{8}$/.test(v) ? v : undefined;
 }
 
+/** A Mission Control project address, kept exactly as configured ("PJ-20261024-002"). */
+export function projectId(v: unknown): string | undefined {
+  return typeof v === "string" && /^PJ-\d{8}-\d{3}$/.test(v) ? v : undefined;
+}
+
 /** Which version of a live board this is (Living Boards): a whole number 1 and up, else nothing said.
  *  Text, bools and fractions are not version numbers, leniently ignored like every model word. */
 export function version(v: unknown): number | undefined {

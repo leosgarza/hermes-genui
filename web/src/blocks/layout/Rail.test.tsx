@@ -7,6 +7,7 @@ import { forgetBoards } from "../checklist/savedState";
 import { Blocks } from "../../core/Blocks";
 import { readBlocks } from "../../core/readBlocks";
 import { drawWithActions as draw } from "../../core/testing";
+import { eachSlot, kkey } from "../../core/living-identity";
 
 afterEach(cleanup);
 beforeEach(() => forgetBoards());
@@ -100,7 +101,7 @@ describe("the rail's pick is the board's answer", () => {
     expect(body(2)).toBeTruthy();
     await waitFor(() => expect(d.puts.length).toBeGreaterThan(0));
     expect(keyOf(d, "r1")).toBeTruthy();                     // an identity key, not a position
-    expect(d.saved["r1"][keyOf(d, "r1")!]).toBe(2);
+    expect(d.saved["r1"][keyOf(d, "r1")!]).toEqual(expect.stringContaining("P2"));
   });
 
   it("restores from the door after a reopen on a fresh mount", async () => {
@@ -129,7 +130,7 @@ describe("the rail's pick is the board's answer", () => {
       { type: "tabs", style: "rail", tabs: [pane(0), pane(1), movedPane, pane(3)] },
     ];
     draw(updated, { rest: d.rest, blockId: "r3" });
-    // The rail is still selected on its third pane (P0/P1 labels present; the door restored index 2).
+    // The rail is still selected on P2, as restored from the door.
     await waitFor(() => expect(screen.getByRole("tab", { name: "P2" }).getAttribute("aria-selected")).toBe("true"));
   });
 
@@ -138,6 +139,30 @@ describe("the rail's pick is the board's answer", () => {
     draw([plain(3)], { rest: d.rest, blockId: "p1" });
     fireEvent.click(screen.getByRole("tab", { name: "P1" }));
     await waitFor(() => expect(keyOf(d, "p1")).toBeTruthy());
-    expect(d.saved["p1"][keyOf(d, "p1")!]).toBe(1);
+    expect(d.saved["p1"][keyOf(d, "p1")!]).toEqual(expect.stringContaining("P1"));
+  });
+
+  it.each([["plain", plain], ["rail", rail]] as const)("migrates a legacy index on the first open of a %s board", async (style, makeTabs) => {
+    const d = door();
+    const id = `legacy-${style}`;
+    const tabs = makeTabs(3);
+    eachSlot(readBlocks([tabs]), (block, chain) => {
+      if ((block as { type: string }).type === "tabs") d.saved[id] = { [kkey(chain)]: 2 };
+    });
+    const key = keyOf(d, id)!;
+    expect(d.saved[id][key]).toBe(2);
+    draw([tabs], { rest: d.rest, blockId: id });
+    await waitFor(() => expect(body(2)).toBeTruthy());
+    await waitFor(() => expect(d.saved[id][key]).toEqual(expect.stringContaining("P2")));
+    expect(d.puts).toHaveLength(1);
+    cleanup();
+    forgetBoards();
+    // Use a different page-mirror address, seeded with only the door bytes, to prove durable revival.
+    const reopened = `${id}-reopened`;
+    d.saved[reopened] = { ...d.saved[id] };
+    draw([{ ...tabs, tabs: [pane(0), pane(2), pane(1)] }], { rest: d.rest, blockId: reopened });
+    await waitFor(() => expect(body(2)).toBeTruthy());
+    expect(body(1)).toBeNull();
+    expect(d.puts).toHaveLength(1);
   });
 });
