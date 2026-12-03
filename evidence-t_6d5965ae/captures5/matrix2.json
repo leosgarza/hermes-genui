@@ -1,0 +1,482 @@
+[
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "BUILD",
+  "measuredCardWidth": 240,
+  "caption": "BUILD",
+  "lines": 1,
+  "leftInside": 25.578125,
+  "rightInside": 179.578125
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "BUILD",
+  "measuredCardWidth": 240,
+  "caption": "BUILD",
+  "lines": 1,
+  "leftInside": 31.578125,
+  "rightInside": 173.578125
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "VERIFY",
+  "measuredCardWidth": 240,
+  "caption": "VERIFY",
+  "lines": 1,
+  "leftInside": 21.90625,
+  "rightInside": 175.921875
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "VERIFY",
+  "measuredCardWidth": 240,
+  "caption": "VERIFY",
+  "lines": 1,
+  "leftInside": 27.90625,
+  "rightInside": 169.921875
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "IMPLEMENT",
+  "measuredCardWidth": 240,
+  "caption": "IMPLEMENT",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 153.9375
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "IMPLEMENT",
+  "measuredCardWidth": 240,
+  "caption": "IMPLEMENT",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 153.9375
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "MAINTAIN",
+  "measuredCardWidth": 240,
+  "caption": "MAINTAIN",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 165.75
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "MAINTAIN",
+  "measuredCardWidth": 240,
+  "caption": "MAINTAIN",
+  "lines": 1,
+  "leftInside": 20.375,
+  "rightInside": 162.375
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "BUILD",
+  "measuredCardWidth": 360,
+  "caption": "BUILD",
+  "lines": 1,
+  "leftInside": 25.578125,
+  "rightInside": 299.578125
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "BUILD",
+  "measuredCardWidth": 360,
+  "caption": "BUILD",
+  "lines": 1,
+  "leftInside": 31.578125,
+  "rightInside": 293.578125
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "VERIFY",
+  "measuredCardWidth": 360,
+  "caption": "VERIFY",
+  "lines": 1,
+  "leftInside": 21.90625,
+  "rightInside": 295.921875
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "VERIFY",
+  "measuredCardWidth": 360,
+  "caption": "VERIFY",
+  "lines": 1,
+  "leftInside": 27.90625,
+  "rightInside": 289.921875
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "IMPLEMENT",
+  "measuredCardWidth": 360,
+  "caption": "IMPLEMENT",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 273.9375
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "IMPLEMENT",
+  "measuredCardWidth": 360,
+  "caption": "IMPLEMENT",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 273.9375
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "MAINTAIN",
+  "measuredCardWidth": 360,
+  "caption": "MAINTAIN",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 285.75
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "MAINTAIN",
+  "measuredCardWidth": 360,
+  "caption": "MAINTAIN",
+  "lines": 1,
+  "leftInside": 20.375,
+  "rightInside": 282.375
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "BUILD",
+  "measuredCardWidth": 760,
+  "caption": "BUILD",
+  "lines": 1,
+  "leftInside": 25.578125,
+  "rightInside": 699.578125
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "BUILD",
+  "measuredCardWidth": 760,
+  "caption": "BUILD",
+  "lines": 1,
+  "leftInside": 31.578125,
+  "rightInside": 693.578125
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "VERIFY",
+  "measuredCardWidth": 760,
+  "caption": "VERIFY",
+  "lines": 1,
+  "leftInside": 21.90625,
+  "rightInside": 695.921875
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "VERIFY",
+  "measuredCardWidth": 760,
+  "caption": "VERIFY",
+  "lines": 1,
+  "leftInside": 27.90625,
+  "rightInside": 689.921875
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "IMPLEMENT",
+  "measuredCardWidth": 760,
+  "caption": "IMPLEMENT",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 673.9375
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "IMPLEMENT",
+  "measuredCardWidth": 760,
+  "caption": "IMPLEMENT",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 673.9375
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "MAINTAIN",
+  "measuredCardWidth": 760,
+  "caption": "MAINTAIN",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 685.75
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "MAINTAIN",
+  "measuredCardWidth": 760,
+  "caption": "MAINTAIN",
+  "lines": 1,
+  "leftInside": 20.375,
+  "rightInside": 682.375
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "LONG STAGE NAME HERE",
+  "measuredCardWidth": 240,
+  "caption": "LONG STAGE NAME HERE",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 81.09375
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "LONG STAGE NAME HERE",
+  "measuredCardWidth": 240,
+  "caption": "LONG STAGE NAME HERE",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 81.09375
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "measuredCardWidth": 240,
+  "caption": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "lines": 2,
+  "leftInside": 34.15625,
+  "rightInside": 34.171875
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "measuredCardWidth": 240,
+  "caption": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "lines": 2,
+  "leftInside": 34.15625,
+  "rightInside": 34.171875
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "SUPERCALIFRAGILISTICEXPIALID",
+  "measuredCardWidth": 240,
+  "caption": "SUPERCALIFRAGILISTICEXPIALID",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 32.90625
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "SUPERCALIFRAGILISTICEXPIALID",
+  "measuredCardWidth": 240,
+  "caption": "SUPERCALIFRAGILISTICEXPIALID",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 32.90625
+ },
+ {
+  "width": 240,
+  "size": "sm",
+  "label": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "measuredCardWidth": 240,
+  "caption": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "lines": 2,
+  "leftInside": 20.671875,
+  "rightInside": 20.671875
+ },
+ {
+  "width": 240,
+  "size": "md",
+  "label": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "measuredCardWidth": 240,
+  "caption": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "lines": 2,
+  "leftInside": 20.671875,
+  "rightInside": 20.671875
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "LONG STAGE NAME HERE",
+  "measuredCardWidth": 360,
+  "caption": "LONG STAGE NAME HERE",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 201.09375
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "LONG STAGE NAME HERE",
+  "measuredCardWidth": 360,
+  "caption": "LONG STAGE NAME HERE",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 201.09375
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "measuredCardWidth": 360,
+  "caption": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 136.796875
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "measuredCardWidth": 360,
+  "caption": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 136.796875
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "SUPERCALIFRAGILISTICEXPIALID",
+  "measuredCardWidth": 360,
+  "caption": "SUPERCALIFRAGILISTICEXPIALID",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 152.90625
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "SUPERCALIFRAGILISTICEXPIALID",
+  "measuredCardWidth": 360,
+  "caption": "SUPERCALIFRAGILISTICEXPIALID",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 152.90625
+ },
+ {
+  "width": 360,
+  "size": "sm",
+  "label": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "measuredCardWidth": 360,
+  "caption": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 109.5
+ },
+ {
+  "width": 360,
+  "size": "md",
+  "label": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "measuredCardWidth": 360,
+  "caption": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 109.5
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "LONG STAGE NAME HERE",
+  "measuredCardWidth": 760,
+  "caption": "LONG STAGE NAME HERE",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 601.09375
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "LONG STAGE NAME HERE",
+  "measuredCardWidth": 760,
+  "caption": "LONG STAGE NAME HERE",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 601.09375
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "measuredCardWidth": 760,
+  "caption": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 536.796875
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "measuredCardWidth": 760,
+  "caption": "ALPHA BRAVO CHARLIE DELTA ECHO",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 536.796875
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "SUPERCALIFRAGILISTICEXPIALID",
+  "measuredCardWidth": 760,
+  "caption": "SUPERCALIFRAGILISTICEXPIALID",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 552.90625
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "SUPERCALIFRAGILISTICEXPIALID",
+  "measuredCardWidth": 760,
+  "caption": "SUPERCALIFRAGILISTICEXPIALID",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 552.90625
+ },
+ {
+  "width": 760,
+  "size": "sm",
+  "label": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "measuredCardWidth": 760,
+  "caption": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 509.5
+ },
+ {
+  "width": 760,
+  "size": "md",
+  "label": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "measuredCardWidth": 760,
+  "caption": "SUPERCALIFRAGILISTICEXPIALIDOCIOUS",
+  "lines": 1,
+  "leftInside": 17,
+  "rightInside": 509.5
+ }
+]

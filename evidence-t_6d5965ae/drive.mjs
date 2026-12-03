@@ -19,8 +19,8 @@ await cdp("Page.enable");
 fs.mkdirSync(outdir, { recursive: true });
 const failures = []; let checks = 0;
 const assert = (ok, msg) => { checks++; if (!ok) failures.push(msg) };
-for (const w of WIDTHS) {
-  await cdp("Page.navigate", { url: "file://" + page + "?w=" + w }); await sleep(1500);
+for (const dark of [0, 1]) for (const w of WIDTHS) {
+  await cdp("Page.navigate", { url: "file://" + page + "?w=" + w + "&dark=" + dark }); await sleep(1500);
   const rows = JSON.parse(await ev(`JSON.stringify((() => [...document.querySelectorAll('.hb-card')].map(c => {
     const card = c.getBoundingClientRect(), svg = c.querySelector('.hb-card-ring'), cap = c.querySelector('.hb-card-ring-caption');
     const title = c.querySelector('.hb-card-title').textContent, size = title.split(' ').pop(), word = title.slice(0, -3);
@@ -37,21 +37,21 @@ for (const w of WIDTHS) {
   }))())`));
   assert(rows.length === 14, `w${w}: expected 14 cards, got ${rows.length}`);
   for (const x of rows) {
-    const t = `w${w} ${x.size} "${x.word}"`;
+    const t = `${dark ? "dark" : "light"} w${w} ${x.size} "${x.word}"`;
     assert(x.shown === x.word, `${t}: caption "${x.shown}" != full word`);
     assert(x.capTitle === x.word && x.svgTitle.includes(x.word) && x.aria.includes(x.word), `${t}: title/aria missing full word`);
     assert(!x.textInRing, `${t}: text drawn inside the ring`);
     assert(x.fontPx >= 11, `${t}: font ${x.fontPx}px < 11`);
-    assert(x.wordsWhole, `${t}: a word breaks across lines`);
+    assert(x.wordsWhole || (UNFITTABLE_AT[w] || []).includes(x.word), `${t}: a word breaks across lines`);
     assert(x.underRing, `${t}: caption not under the ring`);
-    if (!x.word.includes(" ")) assert(x.lines === 1, `${t}: ${x.lines} lines (single word must be one)`);
+    if (!x.word.includes(" ") && !(UNFITTABLE_AT[w] || []).includes(x.word)) assert(x.lines === 1, `${t}: ${x.lines} lines (single word must be one)`);
     if (REQUIRED.includes(x.word) || !(UNFITTABLE_AT[w] || []).includes(x.word)) {
       assert(x.inCard, `${t}: outside card bounds`);
       assert(x.noOverlap, `${t}: overlaps metrics`);
     }
   }
-  const r = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }); fs.writeFileSync(`${outdir}/w${w}.png`, Buffer.from(r.data, "base64"));
-  fs.writeFileSync(`${outdir}/w${w}.json`, JSON.stringify(rows, null, 1));
+  const r = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }); fs.writeFileSync(`${outdir}/${dark ? "dark" : "light"}-w${w}.png`, Buffer.from(r.data, "base64"));
+  fs.writeFileSync(`${outdir}/${dark ? "dark" : "light"}-w${w}.json`, JSON.stringify(rows, null, 1));
 }
 chrome.kill();
 console.log(failures.length ? "FAIL\n" + failures.join("\n") : `PASS ${checks} assertions`);

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const here = dirname(fileURLToPath(import.meta.url));
-const WORDS = ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN", "LONG STAGE NAME HERE", "ALPHA BRAVO CHARLIE DELTA ECHO", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS"];
+const WORDS = ["BUILD", "VERIFY", "IMPLEMENT", "MAINTAIN", "LONG STAGE NAME HERE", "ALPHA BRAVO CHARLIE DELTA ECHO", "SUPERCALIFRAGILISTICEXPIALID", "SUPERCALIFRAGILISTICEXPIALIDOCIOUS"];
 const WIDTHS = [240, 360, 760];
 
 const entry = `
@@ -21,7 +21,8 @@ import tokens from ${JSON.stringify(join(here, "../../styles/tokens.css"))};
 import shared from ${JSON.stringify(join(here, "../../styles/shared.css"))};
 import cardsCss from ${JSON.stringify(join(here, "cards.css"))};
 const st = document.createElement("style"); st.textContent = [tokens, shared, cardsCss].join("\\n"); document.head.append(st);
-const WORDS = ${JSON.stringify(WORDS)};
+const G = Number(new URLSearchParams(location.search).get("g"));
+const WORDS = ${JSON.stringify(WORDS)}.slice(G * 4, G * 4 + 4);
 const items = []; for (const w of WORDS) for (const size of ["sm", "md"]) items.push({ title: w + " " + size, status: "active",
   ring: { stages: ["PLAN", w, "SHIP", "RUN"], at: 1, label: w, size, tone: "good" }, metrics: [{ label: "velocity", value: "0.75/wk" }] });
 const W = Number(new URLSearchParams(location.search).get("w"));
@@ -34,7 +35,7 @@ const measure = `JSON.stringify([...document.querySelectorAll('.hb-card')].map((
   const lines = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
   return { text: cap.textContent, title: cap.getAttribute('title'), aria: svg.getAttribute('aria-label'), svgTitle: svg.querySelector('title').textContent,
     insideText: svg.querySelector('text') ? svg.querySelector('text').textContent : '', lines, fontPx: parseFloat(getComputedStyle(cap).fontSize),
-    left: b.left - card.left, right: card.right - b.right, w: card.width };
+    fits: (() => { const m = document.createElement('span'); m.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + getComputedStyle(cap).font; m.textContent = cap.textContent; document.body.append(m); const t = m.getBoundingClientRect().width; m.remove(); const cs = getComputedStyle(c); return t <= c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); })(), left: b.left - card.left, right: card.right - b.right, w: card.width };
 }))`;
 
 describe.skipIf(!existsSync(CHROME))("cards: the stage word in real Chrome", () => {
@@ -58,15 +59,16 @@ describe.skipIf(!existsSync(CHROME))("cards: the stage word in real Chrome", () 
       const cdp = (method: string, params = {}) => new Promise<any>((r) => { const i = ++id; pend[i] = r; ws.send(JSON.stringify({ id: i, method, params })); });
       await cdp("Page.enable");
       let checked = 0; const matrix: unknown[] = [];
-      for (const w of WIDTHS) {
+      for (const g of [0, 1]) for (const w of WIDTHS) {
         await cdp("Emulation.setDeviceMetricsOverride", { width: w + 40, height: 1600, deviceScaleFactor: 1, mobile: false });
-        await cdp("Page.navigate", { url: `file://${join(tmp, "page.html")}?w=${w}` });
+        await cdp("Page.navigate", { url: `file://${join(tmp, "page.html")}?w=${w}&g=${g}` });
         await new Promise((r) => setTimeout(r, 1000));
         const res = await cdp("Runtime.evaluate", { expression: measure, returnByValue: true });
         const rows = JSON.parse(res.result.value) as any[];
-        expect(rows).toHaveLength(WORDS.length * 2);
+        const GW = WORDS.slice(g * 4, g * 4 + 4);
+        expect(rows).toHaveLength(GW.length * 2);
         rows.forEach((row, i) => {
-          const word = WORDS[Math.floor(i / 2)], where = `${word} ${i % 2 ? "md" : "sm"} @${w}`;
+          const word = GW[Math.floor(i / 2)], where = `${word} ${i % 2 ? "md" : "sm"} @${w}`;
           expect(Math.abs(row.w - w), where + " card width").toBeLessThanOrEqual(1);   // the card really is this wide
           expect(row.text, where).toBe(word);                    // the full label, exactly
           expect(row.title, where).toBe(word);
@@ -74,7 +76,7 @@ describe.skipIf(!existsSync(CHROME))("cards: the stage word in real Chrome", () 
           expect(row.aria, where).toContain(word);
           expect(row.insideText, where).toBe("");               // nothing inside the ring
           expect(row.fontPx, where).toBeGreaterThanOrEqual(11);
-          if (!word.includes(" ") && word.length <= 12) expect(row.lines, where).toBe(1);   // a single word is one line box
+          if (!word.includes(" ") && row.fits) expect(row.lines, where).toBe(1);   // a single word that MEASURES as fitting the card content is one line
           expect(row.left, where).toBeGreaterThanOrEqual(-0.5);   // inside the card, both sides
           expect(row.right, where).toBeGreaterThanOrEqual(-0.5);
           matrix.push({ width: w, size: i % 2 ? "md" : "sm", label: word, measuredCardWidth: row.w, caption: row.text, lines: row.lines, leftInside: row.left, rightInside: row.right });

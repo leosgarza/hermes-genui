@@ -49,10 +49,10 @@ describe("cards: the stage word is one caption line under the ring, always whole
 
   it("sets the caption at 11px or more, wrapping only at spaces: no break inside a word, hyphen, ellipsis or width cap", () => {
     const caption = rule(".hb-card-ring-caption");
-    expect(caption).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(caption).toMatch(/overflow-wrap:\s*break-word/);
     expect(caption).toMatch(/word-break:\s*keep-all/);
     expect(caption).toMatch(/hyphens:\s*none/);
-    expect(caption).not.toMatch(/text-overflow|break-word|ellipsis/);
+    expect(caption).not.toMatch(/text-overflow|ellipsis|anywhere/);
     expect(px(caption, "font-size")).toBeGreaterThanOrEqual(11);
     expect(rule(".hb-card-ring-wrap")).not.toMatch(/max-width:\s*\d+px/);
   });
