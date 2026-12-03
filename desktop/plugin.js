@@ -929,6 +929,19 @@ function canonicalize(v, root) {
 function identityOf(block) {
   const candidate = block;
   const json = candidate?.type === "checklist" && typeof candidate.key === "string" ? JSON.stringify(["checklist", candidate.key]) : canonicalize(block, true);
+  return hashIdentity(json);
+}
+function legacyChecklistWords(block) {
+  const { key: _ignored, ...words } = block;
+  return canonicalize(words, true);
+}
+function legacyChecklistIdentity(block) {
+  if (block !== null && typeof block === "object" && block.type === "checklist") {
+    return hashIdentity(legacyChecklistWords(block));
+  }
+  return identityOf(block);
+}
+function hashIdentity(json) {
   let h = 2166136261;
   for (let i = 0; i < json.length; i++) {
     h ^= json.charCodeAt(i);
@@ -1057,42 +1070,61 @@ function isHolderWithBlocks(v) {
 function kkey(slot) {
   return `k:${slot}`;
 }
-function eachSlot(root, visit, prefix = "") {
-  slotList(root, visit, prefix);
-}
-function slotList(list, visit, prefix) {
-  const seen = /* @__PURE__ */ new Map();
-  for (const item of list) {
-    if (typeof item !== "object" || item === null) continue;
-    const id = identityOf(item);
-    const n = seen.get(id) ?? 0;
-    seen.set(id, n + 1);
-    const flat = `${id}:${n}`;
-    const full = prefix === "" ? flat : `${prefix}/${flat}`;
-    const block = isBlock(item);
-    if (block) visit(item, full, flat);
-    slotDescend(item, visit, block ? full : prefix);
+function eachSlot(root, visit, prefix = "", identify = identityOf) {
+  function slotList2(list, parent) {
+    const seen = /* @__PURE__ */ new Map();
+    for (const item of list) {
+      if (typeof item !== "object" || item === null) continue;
+      const id = identify(item);
+      const n = seen.get(id) ?? 0;
+      seen.set(id, n + 1);
+      const flat = `${id}:${n}`;
+      const full = parent === "" ? flat : `${parent}/${flat}`;
+      const block = isBlock(item);
+      if (block) visit(item, full, flat);
+      slotDescend(item, block ? full : parent);
+    }
   }
-}
-function slotDescend(block, visit, full) {
-  if (typeof block !== "object" || block === null) return;
-  for (const value of Object.values(block)) slotValue(value, visit, full);
-}
-function slotValue(value, visit, full) {
-  if (!holdsBlocks(value)) return;
-  if (Array.isArray(value)) {
-    slotList(value, visit, full);
-    return;
+  function slotDescend(block, full) {
+    if (typeof block !== "object" || block === null) return;
+    for (const value of Object.values(block)) {
+      if (!holdsBlocks(value)) continue;
+      if (Array.isArray(value)) slotList2(value, full);
+      else if (isBlock(value)) slotList2([value], full);
+      else slotDescend(value, full);
+    }
   }
-  if (isBlock(value)) {
-    slotList([value], visit, full);
-    return;
-  }
-  slotDescend(value, visit, full);
+  slotList2(root, prefix);
 }
 var carriedFrom = /* @__PURE__ */ new WeakMap();
 function carrySource(block) {
   return carriedFrom.get(block);
+}
+
+// src/blocks/checklist/tickChanges.ts
+function tickKeys(ids) {
+  return ids.map((id, i) => id && ids.indexOf(id) === ids.lastIndexOf(id) ? `id:${id}` : `index:${i}`);
+}
+function readTicks(saved, count2) {
+  if (!Array.isArray(saved)) return null;
+  const ticks = /* @__PURE__ */ new Set();
+  for (const t of saved) {
+    if (Number.isInteger(t) && t >= 0 && t < count2) ticks.add(t);
+  }
+  return [...ticks].sort((a, b) => a - b);
+}
+function readTickChanges(saved, keys) {
+  const legacy = readTicks(saved, keys.length);
+  if (legacy !== null) {
+    return Object.fromEntries(keys.map((key, i) => [key, { checked: legacy.includes(i) }]));
+  }
+  const changes = saved?.changes;
+  if (!changes || typeof changes !== "object" || Array.isArray(changes)) return null;
+  return Object.fromEntries(Object.entries(changes).flatMap(([key, value]) => {
+    if (!key.startsWith("id:") && !/^index:\d+$/.test(key) || typeof value?.checked !== "boolean") return [];
+    const checked = value.checked;
+    return [[key, typeof value.changed_at === "string" ? { checked, changed_at: value.changed_at } : { checked }]];
+  }));
 }
 
 // src/blocks/checklist/savedState.ts
@@ -1259,6 +1291,44 @@ function forgetBlock(blockId) {
   living.delete(blockId);
   migratedWalk.delete(blockId);
 }
+function isChecklist(block) {
+  return block.type === "checklist" && Array.isArray(block.items);
+}
+function checklistSlots(spec) {
+  const byBlock = /* @__PURE__ */ new Map();
+  const bySlot = /* @__PURE__ */ new Map();
+  const byOld = /* @__PURE__ */ new Map();
+  const byWords = /* @__PURE__ */ new Map();
+  const oldCounts = /* @__PURE__ */ new Map();
+  const counts = /* @__PURE__ */ new Map();
+  const hash = (slot) => slot.slice(slot.lastIndexOf("/") + 1).split(":")[0];
+  eachSlot(spec, (block, full) => {
+    counts.set(hash(full), (counts.get(hash(full)) ?? 0) + 1);
+    if (!isChecklist(block)) return;
+    byBlock.set(block, full);
+    bySlot.set(full, block);
+    const words = legacyChecklistWords(block);
+    const matches = byWords.get(words) ?? [];
+    matches.push(block);
+    byWords.set(words, matches);
+  });
+  eachSlot(spec, (block, full) => {
+    oldCounts.set(hash(full), (oldCounts.get(hash(full)) ?? 0) + 1);
+    if (isChecklist(block)) byOld.set(full, block);
+  }, "", legacyChecklistIdentity);
+  return {
+    byBlock,
+    bySlot,
+    byOld,
+    byWords,
+    uniqueOld: (block) => oldCounts.get(legacyChecklistIdentity(block)) === 1,
+    unique: (slot) => counts.get(hash(slot)) === 1
+  };
+}
+function migrateChecklistValue(value, source, target) {
+  if (!Array.isArray(value) || !isChecklist(source) || !isChecklist(target) || target.key === void 0) return value;
+  return { changes: readTickChanges(value, tickKeys(source.items.map((item) => item.id))) };
+}
 function trailsFrom(prev, next) {
   const trails = /* @__PURE__ */ new Map();
   if (prev === null) return trails;
@@ -1269,7 +1339,7 @@ function trailsFrom(prev, next) {
     const position = block.path;
     const seen = prevFlat.get(flat);
     if (seen === void 0) {
-      prevFlat.set(flat, { from: full, position: typeof position === "string" ? position : void 0, count: 1 });
+      prevFlat.set(flat, { from: full, position: typeof position === "string" ? position : void 0, source: block, count: 1 });
     } else {
       seen.count += 1;
     }
@@ -1280,14 +1350,29 @@ function trailsFrom(prev, next) {
       const was = prevFull.get(src);
       if (was !== void 0) {
         const position = src.path;
-        trails.set(block, { from: was, position: typeof position === "string" ? position : void 0 });
+        trails.set(block, { from: was, position: typeof position === "string" ? position : void 0, source: src });
       }
       return;
     }
     const cand = prevFlat.get(flat);
     if (cand !== void 0 && cand.count === 1 && cand.from !== full) {
-      trails.set(block, { from: cand.from, position: cand.position });
+      trails.set(block, cand);
     }
+  });
+  let before;
+  let after;
+  eachSlot(next, (block, full) => {
+    if (!isChecklist(block) || block.key === void 0 || trails.has(block)) return;
+    after ??= checklistSlots(next);
+    if (!after.unique(full) || !after.uniqueOld(block)) return;
+    before ??= checklistSlots(prev);
+    if ([...before.bySlot.values()].some((prior) => prior.key === block.key)) return;
+    const matches = before.byWords.get(legacyChecklistWords(block));
+    if (matches?.length !== 1) return;
+    const source = matches[0];
+    if (source.key !== void 0 || !before.uniqueOld(source)) return;
+    const from = before.byBlock.get(source);
+    if (from !== void 0) trails.set(block, { from, position: source.path, source });
   });
   return trails;
 }
@@ -1303,7 +1388,7 @@ async function promoteOnUpdate(rest, blockId, prev, next) {
       const suffix = key.slice(from.length);
       if (suffix !== "" && suffix[0] !== "/" && suffix[0] !== "~") continue;
       const target = `${blockId}\0${full}${suffix}`;
-      if (!stored.has(target)) stored.set(target, value);
+      if (!stored.has(target)) stored.set(target, migrateChecklistValue(value, came.source, block));
     }
   });
   if (rest === void 0) return;
@@ -1338,12 +1423,12 @@ function fileDoor(board, blockId, rest, next, trails) {
     if (came === void 0) return;
     const moved = came.from === full ? void 0 : state[kkey(came.from)];
     if (moved !== void 0) {
-      state[key] = moved;
+      state[key] = migrateChecklistValue(moved, came.source, block);
       dirty = true;
       return;
     }
     if (came.position !== void 0 && state[came.position] !== void 0 && !claimed.has(came.position)) {
-      state[key] = state[came.position];
+      state[key] = migrateChecklistValue(state[came.position], came.source, block);
       claimed.add(came.position);
       dirty = true;
     }
@@ -1397,14 +1482,21 @@ async function migrateArchived(rest, blockId, loadVersion, next, version2) {
     }
     return specs.get(v) ?? null;
   };
+  const chainIndex = /* @__PURE__ */ new Map([[version2, here]]);
   const chainsAt = async (v) => {
+    const known = chainIndex.get(v);
+    if (known !== void 0) return known;
     const spec = await specOf2(v);
     if (spec === null) return null;
     const set = /* @__PURE__ */ new Set();
     eachSlot(spec, (_block, full) => set.add(full));
+    chainIndex.set(v, set);
     return set;
   };
+  const steps = /* @__PURE__ */ new Map();
   const stepMap = async (from, to) => {
+    const known = steps.get(to);
+    if (known !== void 0) return known;
     const prev = await specOf2(from);
     const nx = await specOf2(to);
     if (prev === null || nx === null) return null;
@@ -1414,7 +1506,34 @@ async function migrateArchived(rest, blockId, loadVersion, next, version2) {
       const came = trails.get(block);
       if (came !== void 0) map.set(came.from, full);
     });
+    steps.set(to, map);
     return map;
+  };
+  const checklistIndex = /* @__PURE__ */ new Map();
+  const checklistsAt = async (v) => {
+    if (!checklistIndex.has(v)) {
+      const spec = await specOf2(v);
+      if (spec === null) return null;
+      checklistIndex.set(v, checklistSlots(spec));
+    }
+    return checklistIndex.get(v);
+  };
+  const follow = async (chain, origin, checklistOnly = false) => {
+    let cur = chain;
+    for (let v = origin + 1; v <= version2; v++) {
+      const at2 = await chainsAt(v);
+      if (at2 === null) return;
+      if (!at2.has(cur)) {
+        const moved = (await stepMap(v - 1, v))?.get(cur);
+        if (moved === void 0) return;
+        cur = moved;
+      }
+      if (checklistOnly) {
+        const checklists = await checklistsAt(v);
+        if (!checklists?.bySlot.has(cur) || !checklists.unique(cur)) return;
+      }
+    }
+    return here.has(cur) ? cur : void 0;
   };
   let position1;
   const positionsOfV1 = async () => {
@@ -1431,6 +1550,10 @@ async function migrateArchived(rest, blockId, loadVersion, next, version2) {
     }
     return position1;
   };
+  const liveChecklists = await checklistsAt(version2);
+  const hasKeyedChecklist = [...liveChecklists?.bySlot.values() ?? []].some((block) => block.key !== void 0);
+  const legacyCopies = /* @__PURE__ */ new Map();
+  const positionalCopies = /* @__PURE__ */ new Map();
   let dirty = false;
   for (const key of orphans) {
     if (!isCurrent()) return;
@@ -1438,10 +1561,51 @@ async function migrateArchived(rest, blockId, loadVersion, next, version2) {
     let chain;
     let field = "";
     let origin;
+    let positionalSource;
     if (key.startsWith("k:")) {
       const parts2 = splitKKey(key);
       chain = parts2.chain;
       field = parts2.field;
+      if (hasKeyedChecklist && field === "" && Array.isArray(value)) {
+        const liveAlias = liveChecklists?.byOld.get(chain);
+        const liveSlot = liveAlias?.key === void 0 ? void 0 : liveChecklists?.byBlock.get(liveAlias);
+        if (liveSlot !== void 0 && state[kkey(liveSlot)] !== void 0) continue;
+        let claim2;
+        let uncertain = false;
+        for (let v = version2; v >= 2; v--) {
+          const at2 = await checklistsAt(v);
+          if (at2 === null) {
+            uncertain = true;
+            break;
+          }
+          const source = at2.byOld.get(chain);
+          if (source === void 0) continue;
+          const slot = at2.byBlock.get(source);
+          const target2 = at2.uniqueOld(source) && at2.unique(slot) ? await follow(slot, v, true) : void 0;
+          if (target2 === void 0) {
+            uncertain = true;
+            break;
+          }
+          const destination2 = liveChecklists?.bySlot.get(target2);
+          if (destination2?.key === void 0) {
+            uncertain = true;
+            break;
+          }
+          const words = legacyChecklistWords(source);
+          if (claim2 !== void 0 && (claim2.target !== target2 || claim2.words !== words)) {
+            uncertain = true;
+            break;
+          }
+          claim2 = { target: target2, words, value: migrateChecklistValue(value, source, destination2) };
+        }
+        if (claim2 !== void 0) {
+          const target2 = kkey(claim2.target);
+          const existing = legacyCopies.get(target2);
+          const agrees = existing === void 0 || sameSavedValue(existing, claim2.value);
+          legacyCopies.set(target2, !uncertain && agrees ? claim2.value : null);
+          if (!uncertain) continue;
+        }
+      }
       origin = -1;
       for (let v = version2 - 1; v >= 1; v--) {
         const at2 = await chainsAt(v);
@@ -1458,44 +1622,39 @@ async function migrateArchived(rest, blockId, loadVersion, next, version2) {
       if (from === void 0) continue;
       chain = from;
       origin = 1;
+      if (Array.isArray(value) && hasKeyedChecklist) positionalSource = (await checklistsAt(1))?.bySlot.get(from);
     }
-    let cur = chain;
-    let lost = false;
-    for (let v = origin + 1; v <= version2; v++) {
-      const at2 = await chainsAt(v);
-      if (at2 === null) {
-        lost = true;
-        break;
-      }
-      if (at2.has(cur)) continue;
-      const moved = (await stepMap(v - 1, v))?.get(cur);
-      if (moved === void 0) {
-        lost = true;
-        break;
-      }
-      cur = moved;
-    }
-    if (lost || !here.has(cur)) continue;
+    const cur = await follow(chain, origin);
+    if (cur === void 0) continue;
+    const destination = liveChecklists?.bySlot.get(cur);
+    if (destination?.key !== void 0 && Array.isArray(value) && positionalSource === void 0) continue;
     const target = kkey(cur + field);
+    if (positionalSource !== void 0 && destination?.key !== void 0) {
+      positionalCopies.set(target, migrateChecklistValue(value, positionalSource, destination));
+      continue;
+    }
     if (!isCurrent()) return;
     if (state[target] === void 0) {
       state[target] = value;
       dirty = true;
     }
   }
+  if (!isCurrent()) return;
+  for (const [target, value] of legacyCopies) {
+    if (value === null || state[target] !== void 0) continue;
+    state[target] = value;
+    dirty = true;
+  }
+  for (const [target, value] of positionalCopies) {
+    if (legacyCopies.has(target) || state[target] !== void 0) continue;
+    state[target] = value;
+    dirty = true;
+  }
   if (!dirty || !isCurrent()) return;
   const snapshot = { ...state };
   board.saving = board.saving.then(() => writeBoardState(rest, blockId, board, snapshot)).then(() => {
   }, () => {
   });
-}
-function readTicks(saved, count2) {
-  if (!Array.isArray(saved)) return null;
-  const ticks = /* @__PURE__ */ new Set();
-  for (const t of saved) {
-    if (Number.isInteger(t) && t >= 0 && t < count2) ticks.add(t);
-  }
-  return [...ticks].sort((a, b) => a - b);
 }
 
 // src/core/blockState.ts
@@ -5704,26 +5863,6 @@ function readSpanSeries(s, x) {
 
 // src/blocks/checklist/Checklist.tsx
 import { useId as useId3 } from "react";
-
-// src/blocks/checklist/tickChanges.ts
-function tickKeys(ids) {
-  return ids.map((id, i) => id && ids.indexOf(id) === ids.lastIndexOf(id) ? `id:${id}` : `index:${i}`);
-}
-function readTickChanges(saved, keys) {
-  const legacy = readTicks(saved, keys.length);
-  if (legacy !== null) {
-    return Object.fromEntries(keys.map((key, i) => [key, { checked: legacy.includes(i) }]));
-  }
-  const changes = saved?.changes;
-  if (!changes || typeof changes !== "object" || Array.isArray(changes)) return null;
-  return Object.fromEntries(Object.entries(changes).flatMap(([key, value]) => {
-    if (!key.startsWith("id:") && !/^index:\d+$/.test(key) || typeof value?.checked !== "boolean") return [];
-    const checked = value.checked;
-    return [[key, typeof value.changed_at === "string" ? { checked, changed_at: value.changed_at } : { checked }]];
-  }));
-}
-
-// src/blocks/checklist/Checklist.tsx
 import { jsx as jsx38, jsxs as jsxs35 } from "react/jsx-runtime";
 var STATE_WORDS = {
   pending: void 0,
@@ -7174,7 +7313,7 @@ function DrawSlot({ child }) {
   }, []);
   return /* @__PURE__ */ jsx45("div", { ref, className: "hb-slot", style: { display: "contents" }, children: child });
 }
-function slotList2(nodes) {
+function slotList(nodes) {
   const items = Array.isArray(nodes) ? nodes : [nodes];
   return items.map((child, i) => /* @__PURE__ */ jsx45(DrawSlot, { child }, slotKey(child, i)));
 }
@@ -7200,7 +7339,7 @@ function Section({ title, collapsed, children }) {
   if (!collapsed) {
     return /* @__PURE__ */ jsxs42("div", { className: "hb-card hb-section", children: [
       title && /* @__PURE__ */ jsx46("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx46(InlineText, { text: title }) }),
-      /* @__PURE__ */ jsx46("div", { className: "hb-section-body", children: slotList2(children) })
+      /* @__PURE__ */ jsx46("div", { className: "hb-section-body", children: slotList(children) })
     ] });
   }
   return /* @__PURE__ */ jsxs42("div", { className: "hb-card hb-section", children: [
@@ -7223,7 +7362,7 @@ function Section({ title, collapsed, children }) {
         }
       )
     ] }),
-    open && /* @__PURE__ */ jsx46("div", { className: "hb-section-body hb-appear", children: slotList2(children) })
+    open && /* @__PURE__ */ jsx46("div", { className: "hb-section-body hb-appear", children: slotList(children) })
   ] });
 }
 
@@ -7419,7 +7558,7 @@ function Tabs({ tabs, rail = false, panel }) {
       },
       keys[i]
     )) }),
-    /* @__PURE__ */ jsx47("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: /* @__PURE__ */ jsx47(TabSelection.Provider, { value: selectTab, children: slotList2(panel(picked)) }) }, keys[picked])
+    /* @__PURE__ */ jsx47("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: /* @__PURE__ */ jsx47(TabSelection.Provider, { value: selectTab, children: slotList(panel(picked)) }) }, keys[picked])
   ] });
   return rail ? /* @__PURE__ */ jsx47("div", { className: "hb-rail", children: tree }) : tree;
 }
@@ -10203,7 +10342,7 @@ function Blocks({
   if (boardPalette === "cool" || boardPalette === "warm") look["data-palette"] = boardPalette;
   if (boardMotion === "reduced") look["data-motion"] = "reduced";
   return /* @__PURE__ */ jsx67(AlignScope.Provider, { value: { board: boardAlign, text: boardTextAlign }, children: /* @__PURE__ */ jsx67(MotionScope.Provider, { value: motionPref(boardMotion), children: /* @__PURE__ */ jsxs62("div", { className: "hb-blocks", ...look, children: [
-    /* @__PURE__ */ jsx67(FlowLightBoard, { children: slotList2(drawAll(prov.list)) }),
+    /* @__PURE__ */ jsx67(FlowLightBoard, { children: slotList(drawAll(prov.list)) }),
     !!boardFollowUps?.length && /* @__PURE__ */ jsx67(FollowUps, { items: boardFollowUps, place: boardAlign }),
     (prov.declared || parts2.length > 0 || live === true) && /* @__PURE__ */ jsx67(ProvenanceFooter, { parts: parts2, prov, live })
   ] }) }) });

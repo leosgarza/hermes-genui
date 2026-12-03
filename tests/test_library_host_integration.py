@@ -65,7 +65,7 @@ from test_chart_scatter_cluster_chrome import (  # noqa: E402
 from test_layout_alignment import CHROME  # noqa: E402
 
 WINDOW_W, WINDOW_H = 1100, 820
-BUNDLE_SHA256 = "853259471970847b939de9310548ce8b21c4f9cb1663b62ead5458f5ffa23fe3"  # feat/draft-only-actions rebuild
+BUNDLE_SHA256 = "2d34bbeab766875e9491fbd098bc771c213d34ca49f0403a12e9cab0395dbff2"  # keyed checklist migration rebuild
 # the previous pin was 78d86214…de7b (feat/pane-chat-actions @ 93c5d22) — the pane-chat feature commits rebuilt
 # desktop/plugin.js WITHOUT re-pinning this test (the installed bytes 2c04e44b… pre-dated this fix); corrected here.
 # (t_d46e3e4e: merge upstream/main 4d20b25 (#96: 0.4.0 release — text_fallback/missing-tag hook improvements,
@@ -269,6 +269,85 @@ def test_frozen_bundle_drafts_exact_text_in_a_new_chat_without_sending(door, har
         assert sessions["chat-new"]["messages"] == original
         assert sessions["chat-new"]["draft"] == ""
         assert sessions["draft-2"]["messages"] == []
+
+
+@pytest.fixture(scope="module")
+def accepted_checklist_bundle():
+    # Use the exact accepted renderer, not a state object assembled using the candidate's hash.
+    proc = subprocess.run(
+        ["git", "show", "707a916219338ed04b140016c5215c72dd1098f0:desktop/plugin.js"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    if proc.returncode != 0:
+        pytest.skip("accepted PR #8 Git object unavailable in this checkout")
+    return proc.stdout
+
+
+@pytest.mark.parametrize("variant", ["already-keyed", "adopts-key", "ambiguous", "duplicate-key"])
+def test_frozen_bundle_reopens_accepted_living_checklist_ticks(door, harness_js, accepted_checklist_bundle, variant):
+    api, door_url, work = door
+    row_a = {"id": "a", "text": "Item"}
+    row_b = {"id": "b", "text": "Second item", "done": True}
+    old = {"type": "checklist", "items": [row_a, row_b]}
+    keyed = {**old, "key": "court"}
+    original = [keyed] if variant == "already-keyed" else [old, old] if variant == "ambiguous" else [old]
+    addr = api.store.save(original, root=work)
+    selector = '[role="checkbox"]'
+    if variant == "already-keyed":
+        # Leave a conflicting old positional answer too. The later identity answer must win.
+        with host_page(harness_js, door_url, accepted_checklist_bundle, board=addr, standalone=True) as cdp:
+            wait_js(cdp, "document.querySelector('[role=checkbox]')?.getAttribute('aria-checked') === 'false'", 10)
+            click(cdp, selector, 1)
+            end = time.monotonic() + 10
+            while time.monotonic() < end and api.store.load_state(addr, root=work) != {"0": []}:
+                time.sleep(0.05)
+            assert api.store.load_state(addr, root=work) == {"0": []}
+    api.store.update(addr, original, root=work)  # accepted renderer writes identity state at v2
+    with host_page(harness_js, door_url, accepted_checklist_bundle, board=addr, standalone=True) as cdp:
+        wait_js(cdp, "document.querySelector('[role=checkbox]')?.getAttribute('aria-checked') === 'false'", 10)
+        click(cdp, selector)
+        if variant != "already-keyed":
+            click(cdp, selector, 1)  # override a spec default as well as ticking the first row
+        end = time.monotonic() + 10
+        legacy = api.store.load_state(addr, root=work)
+        def identity_values(state):
+            return [value for key, value in state.items() if key.startswith("k:")]
+
+        while identity_values(legacy) != [[0]] and time.monotonic() < end:
+            time.sleep(0.05)
+            legacy = api.store.load_state(addr, root=work)
+        assert identity_values(legacy) == [[0]]
+
+    if variant == "duplicate-key":
+        api.store.update(addr, [keyed, {**keyed, "items": [{"id": "c", "text": "Unrelated"}]}], root=work)
+    elif variant != "already-keyed":
+        api.store.update(addr, [keyed], root=work)  # no renderer saw the update that adopted the key
+    if variant == "adopts-key":
+        api.store.update(addr, [{**keyed, "items": [row_b, row_a]}], root=work)
+
+    current = (ROOT / "desktop" / "plugin.js").read_text()
+    states = "[...document.querySelectorAll('[role=checkbox]')].map(c => c.getAttribute('aria-checked')).join(',')"
+    expected = {
+        "already-keyed": "true,false", "adopts-key": "false,true", "ambiguous": "false,true",
+        "duplicate-key": "false,true,false",
+    }[variant]
+    migrated_ok = variant in {"already-keyed", "adopts-key"}
+    for _ in range(2):  # independently reopen after migration, without another tap
+        with host_page(harness_js, door_url, current, board=addr, standalone=True) as cdp:
+            wait_js(cdp, f"document.querySelectorAll('[role=checkbox]').length === {len(expected.split(','))}", 10)
+            assert cdp.js(states) == expected
+            if migrated_ok:
+                end = time.monotonic() + 10
+                while time.monotonic() < end and api.store.load_state(addr, root=work) == legacy:
+                    time.sleep(0.05)
+    saved = api.store.load_state(addr, root=work)
+    if not migrated_ok:
+        assert saved == legacy
+    else:
+        migrated = {k: v for k, v in saved.items() if k not in legacy}
+        assert len(migrated) == 1
+        assert next(iter(migrated.values())) == {"changes": {"id:a": {"checked": True}, "id:b": {"checked": False}}}
+        assert all(saved[k] == v for k, v in legacy.items())
 
 
 class TestReattachReachesAndRendersInTheNewChat:
