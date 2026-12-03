@@ -180,8 +180,8 @@ export type NewChatHost = {
   composer?: { setDraft?: (address: "new", text: string) => boolean | Promise<boolean> };
 };
 
-const NEW_CHAT_ATTEMPTS = 5;
-const NEW_CHAT_STEP_MS = 400;
+export const NEW_CHAT_ATTEMPTS = 5;
+export const NEW_CHAT_STEP_MS = 400;
 
 /**
  * A board drawn OUTSIDE a chat (a page such as Mission Control, with no conversation in scope) has no composer to
