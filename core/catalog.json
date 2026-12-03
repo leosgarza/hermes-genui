@@ -512,7 +512,7 @@
    "group": "block",
    "for": "A compact wall of project cards, one card per project.",
    "use_when": "A portfolio of 2-14 projects: title, lifecycle ring, up to three numbers, what needs the owner, one action.",
-   "fields": "items (1-14): title, id, status (active|parked|done|archived), ring {stages[4], at 0-3, label, tone}, metrics (0-3: label, value, tone), needs {text, tone}, freshness, action {label, run|url}. owner, milestone, trend, budget, arr (short facts). columns 1|2.",
+   "fields": "items (1-14): title, id, status (active|parked|done|archived), span 1|2 (2 fills the row on a two-up wall), ring {stages[4], at 0-3, label, tone, size sm|md}, metrics (0-3: label, value, tone, trend 2-60 numbers), tags (0-3, ≤24 chars), needs {text, tone}, stale (boolean), freshness, action {label, run|url}, secondary {label, run|url} — url is https, or http only on this machine. owner, milestone, trend, budget, arr (short facts). columns 1|2|3. Or shelves [{label, items}], not both.",
    "example": {
     "type": "cards",
     "items": [

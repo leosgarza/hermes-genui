@@ -70,9 +70,12 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
 
   const valuesAreShares = unit === "%";
   const biggest = values.indexOf(Math.max(...values));
-  const headline = valuesAreShares
-    ? { value: sharePct(values[biggest] / total), label: String(spec.x[biggest]) }
-    : { value: fmt(total, unit), label: "Total" };
+  // The words in the middle: the model's own centre words when it gave them, otherwise the drawing's headline.
+  const headline = spec.center && (spec.center.value || spec.center.label)
+    ? { value: spec.center.value, label: spec.center.label }
+    : valuesAreShares
+      ? { value: sharePct(values[biggest] / total), label: String(spec.x[biggest]) }
+      : { value: fmt(total, unit), label: "Total" };
 
   /** One slice, read closely: the same full value and share the hover card says, held still. */
   function sliceRows(i: number): TipRow[] {

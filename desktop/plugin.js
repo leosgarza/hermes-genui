@@ -95,6 +95,14 @@ function https(v) {
   if (typeof v === "string" && /^https:\/\//.test(v)) return v;
   return void 0;
 }
+var LOOPBACK_HTTP = /^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?(?:[/?#]|$)/i;
+function safeLink(v) {
+  if (typeof v !== "string") return void 0;
+  const url = v.trim();
+  if (/^https:\/\//i.test(url)) return url;
+  if (LOOPBACK_HTTP.test(url)) return url;
+  return void 0;
+}
 function clean(o) {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== void 0));
 }
@@ -5201,7 +5209,9 @@ function readSpec(d) {
     x = slices.x;
     series = [{ ...series[0], data: slices.data }];
   }
-  return specOf(d, type, x, series, unit);
+  const spec = specOf(d, type, x, series, unit);
+  if (type === "pie" || type === "donut") readWheel(spec, d, x);
+  return spec;
 }
 function readPoints(d, type, here) {
   let rawSeries = Array.isArray(d.series) ? d.series : [];
@@ -5334,6 +5344,20 @@ function sortByFirstSeries(spec) {
   });
   spec.x = order.map((i) => spec.x[i]);
   spec.series = spec.series.map((s) => ({ ...s, data: order.map((i) => s.data[i] ?? null) }));
+}
+function readWheel(spec, d, drawnX) {
+  const centre = d.center;
+  if (centre && typeof centre === "object") {
+    const label = typeof centre.label === "string" ? centre.label.trim().slice(0, 24) : "";
+    const value = typeof centre.value === "string" ? centre.value.trim().slice(0, 12) : typeof centre.value === "number" && isFinite(centre.value) ? String(centre.value).slice(0, 12) : "";
+    if (label || value) spec.center = { label, value };
+  }
+  if (!Number.isInteger(d.highlight) || !Array.isArray(d.x)) return;
+  const named = d.x[d.highlight];
+  if (typeof named === "undefined") return;
+  const at2 = drawnX.indexOf(String(named));
+  if (at2 < 0) return;
+  spec.highlight = at2;
 }
 function readSeries(s, k, type, chartUnit) {
   const name = typeof s.name === "string" ? s.name : void 0;
@@ -6649,20 +6673,20 @@ function changeClass(item) {
   const direction = change > 0 ? "hb-kpi-up" : change < 0 ? "hb-kpi-down" : "hb-kpi-flat";
   return `hb-kpi-change ${direction}${item.invert_tone ? " hb-kpi-invert" : ""}`;
 }
-var SPARK_W = 120;
-var SPARK_H = 28;
+var SPARK_W2 = 120;
+var SPARK_H2 = 28;
 var SPARK_PAD = 2;
 function Sparkline({ values, colour }) {
   return /* @__PURE__ */ jsx39("svg", { className: "hb-kpi-spark", viewBox: `0 0 ${SPARK_W} ${SPARK_H}`, preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx39("path", { d: sparkPath(values), style: colour ? { stroke: colour } : void 0 }) });
 }
-function sparkPath(values) {
+function sparkPath2(values) {
   const known = values.filter((v) => v !== null);
   if (!known.length) return "";
   const lo = Math.min(...known);
   const hi = Math.max(...known);
-  const span = SPARK_H - 2 * SPARK_PAD;
-  const y = (v) => hi === lo ? SPARK_H / 2 : SPARK_PAD + (1 - (v - lo) / (hi - lo)) * span;
-  const x = (i) => i / (values.length - 1) * SPARK_W;
+  const span = SPARK_H2 - 2 * SPARK_PAD;
+  const y = (v) => hi === lo ? SPARK_H2 / 2 : SPARK_PAD + (1 - (v - lo) / (hi - lo)) * span;
+  const x = (i) => i / (values.length - 1) * SPARK_W2;
   let d = "";
   let pen = false;
   values.forEach((v, i) => {
@@ -6670,18 +6694,18 @@ function sparkPath(values) {
       pen = false;
       return;
     }
-    d += `${pen ? "L" : "M"}${round(x(i))} ${round(y(v))}`;
+    d += `${pen ? "L" : "M"}${round2(x(i))} ${round2(y(v))}`;
     pen = true;
   });
   return d;
 }
-function round(n) {
+function round2(n) {
   return Math.round(n * 10) / 10;
 }
 
 // src/blocks/kpis/read.ts
-var TREND_FEWEST = 2;
-var TREND_MOST = 60;
+var TREND_FEWEST2 = 2;
+var TREND_MOST2 = 60;
 var MAX_CHIP = 1e15;
 function readKpi(item) {
   let value = num(item.value);
@@ -6695,7 +6719,7 @@ function readKpi(item) {
   if (kpi.unit === void 0) delete kpi.unit;
   if (kpi.change === null) delete kpi.change;
   if (item.invert_tone === true) kpi.invert_tone = true;
-  const trend = readTrend(item.trend);
+  const trend = readTrend2(item.trend);
   if (trend) kpi.trend = trend;
   return kpi;
 }
@@ -6710,11 +6734,11 @@ function changeFrom(previous, value, unit) {
   if (unit === "pt") return moved;
   return before === 0 ? null : moved / Math.abs(before) * 100;
 }
-function readTrend(v) {
+function readTrend2(v) {
   if (!Array.isArray(v)) return void 0;
-  const slots = v.slice(-TREND_MOST).map((x) => num(x));
+  const slots = v.slice(-TREND_MOST2).map((x) => num(x));
   const known = slots.filter((n) => n !== null).length;
-  return known >= TREND_FEWEST ? slots : void 0;
+  return known >= TREND_FEWEST2 ? slots : void 0;
 }
 function readKpis(raw, here) {
   if (!Array.isArray(raw.items)) return here.drop("kpis needs items");
@@ -7353,7 +7377,7 @@ function readLayers(raw, here) {
 
 // src/blocks/list/read.ts
 var MAX_ITEMS2 = 12;
-function readList(raw, here) {
+function readList2(raw, here) {
   const list = firstList([raw.items, raw.rows]);
   if (!list) return here.drop("list needs items");
   const items = [];
@@ -11609,8 +11633,43 @@ var kpis_default = "/* Headline numbers */\n/* Cards keep a readable width (130-
 var cards_default = `/* Cards: a compact wall of project cards. One border, one radius, one padding per card \u2014 no nested panels. A 2-up grid
    on a wide board, a single column when narrow. Colours are tokens only, so light/dark and every theme follow. */
 .hb-cards { display: grid; gap: var(--hb-gap, 10px); }
-.hb-cards-2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+/* A board that states columns: 2, and a board that says nothing at all, keep the auto-fit that shipped boards draw. */
+.hb-cards-2,
+.hb-cards-auto { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .hb-cards-1 { grid-template-columns: 1fr; }
+/* Three up needs about 1100px of THE WALL, not of the window: the same board is drawn in a chat column, in the
+   Mission Control pane (~380-700px) and in the webapp, so the wall measures its own frame and collapses to two
+   below ~1100px and to one below ~720px. 1099 (not 1100) because a board stops at a 1100px reading width in chat
+   (tokens.css): that board is exactly the consumer's ask \u2014 three 360px cards, six on a screen \u2014 and must not
+   collapse. The media queries are the fallback for engines without container queries; the container rules come
+   last, so a narrow pane wins over a wide window. */
+.hb-cards-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1099px) { .hb-cards-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .hb-cards-3 { grid-template-columns: minmax(0, 1fr); } }
+.hb-cards-frame { container-type: inline-size; }
+@container (max-width: 1099px) { .hb-cards-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 720px) { .hb-cards-3 { grid-template-columns: minmax(0, 1fr); } }
+
+/* A two-up wall that holds a hero: the hero takes the whole row and the cards beside it sit in exactly two tracks.
+   An auto-fit would put three ordinary cards on a 1000px wall, which is not what "2-up beside a hero" means (the spec
+   asks for the hero full width and the rest 2-up). The wall measures itself, so a chat column, a narrow pane and the
+   webapp all collapse to one track below ~620px \u2014 about the width where two 300px cards stop fitting. */
+.hb-cards-2.hb-cards-hero,
+.hb-cards-auto.hb-cards-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 620px) { .hb-cards-2.hb-cards-hero, .hb-cards-auto.hb-cards-hero { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 620px) { .hb-cards-2.hb-cards-hero, .hb-cards-auto.hb-cards-hero { grid-template-columns: minmax(0, 1fr); } }
+
+/* Shelves: labelled groups of cards inside one block, each group its own wall. */
+.hb-cards-shelves { display: flex; flex-direction: column; gap: 18px; }
+.hb-card-shelf { display: flex; flex-direction: column; gap: 8px; }
+.hb-card-shelf-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hb-muted);
+}
 
 .hb-card {
   display: flex;
@@ -11622,6 +11681,10 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
   border-radius: 14px;
   background: var(--hb-card);
 }
+
+/* A card that asks for the whole row (span 2 on a two-up wall): same anatomy, a slightly larger title. */
+.hb-card-wide { grid-column: 1 / -1; }
+.hb-card-wide .hb-card-title { font-size: 17px; line-height: 22px; }
 
 .hb-card-head { display: flex; align-items: flex-start; gap: 10px; }
 .hb-card-titles { min-width: 0; flex: 1; }
@@ -11646,20 +11709,60 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
   text-transform: capitalize;
 }
 
+/* Up to three tiny tags beside the status chip: muted and unchanging, never the colour of \`needs\`. They truncate
+   instead of wrapping, and the row does not exist at all when a card has none. */
+.hb-card-tags { display: flex; flex: none; gap: 4px; margin: 0; padding: 0; list-style: none; max-width: 45%; }
+.hb-card-tag {
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--hb-line);
+  border-radius: 999px;
+  background: var(--hb-well);
+  color: var(--hb-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .hb-card-band { display: flex; align-items: center; gap: 14px; }
 .hb-card-ring { flex: none; }
 .hb-card-ring-label { font-size: 7px; font-weight: 600; fill: var(--hb-ink-2); }
+/* A narrow card's ring is 28px instead of 40px; the 12px it gives up stays in the band as a margin, so the metrics
+   column starts where it always did and nothing jumps between the two sizes. The centre word keeps the same 7px the
+   40px ring draws it at (9 viewBox units of the 40-unit box), and the drawing is allowed to overhang its own 28px
+   box into that reserved margin, so a full word ("smooth", "unknown") is never cut. */
+.hb-card-ring-sm { margin-right: 12px; overflow: visible; }
+.hb-card-ring-sm .hb-card-ring-label { font-size: 9px; }
 
 .hb-card-metrics { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 3px; }
 .hb-card-metric { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 16px; }
 .hb-card-metric dt { color: var(--hb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hb-card-metric dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hb-card-metric dd { margin: 0; display: flex; align-items: center; gap: 6px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hb-card-spark { flex: none; width: 64px; height: 20px; overflow: visible; }
+.hb-card-spark path { fill: none; stroke: var(--hb-accent); stroke-width: 1.5; opacity: 0.75; vector-effect: non-scaling-stroke; }
 
 .hb-card-needs { display: flex; align-items: center; gap: 7px; margin: 0; font-size: 12px; line-height: 16px; }
 .hb-card-dot { flex: none; width: 7px; height: 7px; border-radius: 999px; background: currentColor; }
 
 .hb-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; }
 .hb-card-fresh { font-size: 10.5px; color: var(--hb-muted); }
+/* A stale card's figures are old: the freshness line dims and a plain word says so (never colour alone). */
+.hb-card-fresh-dim { opacity: 0.65; }
+.hb-card-stale {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--hb-line);
+  border-radius: 999px;
+  color: var(--hb-muted);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  letter-spacing: 0.02em;
+}
+.hb-card-acts { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .hb-card-action {
   flex: none;
   padding: 3px 9px;
@@ -11675,6 +11778,23 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
 }
 .hb-card-action:hover { background: var(--hb-accent-soft); }
 .hb-card-action:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
+
+/* A card's second action is the quieter one: a plain text link, no border, no fill. */
+.hb-card-secondary {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hb-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.hb-card-secondary:hover { color: var(--hb-accent-ink); }
+.hb-card-secondary:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 4px; }
 
 /* Compact boards retighten the card's own rhythm (the padding already follows the density tokens). */
 .hb-blocks[data-density="compact"] .hb-card { gap: 6px; }
