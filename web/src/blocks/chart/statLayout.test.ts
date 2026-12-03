@@ -45,7 +45,7 @@ describe("radar", () => {
   });
   it("keeps every name inside the drawing", () => {
     for (const a of radar(300).axes) {
-      expect(a.anchor === "end" ? a.lx : a.lx).toBeGreaterThanOrEqual(0);
+      expect(a.lx).toBeGreaterThanOrEqual(0);
       expect(a.lx).toBeLessThanOrEqual(300);
     }
   });
@@ -171,7 +171,14 @@ describe("treemap as a heatmap", () => {
   });
   it("tiles tile the field without overlap and every tile has its words for a tooltip", () => {
     const area = t.tiles.reduce((a, x) => a + x.w * x.h, 0);
-    expect(area).toBeCloseTo(t.W * t.H, -2);
+    expect(area).toBeGreaterThan(t.W * t.H * 0.95);                               // less only the 1px gaps
+    expect(area).toBeLessThanOrEqual(t.W * t.H);
+    for (const a of t.tiles) {
+      expect(a.x).toBeGreaterThanOrEqual(0);
+      expect(a.x + a.w).toBeLessThanOrEqual(t.W);
+      expect(a.y + a.h).toBeLessThanOrEqual(t.H);
+      for (const b of t.tiles) if (a !== b) expect(a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01 || a.y + a.h <= b.y + 0.01 || b.y + b.h <= a.y + 0.01).toBe(true);
+    }
     expect(t.tiles.every((x) => x.tip.length > 0)).toBe(true);
   });
   it("a small tile drops its words but keeps a tooltip", () => {
