@@ -17,10 +17,28 @@ export type Rest = (path: string, init?: { method?: string; body?: unknown }) =>
 export type SendResult = "sent" | "drafted" | "blocked" | "failed" | "closed" | "nowhere";
 
 export type SendOptions = {
+  /** Mission Control project whose home conversation owns this outside-chat action. */
+  projectId?: string;
   /** The text IS the user's own message — a follow-up they tapped (its whole message already shown on the pill) or
    *  a table selection they ticked. Length no longer holds it back; the command/file guard still does, because that
    *  one is about trust, not about who typed it. */
   force?: boolean;
+};
+
+/** A tap that opens a conversation instead of sending a message (Mission Control project panes). */
+export type OpenTarget =
+  | { kind: "home"; projectId: string }
+  | { kind: "new"; projectId: string }
+  | { kind: "session"; session: string };
+
+/** "opened" — the host showed the conversation; "failed" — it could not be opened or created, nothing else happened;
+ *  "nowhere" — no app around (tests, a preview), so the tap did nothing. */
+export type OpenResult = "opened" | "failed" | "nowhere";
+
+export const OPEN_WORDS: Record<OpenResult, string> = {
+  opened: "",
+  failed: "Could not open that chat — nothing was changed.",
+  nowhere: "No chat here.",
 };
 
 export type Actions = {
@@ -29,6 +47,10 @@ export type Actions = {
   send(text: string, opts?: SendOptions): Promise<SendResult>;
   /** Puts the text in the composer for the user to edit and send. */
   fill(text: string): void;
+  /** Opens a conversation (a project's home chat, a fresh chat filed under a project, or one saved chat) without
+   *  sending anything. Absent in tests and previews. Not routed by place: opening a chat is the host's, wherever
+   *  the board is drawn. */
+  open?(target: OpenTarget): Promise<OpenResult>;
   /** The id of the stored board these blocks were drawn from ("7f3a09bc"); absent outside a `::blocks` tag. */
   blockId?: string;
   /** The conversation this board is drawn in (the host's sessionId, when the carrier knows it). Living
@@ -37,10 +59,36 @@ export type Actions = {
   sessionScope?: string;
   /** The plugin's REST door (ctx.rest); absent in tests and previews, where nothing is saved. */
   rest?: Rest;
+  /** Where a board NOT inside a chat transcript (a page such as Mission Control) sends and fills: a new chat with the
+   *  text. routeByPlace picks it per tap; absent in tests and previews, where the in-chat route stands. */
+  outside?: Pick<Actions, "send" | "fill">;
 };
 
 // With no app around the blocks (tests, a preview), a tap does nothing rather than throwing.
 export const BlockActions = createContext<Actions>({ send: async () => "nowhere", fill: () => {} });
+
+/** Where a chat's transcript is drawn in the host. A board whose own node sits inside one is "in a chat". */
+export const CHAT_TRANSCRIPT_SELECTOR = '[data-slot="aui_thread-viewport"], [data-slot="aui_assistant-message-root"]';
+
+/**
+ * Routes a board's send and fill by WHERE the board is drawn, decided at each tap (the place is read then, not at render):
+ *   the board sits inside a chat transcript → the in-chat route (the composer the user types in), as before;
+ *   it sits anywhere else (a page such as Mission Control) → the outside route, a new chat with the text.
+ * The host's sessionId is deliberately not the signal: the host passes one on plugin pages too, and a composer then
+ * takes the text in a chat the board is not in. A board with no outside route, or no place to read, keeps the in-chat route.
+ */
+export function routeByPlace(actions: Actions, place: () => Element | null | undefined): Actions {
+  const route = (): Pick<Actions, "send" | "fill"> => {
+    const outside = actions.outside;
+    if (!outside || place()?.closest(CHAT_TRANSCRIPT_SELECTOR)) return actions;
+    return outside;
+  };
+  return {
+    ...actions,
+    send: (text, opts) => route().send(text, opts),
+    fill: (text) => route().fill(text),
+  };
+}
 
 /** The slice of the SDK's host.composer these actions use. */
 export type Composer = {
@@ -141,5 +189,58 @@ export function composerActions(
       return how === "taken" ? "drafted" : notKept(how);
     },
     fill,
+  };
+}
+
+/** The slice of the host a new-chat draft uses: newChat opens a fresh chat, composer.setDraft("new", …) drafts in it. */
+export type NewChatHost = {
+  newChat?: () => void;
+  composer?: { setDraft?: (address: "new", text: string) => boolean | Promise<boolean> };
+};
+
+export const NEW_CHAT_ATTEMPTS = 5;
+export const NEW_CHAT_STEP_MS = 400;
+
+/**
+ * A board drawn OUTSIDE a chat (a page such as Mission Control, with no conversation in scope) has no composer to
+ * take a tap's text. There, a tap opens a NEW chat and drafts the text in it, with the same host calls Mission
+ * Control's own "Talk about this" uses. Nothing is submitted from here: the user reads the draft and sends it, so
+ * every tap answers "drafted" (or "blocked" for a command/file guard, the same words as in a chat).
+ *   send(text): newChat, then setDraft("new", text) — retried a few times, as the new chat's composer mounts a moment
+ *     after newChat; acknowledged → "drafted"; never acknowledged, refused or rejected → "failed"
+ *   send/fill with no newChat, or no composer.setDraft → "nowhere" (the honest "No chat here.")
+ * The host is read on each call, so a host the app sets up later is still found.
+ */
+export function newChatActions(
+  host: NewChatHost | undefined,
+  { attempts = NEW_CHAT_ATTEMPTS, stepMs = NEW_CHAT_STEP_MS }: { attempts?: number; stepMs?: number } = {},
+): Pick<Actions, "send" | "fill"> {
+  const canOpen = typeof host?.newChat === "function" && typeof host?.composer?.setDraft === "function";
+  const draftInNewChat = async (text: string): Promise<boolean> => {
+    if (!host || !canOpen) return false;
+    try {
+      host.newChat?.();
+    } catch {
+      return false; // the app refused to open a new chat: nothing was drafted
+    }
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        if ((await host.composer?.setDraft?.("new", text)) === true) return true;
+      } catch {
+        return false; // the draft call died: the text is nowhere
+      }
+      if (attempt >= attempts) return false;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  };
+  return {
+    async send(text) {
+      if (!canOpen) return "nowhere";
+      if (!(await draftInNewChat(text))) return "failed";
+      return actsBeforeTheModel(text) ? "blocked" : "drafted";
+    },
+    async fill(text) {
+      if (canOpen) await draftInNewChat(text);
+    },
   };
 }

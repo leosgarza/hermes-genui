@@ -47,6 +47,7 @@ from .layout import check_container, check_tabs, text_container, text_tabs
 from .list import check_list, text_list
 from .prepared import check_prepared, text_prepared
 from .progress import check_progress, text_progress
+from .phases import check_phases, text_phases
 from .simulate import check_simulate, text_simulate
 from .result import check_result, text_result
 from .suggestions import check_suggestions, text_suggestions
@@ -88,6 +89,7 @@ TYPES = {
     "form": (check_form, text_form),
     "flow": (check_flow, text_flow),
     "steps": (check_steps, text_steps),
+    "phases": (check_phases, text_phases),
     "layers": (check_layers, text_layers),
     "row": (check_container, text_container),
     "section": (check_container, text_container),

@@ -121,12 +121,12 @@ describe("BlockTag", () => {
     expect(place.querySelector(".hb-heading")).toBeTruthy();
   });
 
-  it("threads nothing when the answer carries no words: the board draws the DOM it always drew", async () => {
+  it("threads nothing when the answer carries no words: the board renders as it always rendered", async () => {
     const { container } = render(
       <BlockTag id="7f3a09bc" streaming={false} load={() => Promise.resolve({ blocks: [timeline] })} />,
     );
     await waitFor(() => expect(container.querySelector(".hb-blocks")).toBeTruthy());
-    expect(container.querySelector(".hb-place")).toBeNull();
+    expect(container.querySelector(".hb-place:not(.hb-bare)")).toBeNull();  // the installed bare root: no box, no word
     expect(container.querySelector("[data-align], [data-text-align]")).toBeNull();
   });
 });
@@ -241,13 +241,16 @@ describe("BlockTag expand / full-screen", () => {
     expect(button).not.toBe(document.activeElement);                     // focus never escaped to the inline button
   });
 
-  it("full screen shows no export controls, and Tab never reaches one", async () => {
+  it("full screen keeps the export pair with the board (live parity): menu in the dialog corner, corners inside", async () => {
     const { container } = await drawn([{ type: "table", caption: "Sample", columns: ["Item"], rows: [["A"]] }]);
     await waitFor(() => expect(container.querySelector(".hb-export-btn")).toBeTruthy());   // inline: the corner is there
     fireEvent.click(screen.getByRole("button", { name: "Expand board" }));
     await waitFor(() => expect(document.querySelector(".hb-board-overlay")).toBeTruthy());
-    expect(document.querySelector(".hb-export-btn")).toBeNull();          // full screen: no corners under the backdrop
-    expect(document.querySelector(".hb-export")).toBeNull();              // and no board menu either
+    // The installed behavior: the export chrome does NOT vanish with the dialog, it moves into it. The board
+    // menu sits beside the close control (hb-export-dialog) and the per-block corner layer rides inside the
+    // dialog host, so a full-screen board is still exportable, block by block.
+    expect(document.querySelector(".hb-board-overlay .hb-export.hb-export-dialog")).toBeTruthy();
+    expect(document.querySelector(".hb-board-overlay .hb-export-btn")).toBeTruthy();
     const dialog = document.querySelector<HTMLElement>(".hb-board-overlay")!;
     const controls = [...dialog.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")]
       .filter((el) => el.tabIndex >= 0 && (el as HTMLButtonElement).disabled !== true && !el.closest("[hidden]"));
@@ -256,6 +259,7 @@ describe("BlockTag expand / full-screen", () => {
     expect(dialog.contains(document.activeElement)).toBe(true);           // the loop wraps inside the dialog
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => expect(container.querySelector(".hb-export-btn")).toBeTruthy());   // back inline: it returns
+    expect(document.querySelector(".hb-board-overlay")).toBeNull();
   });
 
   it("the trap wraps on the real ends when the last control is disabled — the reviewer probe", async () => {
@@ -294,8 +298,11 @@ describe("BlockTag expand / full-screen", () => {
     const realLast = add(document.createElement("button"));
     realLast.textContent = "Real last";
     const close = document.querySelector<HTMLElement>(".hb-overlay-close")!;
+    const exportMenu = document.querySelector<HTMLElement>(".hb-board-overlay .hb-export")!;  // the dialog's own export control (live parity): eligible by design (#6 round 2)
     const slider = document.querySelector<HTMLElement>(".hb-board-overlay .hb-calc input")!;
     close.focus();
+    fireEvent.keyDown(window, { key: "Tab" });
+    expect(document.activeElement).toBe(exportMenu);                     // first: the close control, then the board menu, then the slider
     fireEvent.keyDown(window, { key: "Tab" });
     expect(document.activeElement).toBe(slider);                         // first: the close control, then the slider
     fireEvent.keyDown(window, { key: "Tab" });                           // skipping negative, hidden and held
@@ -414,16 +421,17 @@ describe("the export chrome is the only control a board grows", () => {
   // enhancement #6: the tag gains a board menu and a corner per exportable chart/table — view acts, never
   // placement or composer asks. Everything the chrome adds lives OUTSIDE .hb-blocks; the drawing itself is
   // none of its business (ExportChrome.test.tsx pins the bytes and the acts).
-  it("the tag's controls at rest are the expand button and the export chrome — nothing inside the drawing", async () => {
+  it("the tag's controls at rest are the chrome row and the export corner — nothing inside the drawing", async () => {
     const chart = { type: "chart", title: "T", x: ["a"], series: [{ name: "s", data: [1, 2] }] };
     render(<BlockTag id="7f3a09bc" streaming={false} load={async () => ({ blocks: [chart], stored: [chart] })} />);
     await waitFor(() => expect(document.querySelector(".hb-blocks")).toBeTruthy());
     const tag = document.querySelector(".hb-tag")!;
     const buttons = [...tag.querySelectorAll("button")];
-    expect(buttons.length).toBe(3);                       // #72's expand + the menu + this chart's corner
+    expect(buttons.length).toBe(5);     // expand, the board menu, the Library pair (live parity), this chart's corner
     for (const b of buttons) {
       expect(b.classList.contains("hb-expand")
-        || b.classList.contains("hb-export") || b.classList.contains("hb-export-btn")).toBe(true);
+        || b.classList.contains("hb-export") || b.classList.contains("hb-export-btn")
+        || b.classList.contains("hb-pin") || b.classList.contains("hb-lib")).toBe(true);
     }
     expect(document.querySelector(".hb-blocks button")).toBeNull();   // nothing inside the drawing
   });

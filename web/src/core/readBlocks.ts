@@ -3,7 +3,9 @@
 // drop what doesn't fit and note why; never show broken data.
 import { REGISTRY, type Block } from "../registry";
 import {
-  actsBeforeTheModel, align, boardId, firstText, keepFirst, NO_SEND, str, Trail, version, type Align, type Diagnostic,
+  actsBeforeTheModel, align, boardId, density, firstList, firstText, keepFirst, motion, NO_SEND, palette, projectId,
+  str, Trail, version,
+  type Align, type Density, type Diagnostic, type Motion, type Palette,
 } from "./fields";
 
 /** Every block type that can be drawn, containers included. */
@@ -21,16 +23,18 @@ export type FollowUp = { label: string; run: string };
 /**
  * Stored JSON → its blocks, notes on what was dropped, and — for a board that speaks them — the words its
  * stored envelope carries: the living words (which version this is, when an update wrote it, what it links
- * to), the placement defaults (where the cards sit, how the words inside them read) and the quiet strip of
- * taps the board offers under itself (followUps). A lone block object is a list of one, and the store's
- * {blocks: [...]} envelope is unwrapped. Anything else gives no blocks.
+ * to), the placement defaults (where the cards sit, how the words inside them read), the look words (how it
+ * packs, which colours its charts draw, how much it moves), its provenance words (asOf, live) and the quiet
+ * strip of taps the board offers under itself (followUps). A lone block object is a list of one, and the
+ * store's {blocks: [...]} envelope is unwrapped. Anything else gives no blocks.
  *   [{type: "heading", text: "Day 1"}, {type: "weather"}]
  *   → {blocks: [{type: "heading", text: "Day 1"}], dropped: [{path: "1", why: 'unknown type "weather"'}]}
  */
 export function readBlocksNoted(data: unknown): {
   blocks: Block[]; dropped: Diagnostic[];
   version?: number; updatedAt?: string; links?: BoardLink[]; followUps?: FollowUp[];
-  align?: Align; textAlign?: Align;
+  align?: Align; textAlign?: Align; asOf?: string; live?: boolean;
+  density?: Density; palette?: Palette; motion?: Motion;
 } {
   let list: unknown = data;
   let boardVersion: number | undefined;
@@ -39,6 +43,11 @@ export function readBlocksNoted(data: unknown): {
   let boardAlign: Align | undefined;
   let boardTextAlign: Align | undefined;
   let boardFollowUps: FollowUp[] | undefined;
+  let asOf: string | undefined;
+  let live: boolean | undefined;
+  let boardDensity: Density | undefined;
+  let boardPalette: Palette | undefined;
+  let boardMotion: Motion | undefined;
   const top = new Trail();
   if (isObject(list) && Array.isArray((list as any).blocks)) {
     if (typeof (list as any).type !== "string") {
@@ -51,6 +60,11 @@ export function readBlocksNoted(data: unknown): {
       boardLinks = readBoardLinks((list as any).links, top.at("links"));
       boardAlign = align((list as any).align);
       boardTextAlign = align((list as any).text_align);
+      boardDensity = density((list as any).density);  // the board's look words (enhancement #7): how it packs,
+      boardPalette = palette((list as any).palette);  // which colours its charts draw, how much it moves
+      boardMotion = motion((list as any).motion);
+      asOf = str((list as any).as_of, 80);  // the date line, cut the way every shown string is; junk gives nothing
+      live = typeof (list as any).live === "boolean" ? (list as any).live : undefined;
       boardFollowUps = readFollowUps((list as any).follow_ups, top.at("follow_ups"));
     }
     list = (list as any).blocks;
@@ -65,13 +79,19 @@ export function readBlocksNoted(data: unknown): {
   const noted: {
     blocks: Block[]; dropped: Diagnostic[];
     version?: number; updatedAt?: string; links?: BoardLink[]; align?: Align; textAlign?: Align;
-    followUps?: FollowUp[];
+    followUps?: FollowUp[]; asOf?: string; live?: boolean;
+    density?: Density; palette?: Palette; motion?: Motion;
   } = { blocks, dropped: top.dropped };
   if (boardVersion !== undefined) noted.version = boardVersion;
   if (boardUpdatedAt !== undefined) noted.updatedAt = boardUpdatedAt;
   if (boardLinks !== undefined) noted.links = boardLinks;
   if (boardAlign !== undefined) noted.align = boardAlign;
   if (boardTextAlign !== undefined) noted.textAlign = boardTextAlign;
+  if (asOf !== undefined) noted.asOf = asOf;
+  if (live !== undefined) noted.live = live;
+  if (boardDensity !== undefined) noted.density = boardDensity;
+  if (boardPalette !== undefined) noted.palette = boardPalette;
+  if (boardMotion !== undefined) noted.motion = boardMotion;
   if (boardFollowUps !== undefined) noted.followUps = boardFollowUps;
   return noted;
 }
@@ -160,6 +180,29 @@ function readOne(raw: unknown, here: Trail, depth: number): Block[] {
   const read = entry.read(raw, here, depth, readOne);
   if (!read) return [];
   const blocks = Array.isArray(read) ? read : [read];
+  // Action buttons may carry a Mission Control project address. Read it here, centrally, so an unknown or malformed
+  // address is simply ignored and action readers keep their existing lenient contract. Match the accepted items back
+  // to their source rows after the action reader has dropped unusable entries.
+  if (kind === "actions") {
+    const sourceItems = firstList([(raw as any).items, (raw as any).buttons]) ?? [];
+    let sourceIndex = 0;
+    for (const block of blocks) {
+      if (block.type !== "actions") continue;
+      block.items = block.items.map((item) => {
+        let source: any;
+        while (sourceIndex < sourceItems.length) {
+          const candidate = sourceItems[sourceIndex++] as any;
+          if (firstText([candidate?.label, candidate?.text], 40) === item.label &&
+              firstText([candidate?.run, candidate?.ask, candidate?.message], 300) === item.run) {
+            source = candidate;
+            break;
+          }
+        }
+        const homeProject = projectId(source?.project_id) ?? projectId((raw as any).project_id);
+        return homeProject ? { ...item, projectId: homeProject } : item;
+      });
+    }
+  }
   // An ask the drawing didn't want for itself belongs to it: a row drawn as a stack places every block of the
   // stack where the row said, and reads its words the way the row said. (Blocks drawn inside a container that
   // survives are placed by the container, not here.)

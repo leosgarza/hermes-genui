@@ -1,7 +1,9 @@
 // actions: a short row of buttons, each sending a message as the user; button: one on its own.
 import { actsBeforeTheModel, clean, firstList, firstText, https, keepFirst, NO_SEND, type Trail } from "../../core/fields";
 
-export type ActionItem = { label: string; run: string };
+/** `open` makes a tap open a chat instead of sending `run` (which then only labels it: the hover title and the
+ *  text-only surfaces). "home" and "new" need the project the item belongs to; "session" names a saved chat. */
+export type ActionItem = { label: string; run: string; projectId?: string; open?: "home" | "new" | "session"; session?: string };
 export type ActionsBlock = { type: "actions"; items: ActionItem[] };
 export type ButtonBlock = { type: "button"; label: string; run?: string; url?: string };
 
@@ -30,7 +32,13 @@ export function readActions(raw: any, here: Trail): ActionsBlock | null {
       here.at("items").at(i).drop(NO_SEND);
       return;
     }
-    items.push({ label, run });
+    const open = item?.open === "home" || item?.open === "new" || item?.open === "session" ? item.open : undefined;
+    const session = open === "session" && typeof item?.session === "string" && item.session.trim() ? item.session.trim().slice(0, 200) : undefined;
+    if (open === "session" && !session) {
+      here.at("items").at(i).drop("an open-a-chat button needs a session");
+      return;
+    }
+    items.push({ label, run, ...(open ? { open } : {}), ...(session ? { session } : {}) });
   });
   if (!items.length) return here.drop("actions has no usable button");
   return { type: "actions", items: keepFirst(items, MAX_BUTTONS, here, "buttons") };

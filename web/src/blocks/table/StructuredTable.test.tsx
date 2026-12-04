@@ -49,11 +49,14 @@ describe("a structured table without the word", () => {
     expect(screen.getByRole("searchbox", { name: "Filter rows" })).toBeTruthy(); // its own filter still ships
   });
 
-  it("is not made structured by the word alone: a legacy table keeps drawing as one, with no controls", () => {
+  it("draws the installed plain-column interactive shape as the work surface (live parity)", () => {
+    // The installed bundle gave this exact board a filter row and ticks; the reader routes the word to the
+    // structured form and readStructuredColumns derives c0/c1 from the plain labels.
     const { container } = draw([{ type: "table", interactive: true, columns: ["Shop", "Spend"], rows: [["A", "1200"]] }]);
-    expect(container.querySelector(".hb-table-structured")).toBeNull();
-    expect(container.querySelector("input[type=checkbox]")).toBeNull();
-    expect(container.querySelector(".hb-table-send")).toBeNull();
+    expect(container.querySelector(".hb-table-structured")).toBeTruthy();
+    expect(container.querySelector("input[type=checkbox]")).toBeTruthy();
+    expect(container.querySelector(".hb-table-send")).toBeTruthy();
+    expect(container.querySelector(".hb-table-filter")).toBeTruthy();
   });
 
   it("reads the word strictly true, the way every other block word is read", () => {

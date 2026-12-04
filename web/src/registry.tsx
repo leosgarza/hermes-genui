@@ -54,6 +54,8 @@ import { readLayers, type LayersBlock } from "./blocks/layers/read";
 import { readList, type ListBlock } from "./blocks/list/read";
 import { Progress } from "./blocks/progress/Progress";
 import { readProgress, type ProgressBlock } from "./blocks/progress/read";
+import { Phases } from "./blocks/phases/Phases";
+import { readPhases, type PhasesBlock } from "./blocks/phases/read";
 import { readSimulate, type SimulateBlock } from "./blocks/simulate/read";
 import { Simulate } from "./blocks/simulate/Simulate";
 import { readSource, type SourceBlock } from "./blocks/source/read";
@@ -80,6 +82,7 @@ import type { BlockEntry } from "./core/types";
 export type Block =
   | ChartBlock | KpisBlock | SourceBlock | TimelineBlock | ImagesBlock | CalloutBlock | TableBlock
   | ListBlock | ProgressBlock | StreakBlock | HeatmapBlock | FlipBlock | FlowBlock | StepsBlock | LayersBlock
+  | PhasesBlock
   | ActionsBlock | TilesBlock | ChecklistBlock | CalendarBlock | UpNextBlock | WeatherBlock | CalculatorBlock | SimulateBlock | FormBlock
   | HeadingBlock | TextBlock | StatBlock | DividerBlock | BadgeBlock | ButtonBlock | LinkBlock | ImageBlock | BarBlock
   | ContainerBlock | TabsBlock | CardsBlock | TasksBlock | ResultBlock | SuggestionsBlock
@@ -108,6 +111,7 @@ export const REGISTRY: Registry = {
   table: { read: readTable, Component: ({ block }) => <Table {...block} /> },
   list: { read: readList, Component: ({ block }) => <List {...block} /> },
   progress: { read: readProgress, Component: ({ block }) => <Progress {...block} /> },
+  phases: { read: readPhases, Component: ({ block }) => <Phases {...block} /> },
   streak: { read: readStreak, Component: ({ block }) => <Streak {...block} /> },
   heatmap: { read: readHeatmap, Component: ({ block }) => <Heatmap {...block} /> },
   flip: { read: readFlip, Component: ({ block }) => <Flip {...block} /> },
@@ -137,5 +141,5 @@ export const REGISTRY: Registry = {
   section: { read: readContainer, Component: ({ block, draw }) => <Section title={block.title} collapsed={block.collapsed}>{draw(block.children)}</Section> },
   grid: { read: readContainer, Component: ({ block, draw }) => <Grid>{draw(block.children)}</Grid> },
   columns: { read: readContainer, Component: ({ block, draw }) => <Columns>{draw(block.children)}</Columns> },
-  tabs: { read: readTabs, Component: ({ block, draw }) => <Tabs labels={block.tabs.map((t) => t.label)} badges={block.tabs.map((t) => t.badge)} panel={(i) => draw(block.tabs[i].children)} /> },
+  tabs: { read: readTabs, Component: ({ block, draw }) => <Tabs rail={block.style === "rail"} labels={block.tabs.map((t) => t.label)} badges={block.tabs.map((t) => t.badge)} panel={(i) => draw(block.tabs[i].children)} /> },
 };

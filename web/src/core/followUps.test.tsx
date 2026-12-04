@@ -40,8 +40,22 @@ const draw = (board: unknown[], value = {}) =>
 
 const readBoard = (data: unknown) => {
   const r = readBlocksNoted(data);
-  return render(<Blocks blocks={r.blocks} boardFollowUps={r.followUps} />).container;
+  return render(<Blocks blocks={r.blocks} boardAlign={r.align} boardFollowUps={r.followUps} />).container;
 };
+
+describe("the strip follows the board's placement (live parity)", () => {
+  it("centers with a centered board, flex-end with a right board, plain left when nothing was said", () => {
+    const center = readBoard({ blocks: [{ type: "text", text: "Hi", align: "right" }], align: "center", follow_ups: ups() });
+    const strip = center.querySelector(".hb-followups")!;
+    expect(strip.className).toBe("hb-followups hb-followups-center");
+    expect(getComputedStyle(strip).justifyContent).toBe("center");
+    expect(center.querySelector(".hb-place-right")).not.toBeNull();  // block placement machinery untouched
+    const right = readBoard({ blocks: [TEXT], align: "right", follow_ups: ups() });
+    expect(getComputedStyle(right.querySelector(".hb-followups")!).justifyContent).toBe("flex-end");
+    const left = readBoard({ blocks: [TEXT], align: "left", follow_ups: ups() });
+    expect(left.querySelector(".hb-followups")!.className).toBe("hb-followups");
+  });
+});
 
 describe("the strip a board offers", () => {
   it("draws one quiet pill per follow-up, each saying what it sends", () => {

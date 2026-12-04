@@ -1,5 +1,5 @@
 // src/plugin.tsx
-import { host, TRANSCRIPT_DIRECTIVE_AREA } from "@hermes/plugin-sdk";
+import { host, CHAT_EMPTY_AREA, TRANSCRIPT_DIRECTIVE_AREA } from "@hermes/plugin-sdk";
 
 // src/host/actions.ts
 import { createContext } from "react";
@@ -78,6 +78,9 @@ function icon(v) {
 function boardId(v) {
   return typeof v === "string" && /^[0-9a-f]{8}$/.test(v) ? v : void 0;
 }
+function projectId(v) {
+  return typeof v === "string" && /^PJ-\d{8}-\d{3}$/.test(v) ? v : void 0;
+}
 function version(v) {
   if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 9999) return void 0;
   return v;
@@ -86,6 +89,21 @@ function align(v) {
   if (typeof v !== "string") return void 0;
   const word = v.trim().toLowerCase();
   return word === "left" || word === "center" || word === "right" ? word : void 0;
+}
+function density(v) {
+  if (typeof v !== "string") return void 0;
+  const word = v.trim().toLowerCase();
+  return word === "comfortable" || word === "compact" ? word : void 0;
+}
+function palette(v) {
+  if (typeof v !== "string") return void 0;
+  const word = v.trim().toLowerCase();
+  return word === "default" || word === "cool" || word === "warm" ? word : void 0;
+}
+function motion(v) {
+  if (typeof v !== "string") return void 0;
+  const word = v.trim().toLowerCase();
+  return word === "full" || word === "reduced" ? word : void 0;
 }
 function slug(v) {
   if (typeof v === "string" && /^[a-z][a-z0-9_-]{0,23}$/.test(v)) return v;
@@ -147,8 +165,26 @@ function actsBeforeTheModel(message) {
 }
 
 // src/host/actions.ts
+var OPEN_WORDS = {
+  opened: "",
+  failed: "Could not open that chat \u2014 nothing was changed.",
+  nowhere: "No chat here."
+};
 var BlockActions = createContext({ send: async () => "nowhere", fill: () => {
 } });
+var CHAT_TRANSCRIPT_SELECTOR = '[data-slot="aui_thread-viewport"], [data-slot="aui_assistant-message-root"]';
+function routeByPlace(actions, place2) {
+  const route = () => {
+    const outside = actions.outside;
+    if (!outside || place2()?.closest(CHAT_TRANSCRIPT_SELECTOR)) return actions;
+    return outside;
+  };
+  return {
+    ...actions,
+    send: (text, opts) => route().send(text, opts),
+    fill: (text) => route().fill(text)
+  };
+}
 var MAX_SENT = 120;
 var SENT_WORDS = {
   sent: "Sent to chat.",
@@ -201,12 +237,240 @@ function composerActions(composer, sessionId) {
     fill
   };
 }
+var NEW_CHAT_ATTEMPTS = 5;
+var NEW_CHAT_STEP_MS = 400;
+function newChatActions(host2, { attempts = NEW_CHAT_ATTEMPTS, stepMs = NEW_CHAT_STEP_MS } = {}) {
+  const canOpen = typeof host2?.newChat === "function" && typeof host2?.composer?.setDraft === "function";
+  const draftInNewChat = async (text) => {
+    if (!host2 || !canOpen) return false;
+    try {
+      host2.newChat?.();
+    } catch {
+      return false;
+    }
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        if (await host2.composer?.setDraft?.("new", text) === true) return true;
+      } catch {
+        return false;
+      }
+      if (attempt >= attempts) return false;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  };
+  return {
+    async send(text) {
+      if (!canOpen) return "nowhere";
+      if (!await draftInNewChat(text)) return "failed";
+      return actsBeforeTheModel(text) ? "blocked" : "drafted";
+    },
+    async fill(text) {
+      if (canOpen) await draftInNewChat(text);
+    }
+  };
+}
+
+// src/host/projectHomeActions.ts
+var PROJECT_ID = /^PJ-\d{8}-\d{3}$/;
+function record(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+function nonEmpty(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : void 0;
+}
+function parseProjectHome(value) {
+  const row = record(value);
+  const name = nonEmpty(row?.name);
+  const desktopProject = nonEmpty(row?.desktop_project);
+  const homeSession = row?.home_session;
+  if (!name || !desktopProject?.startsWith("p_") || !(homeSession === null || typeof homeSession === "string" && nonEmpty(homeSession))) return null;
+  return { name, desktop_project: desktopProject, home_session: homeSession === null ? null : nonEmpty(homeSession) };
+}
+function projectSessionId(value, title, desktopProject) {
+  const project = record(record(value)?.project);
+  const sessionIds = project?.sessionIds;
+  if (project?.id !== desktopProject || !Array.isArray(sessionIds)) return void 0;
+  const owned = new Set(sessionIds.filter((id) => typeof id === "string" && Boolean(id)));
+  const sessions = [];
+  const collect = (rows2) => {
+    if (Array.isArray(rows2)) {
+      for (const row of rows2) {
+        const parsed = record(row);
+        if (parsed) sessions.push(parsed);
+      }
+    }
+  };
+  collect(project.previewSessions);
+  if (Array.isArray(project.repos)) {
+    for (const repo of project.repos) {
+      const groups = record(repo)?.groups;
+      if (Array.isArray(groups)) {
+        for (const group of groups) collect(record(group)?.sessions);
+      }
+    }
+  }
+  const matches = [...new Set(sessions.filter((session) => session.title === title && typeof session.id === "string" && owned.has(session.id)).map((session) => session.id))];
+  if (matches.length > 1) return void 0;
+  return matches[0] ?? null;
+}
+function createdSession(value) {
+  const row = record(value);
+  const runtimeId = nonEmpty(row?.session_id);
+  const storedId = nonEmpty(row?.stored_session_id);
+  return runtimeId && storedId ? { runtimeId, storedId } : null;
+}
+async function persistCreatedHome(host2, session, title) {
+  if (!host2.request) return false;
+  const result = record(await host2.request("session.title", {
+    session_id: session.runtimeId,
+    title
+  }));
+  if (!result) return false;
+  if (result.ok === true) return result.title === void 0 || result.title === title;
+  return result.title === title && result.pending !== true;
+}
+async function projectPrimaryPath(host2, desktopProject) {
+  const projectsResult = record(await host2.request("projects.list"));
+  const projects = Array.isArray(projectsResult?.projects) ? projectsResult.projects : [];
+  const project = projects.map(record).find((candidate) => candidate?.id === desktopProject) ?? null;
+  const folders = Array.isArray(project?.folders) ? project.folders.map(record) : [];
+  return nonEmpty(project?.primary_path) ?? nonEmpty(folders.find((folder) => folder?.is_primary)?.path) ?? nonEmpty(folders[0]?.path);
+}
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function stamp(now = /* @__PURE__ */ new Date()) {
+  const hour = now.getHours() % 12 || 12;
+  const minute = String(now.getMinutes()).padStart(2, "0");
+  const second = String(now.getSeconds()).padStart(2, "0");
+  return `${MONTHS[now.getMonth()]} ${now.getDate()}, ${hour}:${minute}:${second} ${now.getHours() < 12 ? "AM" : "PM"}`;
+}
+async function createProjectChat(host2, rest, projectId2) {
+  if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) return null;
+  const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (!mapRow) return null;
+  const primaryPath = await projectPrimaryPath(host2, mapRow.desktop_project);
+  if (!primaryPath) return null;
+  const nonce = globalThis.crypto?.randomUUID?.();
+  if (!nonce) return null;
+  const title = `${mapRow.name} \u2014 chat ${stamp()} \xB7 ${nonce}`;
+  const created = createdSession(await host2.request("session.create", {
+    source: "desktop",
+    cwd: primaryPath,
+    cwd_explicit: true,
+    request_id: nonce
+  }));
+  return created && await persistCreatedHome(host2, created, title) ? created.storedId : null;
+}
+async function resolveHomeSession(host2, rest, projectId2) {
+  if (!PROJECT_ID.test(projectId2) || !rest || !host2.request) throw new Error("project map unavailable");
+  const mapRow = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (!mapRow) throw new Error("project map unusable");
+  if (mapRow.home_session) return mapRow.home_session;
+  const title = `${mapRow.name} \u2014 home`;
+  const projectTree = await host2.request("projects.project_sessions", { project_id: mapRow.desktop_project });
+  const existingHome = projectSessionId(projectTree, title, mapRow.desktop_project);
+  if (existingHome === void 0) throw new Error("project chat list unavailable");
+  let storedId = existingHome;
+  if (!storedId) {
+    const primaryPath = await projectPrimaryPath(host2, mapRow.desktop_project);
+    if (!primaryPath) throw new Error("project has no folder");
+    const created = createdSession(await host2.request("session.create", {
+      title,
+      source: "desktop",
+      cwd: primaryPath,
+      cwd_explicit: true,
+      request_id: `mission-control-home-${projectId2}`
+    }));
+    if (!created || !await persistCreatedHome(host2, created, title)) throw new Error("home chat was not saved");
+    storedId = created.storedId;
+  }
+  await rest(`/project-homes/${encodeURIComponent(projectId2)}`, {
+    method: "PUT",
+    body: { home_session: storedId }
+  });
+  const saved = parseProjectHome(await rest(`/project-homes/${encodeURIComponent(projectId2)}`));
+  if (saved?.home_session !== storedId) throw new Error("home chat link was not saved");
+  return storedId;
+}
+async function submitToHome(host2, storedId, text, { attempts, stepMs }) {
+  if (!host2.openSession || !host2.composer?.submit) return null;
+  await host2.openSession(storedId, { awaitHydration: true });
+  if (!actsBeforeTheModel(text)) {
+    for (let attempt = 1; ; attempt += 1) {
+      let ack = false;
+      try {
+        ack = host2.composer.submit(storedId, text);
+      } catch {
+        break;
+      }
+      if (ack) return "sent";
+      if (attempt >= attempts) break;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  }
+  try {
+    for (let attempt = 1; ; attempt += 1) {
+      if (await host2.composer.insertText?.(storedId, text, { mode: "block" })) {
+        try {
+          host2.composer.focus?.(storedId);
+        } catch {
+        }
+        return actsBeforeTheModel(text) ? "blocked" : "drafted";
+      }
+      if (attempt >= attempts) break;
+      await new Promise((resolve) => setTimeout(resolve, stepMs));
+    }
+  } catch {
+  }
+  return null;
+}
+function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
+  let sendQueue = Promise.resolve();
+  const retry = { attempts: attempts ?? NEW_CHAT_ATTEMPTS, stepMs: stepMs ?? NEW_CHAT_STEP_MS };
+  const resolveHome = (projectId2) => {
+    if (!host2) return Promise.reject(new Error("no host"));
+    return resolveHomeSession(host2, rest, projectId2);
+  };
+  return {
+    send(text, opts) {
+      const fallback = newChatActions(host2, { attempts, stepMs });
+      const projectId2 = nonEmpty(opts?.projectId);
+      if (!host2 || !projectId2 || !host2.openSession || !host2.composer?.submit) return fallback.send(text);
+      const send = sendQueue.then(async () => {
+        try {
+          const storedId = await resolveHome(projectId2);
+          return await submitToHome(host2, storedId, text, retry) ?? "failed";
+        } catch {
+          return "failed";
+        }
+      });
+      sendQueue = send.then(() => void 0, () => void 0);
+      return send;
+    },
+    /** Open a chat without sending anything: the project's home (made on first use), a new chat filed under the
+     *  project, or one saved chat. Shares the send queue — Desktop's openSession supersedes an earlier open. */
+    open(target) {
+      if (!host2 || !host2.openSession) return Promise.resolve("nowhere");
+      const open = sendQueue.then(async () => {
+        try {
+          const storedId = target.kind === "session" ? nonEmpty(target.session) : target.kind === "home" ? await resolveHome(target.projectId) : await createProjectChat(host2, rest, target.projectId);
+          if (!storedId) return "failed";
+          await host2.openSession(storedId, { awaitHydration: true });
+          return "opened";
+        } catch {
+          return "failed";
+        }
+      });
+      sendQueue = open.then(() => void 0, () => void 0);
+      return open;
+    }
+  };
+}
 
 // src/host/BlockTag.tsx
-import { useContext as useContext20, useEffect as useEffect12, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef21, useState as useState31 } from "react";
+import { useContext as useContext22, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef23, useState as useState33 } from "react";
 
 // src/core/Blocks.tsx
-import { Component as ReactComponent, createContext as createContext4, Fragment as Fragment22, useContext as useContext17 } from "react";
+import { Component as ReactComponent, createContext as createContext5, Fragment as Fragment22, useContext as useContext18 } from "react";
 
 // src/blocks/flow/highlight.tsx
 import { createContext as createContext2, useCallback, useContext, useMemo, useState } from "react";
@@ -237,7 +501,7 @@ function useSetWalk() {
 }
 
 // src/blocks/actions/Actions.tsx
-import { useContext as useContext2 } from "react";
+import { useContext as useContext2, useState as useState2 } from "react";
 
 // src/lib/Icon.tsx
 import { jsx as jsx2 } from "react/jsx-runtime";
@@ -294,12 +558,32 @@ function Icon({ name, size = 16, stroke = 2 }) {
 
 // src/blocks/actions/Actions.tsx
 import { jsx as jsx3, jsxs } from "react/jsx-runtime";
+function targetOf(a) {
+  if (a.open === "session" && a.session) return { kind: "session", session: a.session };
+  if ((a.open === "home" || a.open === "new") && a.projectId) return { kind: a.open, projectId: a.projectId };
+  return void 0;
+}
 function Actions({ items }) {
-  const { send } = useContext2(BlockActions);
-  return /* @__PURE__ */ jsx3("div", { className: "hb-actions", children: items.map((a, i) => /* @__PURE__ */ jsxs("button", { type: "button", className: "hb-pill", title: a.run, onClick: () => send(a.run), children: [
-    /* @__PURE__ */ jsx3(Icon, { name: "spark", size: 14, stroke: 2.2 }),
-    a.label
-  ] }, i)) });
+  const { send, open } = useContext2(BlockActions);
+  const [note, setNote] = useState2("");
+  const tap = (a) => {
+    const target = a.open ? targetOf(a) : void 0;
+    if (!a.open) {
+      const sent = a.projectId ? send(a.run, { projectId: a.projectId }) : send(a.run);
+      return void Promise.resolve(sent).then((result) => setNote(result === "failed" ? SENT_WORDS.failed : ""), () => {
+      });
+    }
+    if (!target || !open) return void setNote(OPEN_WORDS.nowhere);
+    setNote("");
+    open(target).then((result) => setNote(OPEN_WORDS[result]), () => setNote(OPEN_WORDS.failed));
+  };
+  return /* @__PURE__ */ jsxs("div", { className: "hb-actions", children: [
+    items.map((a, i) => /* @__PURE__ */ jsxs("button", { type: "button", className: "hb-pill", title: a.run, onClick: () => tap(a), children: [
+      /* @__PURE__ */ jsx3(Icon, { name: "spark", size: 14, stroke: 2.2 }),
+      a.label
+    ] }, i)),
+    note ? /* @__PURE__ */ jsx3("span", { className: "hb-note", role: "status", children: note }) : null
+  ] });
 }
 function Button({ label: label2, run, url }) {
   const { send } = useContext2(BlockActions);
@@ -332,7 +616,13 @@ function readActions(raw, here) {
       here.at("items").at(i).drop(NO_SEND);
       return;
     }
-    items.push({ label: label2, run });
+    const open = item?.open === "home" || item?.open === "new" || item?.open === "session" ? item.open : void 0;
+    const session = open === "session" && typeof item?.session === "string" && item.session.trim() ? item.session.trim().slice(0, 200) : void 0;
+    if (open === "session" && !session) {
+      here.at("items").at(i).drop("an open-a-chat button needs a session");
+      return;
+    }
+    items.push({ label: label2, run, ...open ? { open } : {}, ...session ? { session } : {} });
   });
   if (!items.length) return here.drop("actions has no usable button");
   return { type: "actions", items: keepFirst(items, MAX_BUTTONS, here, "buttons") };
@@ -348,7 +638,7 @@ function readButton(raw, here) {
 }
 
 // src/blocks/atoms/Atoms.tsx
-import { useState as useState2 } from "react";
+import { useState as useState3 } from "react";
 
 // src/lib/locale.ts
 function userLocale() {
@@ -438,7 +728,7 @@ function LinkLine({ text, url }) {
   ] }) });
 }
 function Picture({ url, caption: caption2 }) {
-  const [failed, setFailed] = useState2(false);
+  const [failed, setFailed] = useState3(false);
   if (failed) return null;
   return /* @__PURE__ */ jsxs2("figure", { className: "hb-image", children: [
     /* @__PURE__ */ jsx5("img", { src: url, alt: caption2 ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setFailed(true) }),
@@ -521,7 +811,7 @@ function readBar(raw, here) {
 import { useMemo as useMemo6 } from "react";
 
 // src/core/blockState.ts
-import { createContext as createContext3, useContext as useContext3, useEffect, useRef, useState as useState3 } from "react";
+import { createContext as createContext3, useContext as useContext3, useEffect, useRef, useState as useState4 } from "react";
 
 // src/core/living-identity.ts
 var POSITIONAL_PATH = /^\d+(?:\.[A-Za-z_]+(?:\.\d+)*)*$/;
@@ -1128,7 +1418,7 @@ function useStoredValue(spec) {
   const byIdentity = transient ? idKey !== null : living2 && idKey !== null;
   const doorKey = byIdentity && idKey !== null ? kkey(idKey) : legacy;
   const touched = useRef(false);
-  const [value, setValue] = useState3(() => {
+  const [value, setValue] = useState4(() => {
     if (blockId === void 0 || idKey === null) return spec.initial();
     if (!byIdentity) return spec.initial();
     const held = peekStored(blockId, idKey);
@@ -1172,6 +1462,95 @@ function useStoredValue(spec) {
     recordValue(rest, blockId, idKey, doorKey, spec.stored(next), door);
   };
   return [value, commit];
+}
+
+// src/blocks/chart/geometry.ts
+function textWidth(text, size = 11) {
+  return text.length * size * 0.6;
+}
+function xLabelsShown(n, step, minGap) {
+  if (n <= 1 || step <= 0) return [0];
+  const every = Math.max(1, Math.ceil(minGap / step));
+  const shown = [];
+  for (let i = 0; i < n; i += every) shown.push(i);
+  return shown;
+}
+var MAX_SLOT = 96;
+var MIN_BAR = 14;
+var MAX_BAR = 56;
+function columnLayout(plotWidth, n, seriesCount) {
+  const slot = Math.min(plotWidth / Math.max(n, 1), MAX_SLOT);
+  const wanted = Math.min(Math.max(slot * 0.6 / seriesCount, MIN_BAR), MAX_BAR);
+  const bar = Math.min(wanted, slot * 0.9 / seriesCount);
+  return { slot, bar, start: (plotWidth - slot * n) / 2 };
+}
+function barPath(x, width, base, end, radius = 4) {
+  const f = (n) => +n.toFixed(1);
+  const r = Math.min(radius, width / 2, Math.abs(base - end));
+  const toward = end < base ? 1 : -1;
+  const x2 = x + width;
+  return `M${f(x)},${f(base)}V${f(end + toward * r)}Q${f(x)},${f(end)} ${f(x + r)},${f(end)}H${f(x2 - r)}Q${f(x2)},${f(end)} ${f(x2)},${f(end + toward * r)}V${f(base)}Z`;
+}
+var STRAIGHT_UP_TO = 12;
+function lineRuns(pts) {
+  const runs = [];
+  let run = null;
+  pts.forEach((p, i) => {
+    if (p === null) {
+      run = null;
+      return;
+    }
+    if (!run) {
+      run = { from: i, pts: [] };
+      runs.push(run);
+    }
+    run.pts.push(p);
+  });
+  return runs;
+}
+function linePath(pts, stepped = false) {
+  if (stepped) return steppedPath(pts);
+  if (pts.length > STRAIGHT_UP_TO) return smoothPath(pts);
+  const f = (n) => +n.toFixed(1);
+  return pts.map(([x, y], i) => `${i ? "L" : "M"}${f(x)},${f(y)}`).join("");
+}
+function steppedPath(pts) {
+  if (!pts.length) return "";
+  const f = (n) => +n.toFixed(1);
+  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
+  for (let i = 1; i < pts.length; i++) d += `L${f(pts[i][0])},${f(pts[i - 1][1])}L${f(pts[i][0])},${f(pts[i][1])}`;
+  return d;
+}
+function smoothPath(pts) {
+  if (!pts.length) return "";
+  const f = (n) => +n.toFixed(1);
+  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
+    d += ` C${f(p1[0] + (p2[0] - p0[0]) / 6)},${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)},${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])},${f(p2[1])}`;
+  }
+  return d;
+}
+function spreadLabels(ys, gap2 = 14, bottom = Infinity) {
+  const order = ys.map((_, i) => i).sort((a, b) => ys[a] - ys[b]);
+  const placed = order.map((i) => ys[i]);
+  for (let k = 1; k < placed.length; k++) placed[k] = Math.max(placed[k], placed[k - 1] + gap2);
+  if (placed.length && placed[placed.length - 1] > bottom) {
+    placed[placed.length - 1] = bottom;
+    for (let k = placed.length - 2; k >= 0; k--) placed[k] = Math.min(placed[k], placed[k + 1] - gap2);
+  }
+  const out = new Array(ys.length);
+  order.forEach((i, k) => out[i] = placed[k]);
+  return out;
+}
+function niceTicks(lo, hi, steps = 3) {
+  if (lo === hi) [lo, hi] = [lo - 1, hi + 1];
+  const raw = (hi - lo) / steps;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  const step = power * ([1, 2, 2.5, 5].find((f) => raw / power <= f) ?? 10);
+  const ticks = [];
+  for (let k = Math.floor(lo / step); k <= Math.ceil(hi / step); k++) ticks.push(+(k * step).toFixed(10));
+  return ticks;
 }
 
 // src/blocks/chart/chartData.ts
@@ -1405,7 +1784,7 @@ function missingLabels(spec) {
   return spec.x.filter((_, i) => spec.series.every((s) => s.data[i] === null || s.data[i] === void 0)).map(String);
 }
 function chartScales(spec, bands) {
-  if (spec.type === "scatter") {
+  if (spec.type === "scatter" && spec.series.some((s) => s.points?.length)) {
     const drawn2 = scatterPoints(spec.series);
     return {
       left: scaleFor(drawn2.map((p) => p.y), false),
@@ -1822,96 +2201,7 @@ function tryParse(formula) {
 }
 
 // src/blocks/chart/Chart.tsx
-import { useId, useMemo as useMemo5, useRef as useRef9, useState as useState11 } from "react";
-
-// src/blocks/chart/geometry.ts
-function textWidth(text, size = 11) {
-  return text.length * size * 0.6;
-}
-function xLabelsShown(n, step, minGap) {
-  if (n <= 1 || step <= 0) return [0];
-  const every = Math.max(1, Math.ceil(minGap / step));
-  const shown = [];
-  for (let i = 0; i < n; i += every) shown.push(i);
-  return shown;
-}
-var MAX_SLOT = 96;
-var MIN_BAR = 14;
-var MAX_BAR = 56;
-function columnLayout(plotWidth, n, seriesCount) {
-  const slot = Math.min(plotWidth / Math.max(n, 1), MAX_SLOT);
-  const wanted = Math.min(Math.max(slot * 0.6 / seriesCount, MIN_BAR), MAX_BAR);
-  const bar = Math.min(wanted, slot * 0.9 / seriesCount);
-  return { slot, bar, start: (plotWidth - slot * n) / 2 };
-}
-function barPath(x, width, base, end, radius = 4) {
-  const f = (n) => +n.toFixed(1);
-  const r = Math.min(radius, width / 2, Math.abs(base - end));
-  const toward = end < base ? 1 : -1;
-  const x2 = x + width;
-  return `M${f(x)},${f(base)}V${f(end + toward * r)}Q${f(x)},${f(end)} ${f(x + r)},${f(end)}H${f(x2 - r)}Q${f(x2)},${f(end)} ${f(x2)},${f(end + toward * r)}V${f(base)}Z`;
-}
-var STRAIGHT_UP_TO = 12;
-function lineRuns(pts) {
-  const runs = [];
-  let run = null;
-  pts.forEach((p, i) => {
-    if (p === null) {
-      run = null;
-      return;
-    }
-    if (!run) {
-      run = { from: i, pts: [] };
-      runs.push(run);
-    }
-    run.pts.push(p);
-  });
-  return runs;
-}
-function linePath(pts, stepped = false) {
-  if (stepped) return steppedPath(pts);
-  if (pts.length > STRAIGHT_UP_TO) return smoothPath(pts);
-  const f = (n) => +n.toFixed(1);
-  return pts.map(([x, y], i) => `${i ? "L" : "M"}${f(x)},${f(y)}`).join("");
-}
-function steppedPath(pts) {
-  if (!pts.length) return "";
-  const f = (n) => +n.toFixed(1);
-  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
-  for (let i = 1; i < pts.length; i++) d += `L${f(pts[i][0])},${f(pts[i - 1][1])}L${f(pts[i][0])},${f(pts[i][1])}`;
-  return d;
-}
-function smoothPath(pts) {
-  if (!pts.length) return "";
-  const f = (n) => +n.toFixed(1);
-  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
-    d += ` C${f(p1[0] + (p2[0] - p0[0]) / 6)},${f(p1[1] + (p2[1] - p0[1]) / 6)} ${f(p2[0] - (p3[0] - p1[0]) / 6)},${f(p2[1] - (p3[1] - p1[1]) / 6)} ${f(p2[0])},${f(p2[1])}`;
-  }
-  return d;
-}
-function spreadLabels(ys, gap2 = 14, bottom = Infinity) {
-  const order = ys.map((_, i) => i).sort((a, b) => ys[a] - ys[b]);
-  const placed = order.map((i) => ys[i]);
-  for (let k = 1; k < placed.length; k++) placed[k] = Math.max(placed[k], placed[k - 1] + gap2);
-  if (placed.length && placed[placed.length - 1] > bottom) {
-    placed[placed.length - 1] = bottom;
-    for (let k = placed.length - 2; k >= 0; k--) placed[k] = Math.min(placed[k], placed[k + 1] - gap2);
-  }
-  const out = new Array(ys.length);
-  order.forEach((i, k) => out[i] = placed[k]);
-  return out;
-}
-function niceTicks(lo, hi, steps = 3) {
-  if (lo === hi) [lo, hi] = [lo - 1, hi + 1];
-  const raw = (hi - lo) / steps;
-  const power = 10 ** Math.floor(Math.log10(raw));
-  const step = power * ([1, 2, 2.5, 5].find((f) => raw / power <= f) ?? 10);
-  const ticks = [];
-  for (let k = Math.floor(lo / step); k <= Math.ceil(hi / step); k++) ticks.push(+(k * step).toFixed(10));
-  return ticks;
-}
+import { useId, useMemo as useMemo5, useRef as useRef9, useState as useState12 } from "react";
 
 // src/blocks/chart/layout.ts
 var COLUMNS_H = 210;
@@ -1941,6 +2231,11 @@ function valueColour(spec, k, v) {
   return v >= start ? "var(--hb-good)" : "var(--hb-warn)";
 }
 var unitOf = (spec, s) => s.unit ?? spec.unit;
+function numericX(x) {
+  if (!x.length || x.some((v) => String(v).trim() === "")) return null;
+  const vals = x.map((v) => typeof v === "number" ? v : Number(String(v).trim()));
+  return vals.some((v) => !Number.isFinite(v)) ? null : vals;
+}
 function xyLayout(spec, width, scales) {
   const n = spec.x.length;
   const slotted = spec.type === "bar" || spec.type === "stacked" || spec.type === "combo" || spec.type === "histogram" || spec.type === "range";
@@ -1957,9 +2252,12 @@ function xyLayout(spec, width, scales) {
   const endRoom = endTexts.length ? Math.min(110, 14 + Math.max(...endTexts.map((e) => textWidth(e.text, 11.5)))) : 0;
   const right = width - (endRoom || (slotted ? 4 : SIDE));
   const plotWidth = right - left;
+  const xValues = spec.type === "scatter" ? numericX(spec.x) : null;
+  const xLo = xValues ? Math.min(...xValues) : 0;
+  const xHi = xValues ? Math.max(...xValues) : 1;
   const perSlot = spec.type === "bar" ? spec.series.length : 1;
   const columns = columnLayout(plotWidth, n, perSlot);
-  const xAt = (i) => slotted ? left + columns.start + columns.slot * (i + 0.5) : left + (n === 1 ? plotWidth / 2 : plotWidth * i / (n - 1));
+  const xAt = (i) => slotted ? left + columns.start + columns.slot * (i + 0.5) : xValues ? left + (n === 1 || xHi === xLo ? plotWidth / 2 : plotWidth * (xValues[i] - xLo) / (xHi - xLo)) : left + (n === 1 ? plotWidth / 2 : plotWidth * i / (n - 1));
   const step = slotted ? columns.slot : n > 1 ? plotWidth / (n - 1) : 0;
   const valueLabels = (spec.type === "bar" || spec.type === "histogram") && n * perSlot <= MAX_VALUE_LABELS && spec.series.every((s) => s.data.every((v) => v === null || textWidth(fmt(v, unitOf(spec, s)), 11.5) <= columns.slot / perSlot));
   const top = TOP + (valueLabels ? VALUE_ROOM : 0) + yRoom;
@@ -2045,17 +2343,17 @@ function lineEndTexts(spec) {
 function xyTip(spec, i, layout) {
   if (spec.type === "histogram") return binTip(spec, i, layout);
   if (spec.type === "range") return spanTip(spec, i, layout);
-  const rows = [];
+  const rows2 = [];
   let y = layout.base;
   let pile = 0;
   spec.series.forEach((s, k) => {
     const v = s.data[i] ?? null;
     if (v === null) return;
-    rows.push({ colour: valueColour(spec, k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf(spec, s), { full: true }) });
+    rows2.push({ colour: valueColour(spec, k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf(spec, s), { full: true }) });
     pile += Math.max(v, 0);
     y = Math.min(y, layout.yOf(s)(spec.type === "stacked" || spec.type === "area" ? pile : v));
   });
-  return { x: layout.xAt(i), y, title: String(spec.x[i]), rows, note: rows.length ? tipNote(spec, i) : "no data" };
+  return { x: layout.xAt(i), y, title: String(spec.x[i]), rows: rows2, note: rows2.length ? tipNote(spec, i) : "no data" };
 }
 function tipNote(spec, i) {
   if (spec.series.length !== 1 || spec.type !== "line") return void 0;
@@ -2163,12 +2461,12 @@ function waterfallTip(spec, i, layout) {
 function binTip(spec, i, layout) {
   const s = spec.series[0];
   const v = s.data[i] ?? null;
-  const rows = v === null ? [] : [{ colour: partColour(0), name: s.name ?? "Count", value: fmt(v, unitOf(spec, s), { full: true }) }];
+  const rows2 = v === null ? [] : [{ colour: partColour(0), name: s.name ?? "Count", value: fmt(v, unitOf(spec, s), { full: true }) }];
   return {
     x: layout.xAt(i),
     y: v === null ? layout.base : layout.yAt(v),
     title: String(spec.x[i]),
-    rows,
+    rows: rows2,
     note: v === null ? "not counted" : void 0
   };
 }
@@ -2177,13 +2475,13 @@ function spanTip(spec, i, layout) {
   const span = s.span?.[i] ?? { low: null, high: null, now: null };
   const unit = unitOf(spec, s);
   const band = span.low !== null && span.high !== null;
-  const rows = band ? [{ colour: partColour(0), name: s.name ?? "Range", value: fmtSpan(span.low, span.high, unit, { full: true }) }] : [];
+  const rows2 = band ? [{ colour: partColour(0), name: s.name ?? "Range", value: fmtSpan(span.low, span.high, unit, { full: true }) }] : [];
   const ys = [span.high, span.now].flatMap((v) => v === null ? [] : [layout.yAt(v)]);
   return {
     x: layout.xAt(i),
     y: ys.length ? Math.min(...ys) : layout.base,
     title: String(spec.x[i]),
-    rows,
+    rows: rows2,
     note: spanNote(span, unit)
   };
 }
@@ -2197,10 +2495,10 @@ function spanNote(span, unit) {
 }
 
 // src/blocks/chart/useWidth.ts
-import { useLayoutEffect, useState as useState4 } from "react";
+import { useLayoutEffect, useState as useState5 } from "react";
 var UNMEASURED_WIDTH = 560;
 function useWidth(ref) {
-  const [width, setWidth] = useState4(0);
+  const [width, setWidth] = useState5(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -2215,15 +2513,15 @@ function useWidth(ref) {
 }
 
 // src/blocks/chart/pick.ts
-function stepPick(at2, key, n, rows = false) {
-  const next = key === "ArrowRight" || rows && key === "ArrowDown";
-  const back = key === "ArrowLeft" || rows && key === "ArrowUp";
+function stepPick(at2, key, n, rows2 = false) {
+  const next = key === "ArrowRight" || rows2 && key === "ArrowDown";
+  const back = key === "ArrowLeft" || rows2 && key === "ArrowUp";
   if (key === "Escape") return null;
   if (next) return at2 === null ? 0 : Math.min(n - 1, at2 + 1);
   if (back) return at2 === null ? n - 1 : Math.max(0, at2 - 1);
   return void 0;
 }
-function pickKeys(n, at2, pick, rows = false, activate) {
+function pickKeys(n, at2, pick, rows2 = false, activate) {
   return {
     tabIndex: 0,
     onKeyDown: (e) => {
@@ -2232,7 +2530,7 @@ function pickKeys(n, at2, pick, rows = false, activate) {
         activate();
         return;
       }
-      const next = stepPick(at2, e.key, n, rows);
+      const next = stepPick(at2, e.key, n, rows2);
       if (next === void 0) return;
       e.preventDefault();
       pick(next);
@@ -2244,7 +2542,7 @@ function pickKeys(n, at2, pick, rows = false, activate) {
 }
 
 // src/blocks/chart/ChartTip.tsx
-import { useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState5 } from "react";
+import { useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState6 } from "react";
 import { Fragment as Fragment2, jsx as jsx6, jsxs as jsxs3 } from "react/jsx-runtime";
 var GAP = 12;
 function tipPlace(x, y, tipWidth, tipHeight, boxWidth) {
@@ -2256,7 +2554,7 @@ function tipPlace(x, y, tipWidth, tipHeight, boxWidth) {
 }
 function ChartTip({ tip }) {
   const card = useRef2(null);
-  const [kept, setKept] = useState5(tip);
+  const [kept, setKept] = useState6(tip);
   if (tip && tip !== kept) setKept(tip);
   const shown = tip ?? kept;
   useLayoutEffect2(() => {
@@ -2628,7 +2926,7 @@ function Area({ bands, layout, colour }) {
 }
 
 // src/blocks/chart/HBarChart.tsx
-import { Fragment as Fragment3, useRef as useRef4, useState as useState6 } from "react";
+import { Fragment as Fragment3, useRef as useRef4, useState as useState7 } from "react";
 
 // src/blocks/chart/hbarLayout.ts
 function hbarSpan(spec) {
@@ -2646,9 +2944,9 @@ function hbarBarOf(v, span, zeroAt) {
 // src/blocks/chart/HBarChart.tsx
 import { Fragment as Fragment4, jsx as jsx12, jsxs as jsxs9 } from "react/jsx-runtime";
 function HBarChart({ spec }) {
-  const [tip, setTip] = useState6(null);
-  const [picked, setPicked] = useState6(null);
-  const [drill, setDrill] = useState6(null);
+  const [tip, setTip] = useState7(null);
+  const [picked, setPicked] = useState7(null);
+  const [drill, setDrill] = useState7(null);
   const box = useRef4(null);
   const grid = useRef4(null);
   const tracks = useRef4([]);
@@ -2662,13 +2960,13 @@ function HBarChart({ spec }) {
   const unitOf3 = (k) => spec.series[k].unit ?? spec.unit;
   const barOf = (v) => hbarBarOf(v, span, zeroAt);
   function rowsAt(i) {
-    const rows = [];
+    const rows2 = [];
     spec.series.forEach((s, k) => {
       const v = s.data[i] ?? null;
       if (v === null) return;
-      rows.push({ colour: colourOf3(k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf3(k), { full: true }) });
+      rows2.push({ colour: colourOf3(k, v), name: seriesName(spec.series, k), value: fmt(v, unitOf3(k), { full: true }) });
     });
-    return rows;
+    return rows2;
   }
   function pick(i) {
     setPicked(i);
@@ -2860,21 +3158,21 @@ function radarLayout(spec, W) {
 }
 function paretoLayout(spec, W) {
   const data = spec.series[0]?.data ?? [];
-  const rows = spec.x.map((label2, i) => ({ src: i, label: String(label2), v: data[i] })).filter((d) => typeof d.v === "number" && d.v > 0).sort((a, b) => b.v - a.v);
-  const total = rows.reduce((s, d) => s + d.v, 0);
-  const ticks = niceTicks(0, rows[0]?.v ?? 1, 4);
+  const rows2 = spec.x.map((label2, i) => ({ src: i, label: String(label2), v: data[i] })).filter((d) => typeof d.v === "number" && d.v > 0).sort((a, b) => b.v - a.v);
+  const total = rows2.reduce((s, d) => s + d.v, 0);
+  const ticks = niceTicks(0, rows2[0]?.v ?? 1, 4);
   const axisMax = ticks[ticks.length - 1];
   const unit = unitOf2(spec);
   const left = Math.round(widest(ticks.map((t) => fmt(t, unit)))) + TICK_GAP + 6;
   const right = W - 44, top = 22, H = clamp(Math.round(spec.height ?? 280), 200, 480), base = H - 36;
-  const n = Math.max(rows.length, 1);
+  const n = Math.max(rows2.length, 1);
   const slot = (right - left) / n;
   const yAt = (v) => base - v / axisMax * (base - top);
   const cumAt = (c) => base - c * (base - top);
-  const longest = widest(rows.map((r) => r.label));
+  const longest = widest(rows2.map((r) => r.label));
   const every = slot >= Math.min(longest, 96) ? 1 : Math.ceil(56 / slot);
   let running = 0;
-  const items = rows.map((r, i) => {
+  const items = rows2.map((r, i) => {
     running += r.v;
     const cum = total > 0 ? running / total : 0;
     return {
@@ -2939,22 +3237,22 @@ var isNumeric = (x) => typeof x === "number" || typeof x === "string" && x.trim(
 function bubbleLayout(spec, W) {
   const ys = spec.series[0]?.data ?? [];
   const sizes = spec.series[1]?.data ?? [];
-  const numericX = spec.x.length > 0 && spec.x.every(isNumeric);
-  const rows = spec.x.map((x, i) => ({ i, x: numericX ? Number(x) : i, y: ys[i], s: sizes[i] })).filter((p) => typeof p.y === "number" && isFinite(p.y));
+  const numericX2 = spec.x.length > 0 && spec.x.every(isNumeric);
+  const rows2 = spec.x.map((x, i) => ({ i, x: numericX2 ? Number(x) : i, y: ys[i], s: sizes[i] })).filter((p) => typeof p.y === "number" && isFinite(p.y));
   const unit = unitOf2(spec);
-  const yTicksAll = niceTicks(Math.min(...rows.map((d) => d.y), 0), Math.max(...rows.map((d) => d.y), 1), 4);
+  const yTicksAll = niceTicks(Math.min(...rows2.map((d) => d.y), 0), Math.max(...rows2.map((d) => d.y), 1), 4);
   const left = Math.round(widest(yTicksAll.map((t) => fmt(t, unit)))) + TICK_GAP + 8;
   const right = W - 10, top = 20, H = clamp(Math.round(spec.height ?? W * 0.55), 260, 440), base = H - 34;
   const rMax = clamp(W * 0.05, 14, 28), rMin = 5;
-  const sizeMax = Math.max(1, ...rows.map((d) => typeof d.s === "number" ? d.s : 0));
-  const xLo = Math.min(...rows.map((d) => d.x)), xHi = Math.max(...rows.map((d) => d.x));
-  const yLo = Math.min(...rows.map((d) => d.y)), yHi = Math.max(...rows.map((d) => d.y));
+  const sizeMax = Math.max(1, ...rows2.map((d) => typeof d.s === "number" ? d.s : 0));
+  const xLo = Math.min(...rows2.map((d) => d.x)), xHi = Math.max(...rows2.map((d) => d.x));
+  const yLo = Math.min(...rows2.map((d) => d.y)), yHi = Math.max(...rows2.map((d) => d.y));
   const xAt = (v) => xHi === xLo ? (left + right) / 2 : left + rMax + (v - xLo) / (xHi - xLo) * (right - left - 2 * rMax);
   const yAt = (v) => yHi === yLo ? (top + base) / 2 : base - rMax - (v - yLo) / (yHi - yLo) * (base - top - 2 * rMax);
   const r = (s) => typeof s === "number" && s > 0 ? rMin + Math.sqrt(s / sizeMax) * (rMax - rMin) : 6;
-  const biggest = new Set(rows.slice().sort((a, b) => (b.s ?? 0) - (a.s ?? 0)).slice(0, 8).map((d) => d.i));
-  const dots = rows.map((d) => {
-    const name = spec.labels?.[d.i] || (numericX ? void 0 : String(spec.x[d.i]));
+  const biggest = new Set(rows2.slice().sort((a, b) => (b.s ?? 0) - (a.s ?? 0)).slice(0, 8).map((d) => d.i));
+  const dots = rows2.map((d) => {
+    const name = spec.labels?.[d.i] || (numericX2 ? void 0 : String(spec.x[d.i]));
     return {
       i: d.i,
       x: d.x,
@@ -2964,16 +3262,16 @@ function bubbleLayout(spec, W) {
       cy: yAt(d.y),
       r: r(d.s ?? null),
       name,
-      showName: !!name && (rows.length <= 12 || biggest.has(d.i))
+      showName: !!name && (rows2.length <= 12 || biggest.has(d.i))
     };
   });
   const within = (ticks, lo, hi) => {
     const inside2 = ticks.filter((t) => t >= lo && t <= hi);
     return inside2.length >= 2 ? inside2 : [lo, hi];
   };
-  const xTicks = numericX ? within(niceTicks(xLo, xHi, 4), xLo, xHi).map((v) => ({ text: fmt(v), x: xAt(v) })) : dots.filter((_, k, all) => k % Math.max(1, Math.ceil(64 / ((right - left) / Math.max(all.length, 1)))) === 0).map((d) => ({ text: clip(String(spec.x[d.i]), 72), x: d.cx }));
+  const xTicks = numericX2 ? within(niceTicks(xLo, xHi, 4), xLo, xHi).map((v) => ({ text: fmt(v), x: xAt(v) })) : dots.filter((_, k, all) => k % Math.max(1, Math.ceil(64 / ((right - left) / Math.max(all.length, 1)))) === 0).map((d) => ({ text: clip(String(spec.x[d.i]), 72), x: d.cx }));
   const yTicks = within(niceTicks(yLo, yHi, 4), yLo, yHi).map((v) => ({ v, y: yAt(v), text: fmt(v, unit) }));
-  return { W, H, left, right, top, base, rMax, numericX, dots, xTicks, yTicks };
+  return { W, H, left, right, top, base, rMax, numericX: numericX2, dots, xTicks, yTicks };
 }
 function quantile(sorted, q) {
   if (!sorted.length) return 0;
@@ -3007,21 +3305,21 @@ function boxLayout(spec, W) {
 }
 function funnelLayout(spec, W) {
   const data = spec.series[0]?.data ?? [];
-  const rows = spec.x.map((label2, i) => ({ src: i, label: String(label2), v: data[i] })).filter((r) => typeof r.v === "number" && r.v >= 0);
-  const max = Math.max(1, ...rows.map((r) => r.v));
-  const labelW = Math.round(clamp(widest(rows.map((r) => r.label)) + 4, 56, W * 0.3));
+  const rows2 = spec.x.map((label2, i) => ({ src: i, label: String(label2), v: data[i] })).filter((r) => typeof r.v === "number" && r.v >= 0);
+  const max = Math.max(1, ...rows2.map((r) => r.v));
+  const labelW = Math.round(clamp(widest(rows2.map((r) => r.label)) + 4, 56, W * 0.3));
   const x0 = labelW + 12, x1 = W - 56, trackW = Math.max(x1 - x0, 40), centre = x0 + trackW / 2;
   const rowH = 38, barH = 26;
   const unit = unitOf2(spec);
   return {
     W,
-    H: rows.length * rowH + 8,
+    H: rows2.length * rowH + 8,
     labelW,
     convX: W - 4,
     rowH,
     barH,
-    rows: rows.map((r, i) => {
-      const prev = i > 0 ? rows[i - 1].v : r.v;
+    rows: rows2.map((r, i) => {
+      const prev = i > 0 ? rows2[i - 1].v : r.v;
       const w = Math.max(4, r.v / max * trackW);
       const valueText2 = fmt(r.v, unit);
       return {
@@ -3030,7 +3328,7 @@ function funnelLayout(spec, W) {
         text: clip(r.label, labelW),
         v: r.v,
         conv: i > 0 && prev > 0 ? Math.round(r.v / prev * 100) : null,
-        ofFirst: rows[0].v > 0 ? r.v / rows[0].v : null,
+        ofFirst: rows2[0].v > 0 ? r.v / rows2[0].v : null,
         y: 4 + i * rowH,
         x: centre - w / 2,
         w,
@@ -3057,7 +3355,7 @@ function bulletLayout(spec, W) {
   const x0 = labelW + 12, x1 = Math.max(W - valueW - 12, x0 + 40);
   const at2 = (v) => x0 + clamp(v, 0, axisMax) / axisMax * (x1 - x0);
   const rowH = 36;
-  const rows = spec.x.map((label2, i) => {
+  const rows2 = spec.x.map((label2, i) => {
     const v = typeof actual[i] === "number" && isFinite(actual[i]) ? actual[i] : null;
     const t = typeof targets[i] === "number" && isFinite(targets[i]) ? targets[i] : null;
     return {
@@ -3075,7 +3373,7 @@ function bulletLayout(spec, W) {
     };
   });
   const bands = bandEnds.map((b, k) => ({ from: k === 0 ? 0 : bandEnds[k - 1], to: b })).filter((b) => b.to > b.from);
-  const axisY = 4 + rows.length * rowH + 10;
+  const axisY = 4 + rows2.length * rowH + 10;
   return {
     W,
     H: axisY + 10,
@@ -3084,7 +3382,7 @@ function bulletLayout(spec, W) {
     labelW,
     valueW,
     rowH,
-    rows,
+    rows: rows2,
     bands: bands.map((b) => ({ from: at2(b.from), to: at2(b.to) })),
     ticks: niceTop.map((v) => ({ text: fmt(v, unit), x: at2(v) })),
     axisY
@@ -3165,14 +3463,14 @@ function treemapLayout(spec, W) {
 }
 
 // src/blocks/chart/StatFrame.tsx
-import { useMemo as useMemo2, useRef as useRef5, useState as useState7 } from "react";
+import { useMemo as useMemo2, useRef as useRef5, useState as useState8 } from "react";
 import { Fragment as Fragment5, jsx as jsx13, jsxs as jsxs10 } from "react/jsx-runtime";
 function useStatFrame(spec, build) {
   const plot = useRef5(null);
   const svg = useRef5(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState7(null);
-  const [drill, setDrill] = useState7(null);
+  const [hover, setHover] = useState8(null);
+  const [drill, setDrill] = useState8(null);
   const down = useRef5(null);
   const p = useMemo2(() => build(width), [spec, width]);
   const at2 = (e) => {
@@ -3930,7 +4228,7 @@ function Treemap({ spec }) {
 }
 
 // src/blocks/chart/PieChart.tsx
-import { useRef as useRef6, useState as useState8 } from "react";
+import { useRef as useRef6, useState as useState9 } from "react";
 import { Fragment as Fragment6, jsx as jsx23, jsxs as jsxs20 } from "react/jsx-runtime";
 var BOX = 168;
 var C = BOX / 2;
@@ -3959,9 +4257,9 @@ function sliceColour(label2, i) {
   return partColour(i);
 }
 function PieChart({ spec }) {
-  const [picked, setPicked] = useState8(null);
-  const [tip, setTip] = useState8(null);
-  const [drill, setDrill] = useState8(null);
+  const [picked, setPicked] = useState9(null);
+  const [tip, setTip] = useState9(null);
+  const [drill, setDrill] = useState9(null);
   const svg = useRef6(null);
   const box = spec.height ?? BOX;
   const scale = box / BOX;
@@ -4079,15 +4377,15 @@ function PieChart({ spec }) {
 }
 
 // src/blocks/chart/ScatterChart.tsx
-import { useMemo as useMemo3, useRef as useRef7, useState as useState9 } from "react";
+import { useMemo as useMemo3, useRef as useRef7, useState as useState10 } from "react";
 import { Fragment as Fragment7, jsx as jsx24, jsxs as jsxs21 } from "react/jsx-runtime";
 var PICK_RADIUS = 28;
 function ScatterChart({ spec }) {
   const plot = useRef7(null);
   const svg = useRef7(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState9(null);
-  const [drill, setDrill] = useState9(null);
+  const [hover, setHover] = useState10(null);
+  const [drill, setDrill] = useState10(null);
   const down = useRef7(null);
   const scales = useMemo3(() => chartScales(spec, null), [spec]);
   const layout = useMemo3(() => scatterLayout(spec, width, scales), [spec, width, scales]);
@@ -4207,14 +4505,14 @@ function nameOf(spec, layout) {
 }
 
 // src/blocks/chart/WaterfallChart.tsx
-import { useMemo as useMemo4, useRef as useRef8, useState as useState10 } from "react";
+import { useMemo as useMemo4, useRef as useRef8, useState as useState11 } from "react";
 import { Fragment as Fragment8, jsx as jsx25, jsxs as jsxs22 } from "react/jsx-runtime";
 function WaterfallChart({ spec }) {
   const plot = useRef8(null);
   const svg = useRef8(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState10(null);
-  const [drill, setDrill] = useState10(null);
+  const [hover, setHover] = useState11(null);
+  const [drill, setDrill] = useState11(null);
   const down = useRef8(null);
   const layout = useMemo4(() => waterfallLayout(spec, width), [spec, width]);
   const tip = hover === null || !layout.bars[hover] ? null : waterfallTip(spec, hover, layout);
@@ -4380,8 +4678,8 @@ function XYChart({ spec }) {
   const plot = useRef9(null);
   const svg = useRef9(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState11(null);
-  const [drill, setDrill] = useState11(null);
+  const [hover, setHover] = useState12(null);
+  const [drill, setDrill] = useState12(null);
   const down = useRef9(null);
   const gid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const n = spec.x.length;
@@ -5134,7 +5432,7 @@ function readWeather(raw, here) {
 }
 
 // src/blocks/widget/Widget.tsx
-import { Fragment as Fragment10, useContext as useContext7, useId as useId3, useMemo as useMemo8, useState as useState14 } from "react";
+import { Fragment as Fragment10, useContext as useContext7, useId as useId3, useMemo as useMemo8, useState as useState15 } from "react";
 
 // src/blocks/kpis/Kpis.tsx
 import { jsx as jsx33, jsxs as jsxs30 } from "react/jsx-runtime";
@@ -5235,10 +5533,10 @@ function Source({ text, url, title, items }) {
 }
 
 // src/blocks/table/Table.tsx
-import { useState as useState13 } from "react";
+import { useState as useState14 } from "react";
 
 // src/blocks/table/StructuredTable.tsx
-import { useContext as useContext6, useMemo as useMemo7, useRef as useRef10, useState as useState12 } from "react";
+import { useContext as useContext6, useMemo as useMemo7, useRef as useRef10, useState as useState13 } from "react";
 
 // src/blocks/table/sort.ts
 var GAP2 = "\u2013";
@@ -5252,13 +5550,13 @@ function cellNumber(cell) {
   const n = Number(m[2]);
   return m[1] === "-" ? -n : n;
 }
-function sortedOrder(rows, sort) {
-  const order = rows.map((_, i) => i);
+function sortedOrder(rows2, sort) {
+  const order = rows2.map((_, i) => i);
   if (!sort) return order;
   const sign = sort.direction === "up" ? 1 : -1;
   return order.sort((a, b) => {
-    const left = rows[a][sort.column] ?? "";
-    const right = rows[b][sort.column] ?? "";
+    const left = rows2[a][sort.column] ?? "";
+    const right = rows2[b][sort.column] ?? "";
     if (isBlank(left) || isBlank(right)) return blanksLast(left, right);
     return sign * compareCells(left, right);
   });
@@ -5280,8 +5578,8 @@ function nextSort(sort, column) {
   if (sort.direction === "up") return { column, direction: "down" };
   return null;
 }
-function isNumberColumn(rows, column) {
-  const filled = rows.map((r) => r[column] ?? "").filter((cell) => !isBlank(cell));
+function isNumberColumn(rows2, column) {
+  const filled = rows2.map((r) => r[column] ?? "").filter((cell) => !isBlank(cell));
   return filled.length > 0 && filled.every((cell) => cellNumber(cell) !== null);
 }
 
@@ -5294,9 +5592,9 @@ function shownCell(cell, column) {
   if (column.kind === "number" || column.kind === "bar") return formatNumber(cell.value);
   return cell.text;
 }
-function isChangeColumn(rows, column) {
-  if (!isNumberColumn(rows, column) || !rows.some((r) => /^[-+−]/.test(r[column] ?? ""))) return false;
-  const filled = rows.map((r) => (r[column] ?? "").trim()).filter((cell) => !isBlank(cell));
+function isChangeColumn(rows2, column) {
+  if (!isNumberColumn(rows2, column) || !rows2.some((r) => /^[-+−]/.test(r[column] ?? ""))) return false;
+  const filled = rows2.map((r) => (r[column] ?? "").trim()).filter((cell) => !isBlank(cell));
   const allPercent = filled.every((cell) => cell.endsWith("%"));
   const allSigned = filled.every((cell) => /^[-+−]/.test(cell) || cellNumber(cell) === 0);
   return allPercent || allSigned;
@@ -5350,14 +5648,14 @@ function rowKey(row, columns) {
     row.sources.map((source) => [source.label, source.url ?? null])
   ]);
 }
-function livePicks(rows, columns, picked) {
+function livePicks(rows2, columns, picked) {
   if (!picked.length) return picked;
-  const present = new Set(rows.map((row) => rowKey(row, columns)));
+  const present = new Set(rows2.map((row) => rowKey(row, columns)));
   return picked.filter((key) => present.has(key));
 }
-function selectedRows(rows, columns, picked) {
+function selectedRows(rows2, columns, picked) {
   const wanted = new Set(picked);
-  return rows.filter((row) => wanted.has(rowKey(row, columns)));
+  return rows2.filter((row) => wanted.has(rowKey(row, columns)));
 }
 function rowLine(row, columns) {
   const labels2 = row.sources.map((source) => source.label).join(", ");
@@ -5366,8 +5664,8 @@ function rowLine(row, columns) {
   if (!sourcesColumn && labels2) cells.push(`[${labels2}]`);
   return cells.join(" | ");
 }
-function pickedMessage(caption2, columns, rows, picked) {
-  const chosen = selectedRows(rows, columns, picked);
+function pickedMessage(caption2, columns, rows2, picked) {
+  const chosen = selectedRows(rows2, columns, picked);
   return [
     `${caption2 ? `${caption2}:` : "Table:"}`,
     columns.map((column) => column.label).join(" | "),
@@ -5378,8 +5676,8 @@ function pickedMessage(caption2, columns, rows, picked) {
 // src/blocks/table/StructuredTable.tsx
 import { jsx as jsx35, jsxs as jsxs32 } from "react/jsx-runtime";
 var PAGE = 10;
-function aggregateValue(rows, a) {
-  const values = rows.map((r) => r.cells[a.column]?.value).filter((v) => v !== void 0);
+function aggregateValue(rows2, a) {
+  const values = rows2.map((r) => r.cells[a.column]?.value).filter((v) => v !== void 0);
   if (a.op === "count") return values.length;
   if (!values.length) return null;
   if (a.op === "sum") return values.reduce((s, v) => s + v, 0);
@@ -5393,36 +5691,36 @@ function aggregateLabel(op) {
 function sendLabel(chosen) {
   return chosen ? "Send" : "Select";
 }
-function StructuredTable({ caption: caption2, columns, rows, filterable, page, aggregates, interactive }) {
-  const [query, setQuery] = useState12("");
-  const [at2, setAt] = useState12(page);
-  const [picked, setPicked] = useState12([]);
-  const [answer, setAnswer] = useState12(null);
+function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, page, aggregates, interactive }) {
+  const [query, setQuery] = useState13("");
+  const [at2, setAt] = useState13(page);
+  const [picked, setPicked] = useState13([]);
+  const [answer, setAnswer] = useState13(null);
   const taps = useRef10(0);
   const { send } = useContext6(BlockActions);
-  const live = livePicks(rows, columns, picked);
+  const live = livePicks(rows2, columns, picked);
   if (live.length !== picked.length) setPicked(live);
   const searching = filterable || interactive;
   const filtered = useMemo7(() => {
-    if (!searching) return rows;
-    return rows.filter((row) => rowMatches(row, columns, query));
-  }, [rows, columns, query, searching]);
+    if (!searching) return rows2;
+    return rows2.filter((row) => rowMatches(row, columns, query));
+  }, [rows2, columns, query, searching]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
   const current = Math.min(at2, pages);
   const slice = filtered.slice((current - 1) * PAGE, current * PAGE);
   const rowKeys = useMemo7(() => {
     const seen = /* @__PURE__ */ new Map();
     const byRow = /* @__PURE__ */ new Map();
-    for (const row of rows) {
+    for (const row of rows2) {
       const base = rowKey(row, columns);
       const copy = seen.get(base) ?? 0;
       seen.set(base, copy + 1);
       byRow.set(row, `${base}#${copy}`);
     }
     return byRow;
-  }, [rows, columns]);
-  const chosen = selectedRows(rows, columns, picked);
-  const message = pickedMessage(caption2, columns, rows, picked);
+  }, [rows2, columns]);
+  const chosen = selectedRows(rows2, columns, picked);
+  const message = pickedMessage(caption2, columns, rows2, picked);
   const span = columns.length + (interactive ? 1 : 0);
   return /* @__PURE__ */ jsxs32("div", { className: `hb-card hb-table-card hb-table hb-table-structured${interactive ? " hb-table-interactive" : ""}`, children: [
     /* @__PURE__ */ jsxs32("table", { className: "hb-table-grid", children: [
@@ -5455,7 +5753,7 @@ function StructuredTable({ caption: caption2, columns, rows, filterable, page, a
                   "span",
                   {
                     className: "hb-table-bar-fill",
-                    style: { width: `${Math.min(100, Math.max(0, (row.cells[column.id]?.value ?? 0) / (column.max ?? Math.max(1, ...rows.map((r) => r.cells[column.id]?.value ?? 0))) * 100))}%` }
+                    style: { width: `${Math.min(100, Math.max(0, (row.cells[column.id]?.value ?? 0) / (column.max ?? Math.max(1, ...rows2.map((r) => r.cells[column.id]?.value ?? 0))) * 100))}%` }
                   }
                 ),
                 /* @__PURE__ */ jsx35("span", { className: "hb-table-bar-value", children: shownCell(row.cells[column.id], column) })
@@ -5484,6 +5782,7 @@ function StructuredTable({ caption: caption2, columns, rows, filterable, page, a
         "input",
         {
           type: "search",
+          className: "hb-table-filter",
           value: query,
           placeholder: "Filter rows",
           "aria-label": "Filter rows",
@@ -5524,7 +5823,7 @@ function StructuredTable({ caption: caption2, columns, rows, filterable, page, a
         /* @__PURE__ */ jsx35("button", { type: "button", disabled: current === pages, onClick: () => setAt(Math.min(pages, current + 1)), "aria-label": "Next page", children: "\u203A" })
       ] })
     ] }),
-    interactive && /* @__PURE__ */ jsx35("div", { className: "hb-table-status", role: "status", "aria-live": "polite", children: answer && answer.text === message ? SENT_WORDS[answer.where] : "" })
+    interactive && /* @__PURE__ */ jsx35("div", { className: "hb-table-status hb-table-sent", role: "status", "aria-live": "polite", children: answer && answer.text === message ? SENT_WORDS[answer.where] : "" })
   ] });
 }
 
@@ -5533,15 +5832,15 @@ import { jsx as jsx36, jsxs as jsxs33 } from "react/jsx-runtime";
 var MINI_BARS_FROM = 3;
 function Table(props) {
   if ("structured" in props && props.structured) return /* @__PURE__ */ jsx36(StructuredTable, { ...props });
-  const { columns, rows, highlight, caption: caption2 } = props;
-  const [sort, setSort] = useState13(null);
-  const order = sortedOrder(rows, sort);
+  const { columns, rows: rows2, highlight, caption: caption2 } = props;
+  const [sort, setSort] = useState14(null);
+  const order = sortedOrder(rows2, sort);
   const bestRow = highlight && "row" in highlight ? highlight.row : -1;
   const bestColumn = highlight && "column" in highlight ? highlight.column : -1;
-  const numeric = columns.map((_, c) => isNumberColumn(rows, c));
-  const change = columns.map((_, c) => isChangeColumn(rows, c));
-  const largest = columns.map((_, c) => change[c] ? largestChange(rows, c) : 0);
-  const withBars = rows.length >= MINI_BARS_FROM;
+  const numeric = columns.map((_, c) => isNumberColumn(rows2, c));
+  const change = columns.map((_, c) => isChangeColumn(rows2, c));
+  const largest = columns.map((_, c) => change[c] ? largestChange(rows2, c) : 0);
+  const withBars = rows2.length >= MINI_BARS_FROM;
   const cellClass = (c, text, extra = "") => [
     numeric[c] ? "hb-num" : "",
     c === 0 ? "hb-first" : "",
@@ -5558,8 +5857,8 @@ function Table(props) {
         c === bestColumn && /* @__PURE__ */ jsx36("span", { className: "hb-chip hb-chip-soft", children: "Best" })
       ] }) }, c)) }) }),
       /* @__PURE__ */ jsxs33("tbody", { children: [
-        !rows.length && /* @__PURE__ */ jsx36("tr", { children: /* @__PURE__ */ jsx36("td", { className: "hb-table-empty", colSpan: columns.length, children: "No rows to show." }) }),
-        order.map((r) => /* @__PURE__ */ jsx36("tr", { className: r === bestRow ? "hb-best" : void 0, children: rows[r].map((cell, c) => {
+        !rows2.length && /* @__PURE__ */ jsx36("tr", { children: /* @__PURE__ */ jsx36("td", { className: "hb-table-empty", colSpan: columns.length, children: "No rows to show." }) }),
+        order.map((r) => /* @__PURE__ */ jsx36("tr", { className: r === bestRow ? "hb-best" : void 0, children: rows2[r].map((cell, c) => {
           const big = bigNumber(cell);
           const direction = change[c] ? changeOf(cell) : null;
           const bar = change[c] && withBars ? cellNumber(cell) : null;
@@ -5580,8 +5879,8 @@ function MiniBar({ value, largest }) {
     /* @__PURE__ */ jsx36("span", { className: "hb-mini-bar", style: { left: `${left}%`, width: `${width}%` } })
   ] });
 }
-function largestChange(rows, column) {
-  return Math.max(0, ...rows.map((r) => Math.abs(cellNumber(r[column]) ?? 0)));
+function largestChange(rows2, column) {
+  return Math.max(0, ...rows2.map((r) => Math.abs(cellNumber(r[column]) ?? 0)));
 }
 function sortMark(sort, column) {
   if (!sort || sort.column !== column) return "\u2195";
@@ -6229,17 +6528,18 @@ function readAggregates(raw, columns, here) {
 }
 function readStructuredTable(raw, here, caption2) {
   const typedColumns = Array.isArray(raw.columns) && raw.columns.every((column) => isObject2(column) && plain(column.id, 40));
-  if (raw.interactive === true && !typedColumns) {
+  const legacyColumns = Array.isArray(raw.columns) && raw.columns.length > 0 && raw.columns.every((column) => !isObject2(column) && Boolean(plain(column, 40)));
+  if (raw.interactive === true && !typedColumns && !legacyColumns) {
     return here.drop("interactive needs a column object with an id for every column");
   }
-  if (raw.interactive === true) {
+  if (raw.interactive === true && typedColumns) {
     const ids = raw.columns.map((column) => plain(column.id, 40));
     if (new Set(ids).size !== ids.length) return here.drop("interactive needs a different id for every column");
   }
   const columns = readStructuredColumns(raw.columns, here.at("columns"));
   if (!columns.length) return here.drop("table needs columns");
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
-  const rows = [];
+  const rows2 = [];
   rawRows.slice(0, MAX_ROWS).forEach((row) => {
     const cells = {};
     let hasCell = false;
@@ -6259,17 +6559,17 @@ function readStructuredTable(raw, here, caption2) {
         hasCell = true;
       }
     });
-    if (hasCell || sources.length) rows.push({ cells, sources });
+    if (hasCell || sources.length) rows2.push({ cells, sources });
   });
   if (rawRows.length > MAX_ROWS) here.drop("table keeps 30 rows");
-  if (!rows.length) return here.drop("table needs at least one row");
+  if (!rows2.length) return here.drop("table needs at least one row");
   const page = num(raw.page);
   return clean({
     type: "table",
     caption: caption2,
     structured: true,
     columns,
-    rows,
+    rows: rows2,
     filterable: raw.filterable === true,
     interactive: raw.interactive === true,
     page: page !== null && page >= 1 && page <= 10 ? Math.floor(page) : 1,
@@ -6278,7 +6578,7 @@ function readStructuredTable(raw, here, caption2) {
 }
 function readTable(raw, here) {
   const caption2 = firstText([raw.caption, raw.title], 100);
-  const structured = Array.isArray(raw.columns) && raw.columns.some(isObject2) || raw.filterable === true || raw.page !== void 0 || Array.isArray(raw.aggregates);
+  const structured = Array.isArray(raw.columns) && raw.columns.some(isObject2) || raw.filterable === true || raw.page !== void 0 || Array.isArray(raw.aggregates) || raw.interactive === true;
   if (structured) return readStructuredTable(raw, here, caption2);
   const rawRows = firstList([raw.rows, raw.data]) ?? [];
   let columns = readColumns(firstList([raw.columns, raw.headers, raw.header]));
@@ -6294,13 +6594,13 @@ function readTable(raw, here) {
   }
   if (!columns.length) return here.drop("table needs columns");
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
-  const rows = [];
+  const rows2 = [];
   rowsToRead.forEach((row, i) => {
     const cells = readRow(row, columns, here.at("rows").at(i));
-    if (cells) rows.push(cells);
+    if (cells) rows2.push(cells);
   });
-  if (!rows.length) here.drop("table has no rows");
-  const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
+  if (!rows2.length) here.drop("table has no rows");
+  const kept = keepFirst(rows2, MAX_ROWS, here.at("rows"), "rows");
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
   return clean({ type: "table", columns, rows: kept, highlight, caption: caption2 });
 }
@@ -6335,13 +6635,13 @@ function cellText(v) {
   if (v === false) return "No";
   return textOrNumber(v, 120) ?? "";
 }
-function readHighlight(v, columns, rows, here) {
+function readHighlight(v, columns, rows2, here) {
   if (v === void 0 || v === null) return void 0;
   let found;
   if (num(v) !== null) {
     found = { row: v };
   } else if (typeof v === "string") {
-    found = highlightByName(v, columns, rows);
+    found = highlightByName(v, columns, rows2);
   } else if (typeof v === "object") {
     if (num(v.row) !== null) found = { row: v.row };
     const column = num(v.column) ?? num(v.col);
@@ -6351,16 +6651,16 @@ function readHighlight(v, columns, rows, here) {
     here.drop("highlight should be {row: n} or {column: n}");
     return void 0;
   }
-  const inRange = "row" in found ? isIndex(found.row, rows.length) : isIndex(found.column, columns.length);
+  const inRange = "row" in found ? isIndex(found.row, rows2.length) : isIndex(found.column, columns.length);
   if (!inRange) {
     here.drop("highlight is outside the table");
     return void 0;
   }
   return found;
 }
-function highlightByName(name, columns, rows) {
+function highlightByName(name, columns, rows2) {
   const wanted = str(name)?.toLowerCase();
-  const row = rows.findIndex((r) => r[0].toLowerCase() === wanted);
+  const row = rows2.findIndex((r) => r[0].toLowerCase() === wanted);
   if (row >= 0) return { row };
   const column = columns.findIndex((c) => c.toLowerCase() === wanted);
   if (column >= 0) return { column };
@@ -6810,9 +7110,9 @@ function bindingTarget(pointer, kind) {
     const cell = match[2];
     return {
       exists: (spec) => {
-        const rows = spec.rows;
-        if (!Array.isArray(rows)) return false;
-        const one = rows[row];
+        const rows2 = spec.rows;
+        if (!Array.isArray(rows2)) return false;
+        const one = rows2[row];
         if (Array.isArray(one)) return Number(cell) < one.length;
         return isObject3(one);
       }
@@ -6873,9 +7173,9 @@ function writeBinding(spec, segments, value) {
   if (head === "rows" && segments.length === 3) {
     const cell = value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean";
     if (!cell) return "not a table cell";
-    const rows = spec.rows;
-    if (!Array.isArray(rows)) return "the table has no rows";
-    const row = rows[Number(segments[1])];
+    const rows2 = spec.rows;
+    if (!Array.isArray(rows2)) return "the table has no rows";
+    const row = rows2[Number(segments[1])];
     if (Array.isArray(row)) {
       row[Number(segments[2])] = value;
       return null;
@@ -6939,7 +7239,7 @@ function Widget({ block }) {
 function WidgetState({ block }) {
   const { fill } = useContext7(BlockActions);
   const uid = `hb-widget-${useId3().replace(/[^A-Za-z0-9_-]/g, "")}`;
-  const [values, setValues] = useState14(() => initialState(block.state));
+  const [values, setValues] = useState15(() => initialState(block.state));
   const computed = useMemo8(() => evaluateComputed(block.computed, { data: block.data, state: values }), [block, values]);
   const resolve = (name) => Object.hasOwn(block.computed, name) ? { value: computed.values[name], error: computed.errors[name] ?? null } : void 0;
   const context = {
@@ -7251,14 +7551,14 @@ function Card2({ card, layout }) {
   ] });
 }
 function Facts({ card }) {
-  const rows = [
+  const rows2 = [
     ["owner", card.owner],
     ["milestone", card.milestone],
     ["trend", card.trend],
     ["budget", card.budget],
     ["ARR", card.arr]
   ];
-  const shown = rows.filter(([, v]) => v);
+  const shown = rows2.filter(([, v]) => v);
   if (!shown.length) return null;
   return /* @__PURE__ */ jsx38("dl", { className: "hb-card-facts", children: shown.map(([k, v]) => /* @__PURE__ */ jsxs35("div", { children: [
     /* @__PURE__ */ jsx38("dt", { children: k }),
@@ -7674,7 +7974,7 @@ function segmentName(item, on) {
   const sources = item.sourceIds?.length ? `, sources ${item.sourceIds.join(", ")}` : "";
   return `${item.text}, ${state}${sources}`;
 }
-function Checklist({ title, numbered, items, ticked, path, density }) {
+function Checklist({ title, numbered, items, ticked, path, density: density2 }) {
   const [ticks, tap] = useSavedTicks(path, ticked, items.length);
   const uid = useId4();
   const done = ticks.length;
@@ -7729,7 +8029,7 @@ function Checklist({ title, numbered, items, ticked, path, density }) {
       /* @__PURE__ */ jsx42("span", { className: allDone ? "hb-checklist-count hb-checklist-count-done" : "hb-checklist-count", "aria-live": "polite", children: countText(done, items.length, blocked, skipped) })
     ] }),
     /* @__PURE__ */ jsx42("div", { className: "hb-checklist-track", "aria-hidden": "true", children: /* @__PURE__ */ jsx42("span", { className: "hb-checklist-fill", style: { transform: `scaleX(${done / (items.length || 1)})` } }) }),
-    density === "compact" && /* @__PURE__ */ jsx42("div", { className: "hb-checklist-compact", role: "group", "aria-label": title ?? "Phases", children: items.map((item, index) => {
+    density2 === "compact" && /* @__PURE__ */ jsx42("div", { className: "hb-checklist-compact", role: "group", "aria-label": title ?? "Phases", children: items.map((item, index) => {
       const on = ticks.includes(index);
       const state = on ? void 0 : item.state;
       const classes = [
@@ -7753,7 +8053,7 @@ function Checklist({ title, numbered, items, ticked, path, density }) {
         index
       );
     }) }),
-    density !== "compact" && segmentsOf(items).map(
+    density2 !== "compact" && segmentsOf(items).map(
       (segment, si) => segment.label ? /* @__PURE__ */ jsxs39("div", { className: "hb-checklist-group", role: "group", "aria-labelledby": `${uid}-group-${si}`, children: [
         /* @__PURE__ */ jsx42("div", { className: "hb-checklist-group-label", id: `${uid}-group-${si}`, children: /* @__PURE__ */ jsx42(InlineText, { text: segment.label }) }),
         segment.rows.map(({ item, index }) => row(item, index))
@@ -7832,8 +8132,8 @@ function readChecklist(raw, here) {
   });
   const numbered = raw.numbered === true || raw.ordered === true;
   const title = firstText([raw.title, raw.label], 80);
-  const density = readDensity(raw.density);
-  return clean({ type: "checklist", title, numbered, items, ticked, path: here.path, density });
+  const density2 = readDensity(raw.density);
+  return clean({ type: "checklist", title, numbered, items, ticked, path: here.path, density: density2 });
 }
 function collectItems(raw, here) {
   const found = [];
@@ -7898,7 +8198,7 @@ function readState2(raw, here) {
 }
 
 // src/blocks/flip/Flip.tsx
-import { useState as useState15 } from "react";
+import { useState as useState16 } from "react";
 
 // src/blocks/flip/columns.ts
 function flipColumns(cards) {
@@ -7910,7 +8210,7 @@ function flipColumns(cards) {
 // src/blocks/flip/Flip.tsx
 import { jsx as jsx43, jsxs as jsxs40 } from "react/jsx-runtime";
 function Flip({ title, cards }) {
-  const [turned, setTurned] = useState15(() => cards.map(() => false));
+  const [turned, setTurned] = useState16(() => cards.map(() => false));
   const toggle = (i) => setTurned((was) => was.map((t, k) => k === i ? !t : t));
   const tall = cards.some((c) => c.image);
   return /* @__PURE__ */ jsxs40("div", { className: "hb-flip", children: [
@@ -7926,7 +8226,7 @@ function Flip({ title, cards }) {
   ] });
 }
 function Card3({ card, place: place2, turned, onTurn }) {
-  const [photoFailed, setPhotoFailed] = useState15(false);
+  const [photoFailed, setPhotoFailed] = useState16(false);
   const photo = card.image && !photoFailed ? card.image : void 0;
   const label2 = turned ? `${card.front}: ${card.back}` : `${card.front}, tap to see the answer`;
   return /* @__PURE__ */ jsx43("button", { type: "button", className: "hb-flip-card", onClick: onTurn, "aria-pressed": turned, "aria-label": label2, children: /* @__PURE__ */ jsxs40("span", { className: turned ? "hb-flip-inner hb-flip-turned" : "hb-flip-inner", children: [
@@ -7966,11 +8266,17 @@ function readFlip(raw, here) {
 }
 
 // src/blocks/flow/Flow.tsx
-import { Fragment as Fragment13, useId as useId5, useLayoutEffect as useLayoutEffect3, useMemo as useMemo9, useRef as useRef11, useState as useState16 } from "react";
+import { Fragment as Fragment13, useId as useId5, useLayoutEffect as useLayoutEffect3, useMemo as useMemo9, useRef as useRef11, useState as useState17 } from "react";
 
 // src/lib/motion.ts
+import { createContext as createContext4, useContext as useContext11 } from "react";
+var MotionScope = createContext4("full");
 function lessMotion() {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+function useLessMotion() {
+  const word = useContext11(MotionScope);
+  return lessMotion() || word === "reduced";
 }
 
 // src/blocks/flow/packet.ts
@@ -8058,7 +8364,7 @@ function Flow({ id, title, direction, nodes, groups = [] }) {
   const packet = useRef11(null);
   const boxes = useRef11([]);
   const width = useWidth(box);
-  const [open, setOpen] = useState16(null);
+  const [open, setOpen] = useState17(null);
   const walk = useWalk(id);
   const steps = walk?.steps ?? NO_STEPS;
   const target = useMemo9(() => flowState(nodes, groups, steps, walk?.at ?? 0), [nodes, groups, steps, walk?.at]);
@@ -8115,11 +8421,12 @@ function Counter({ layer, count: count2 }) {
   return /* @__PURE__ */ jsx44("span", { className: "hb-chip hb-chip-soft hb-flow-count", children: layer ? `layer ${layer} of ${count2}` : `\xD7 ${count2}` });
 }
 function useTravel(walk, nodes, groups, target, packet, boxes, frame) {
-  const [travelling, setTravelling] = useState16(null);
+  const [travelling, setTravelling] = useState17(null);
+  const less = useLessMotion();
   useLayoutEffect3(() => {
     const step = walk && walk.from !== null && walk.at === walk.from + 1 ? walk.steps[walk.at] : void 0;
     const dot = packet.current;
-    if (!walk || !step || !(step.send || step.tick) || !dot || typeof dot.animate !== "function" || lessMotion()) {
+    if (!walk || !step || !(step.send || step.tick) || !dot || typeof dot.animate !== "function" || less) {
       setTravelling(null);
       return;
     }
@@ -8294,7 +8601,7 @@ function readChips(raw, here) {
 }
 
 // src/blocks/form/Form.tsx
-import { useContext as useContext11 } from "react";
+import { useContext as useContext12 } from "react";
 
 // src/blocks/form/read.ts
 var MAX_FIELDS = 12;
@@ -8514,7 +8821,7 @@ function fitting(field, value) {
 // src/blocks/form/Form.tsx
 import { jsx as jsx45, jsxs as jsxs42 } from "react/jsx-runtime";
 function Form(form) {
-  const { send } = useContext11(BlockActions);
+  const { send } = useContext12(BlockActions);
   const [draft, writeDraft] = useStoredValue({
     door: "identity",
     field: "~v",
@@ -8522,15 +8829,15 @@ function Form(form) {
     revive: (saved) => draftFits(saved, form),
     stored: (value) => value
   });
-  const [record, setRecord] = useStoredValue({
+  const [record2, setRecord] = useStoredValue({
     path: form.path,
     door: "always",
     initial: () => null,
     revive: (saved) => readSent(saved, form) !== null ? saved : null,
     stored: (value) => value
   });
-  const sent = record !== null;
-  const answers = record !== null ? readSent(record, form) : null;
+  const sent = record2 !== null;
+  const answers = record2 !== null ? readSent(record2, form) : null;
   const values = answers ?? draft;
   const ready = canSend(form, values, sent);
   function onSend() {
@@ -8647,7 +8954,7 @@ function Pills({ field, value, onChange }) {
 }
 
 // src/blocks/heatmap/Heatmap.tsx
-import { Fragment as Fragment15, useState as useState17 } from "react";
+import { Fragment as Fragment15, useState as useState18 } from "react";
 
 // src/blocks/heatmap/heatmapColour.ts
 var FAINT = 10;
@@ -8692,8 +8999,8 @@ function cellText2(value, unit) {
 // src/blocks/heatmap/Heatmap.tsx
 import { jsx as jsx46, jsxs as jsxs43 } from "react/jsx-runtime";
 var SHOW_NUMBERS_UP_TO = 6;
-function Heatmap({ title, rows, cols, values, unit, scale }) {
-  const [picked, setPicked] = useState17(null);
+function Heatmap({ title, rows: rows2, cols, values, unit, scale }) {
+  const [picked, setPicked] = useState18(null);
   const range = rangeOf(values);
   const numbersInCells = cols.length <= SHOW_NUMBERS_UP_TO;
   return /* @__PURE__ */ jsxs43("div", { className: "hb-card hb-heatmap", children: [
@@ -8708,7 +9015,7 @@ function Heatmap({ title, rows, cols, values, unit, scale }) {
         children: [
           /* @__PURE__ */ jsx46("span", {}),
           cols.map((c, j) => /* @__PURE__ */ jsx46("span", { className: "hb-heat-col", role: "columnheader", children: c }, j)),
-          rows.map((r, i) => /* @__PURE__ */ jsxs43(Fragment15, { children: [
+          rows2.map((r, i) => /* @__PURE__ */ jsxs43(Fragment15, { children: [
             /* @__PURE__ */ jsx46("span", { className: "hb-heat-row", role: "rowheader", children: r }),
             cols.map((c, j) => {
               const v = values[i][j];
@@ -8730,7 +9037,7 @@ function Heatmap({ title, rows, cols, values, unit, scale }) {
       }
     ),
     picked && /* @__PURE__ */ jsxs43("div", { className: "hb-heat-picked", children: [
-      rows[picked.row],
+      rows2[picked.row],
       " \xB7 ",
       cols[picked.col],
       ": ",
@@ -8747,7 +9054,7 @@ function readHeatmap(raw, here) {
   const rawValues = Array.isArray(raw.values) ? raw.values : [];
   if (!cols.length || !rowLabels.length || !rawValues.length) return here.drop("heatmap needs rows, cols and values");
   const keptCols = keepFirst(cols, MAX_SIDE, here, "cols");
-  const rows = [];
+  const rows2 = [];
   const values = [];
   rowLabels.forEach((label2, i) => {
     const cells = rawValues[i];
@@ -8759,11 +9066,11 @@ function readHeatmap(raw, here) {
       here.at("values").at(i).drop(`row "${label2}" has ${cells.length} values, the heatmap has ${keptCols.length} columns`);
       return;
     }
-    rows.push(label2);
+    rows2.push(label2);
     values.push(keptCols.map((_, j) => num(cells[j])));
   });
-  if (!rows.length) return here.drop("heatmap has no usable row");
-  const keptRows = keepFirst(rows, MAX_SIDE, here, "rows");
+  if (!rows2.length) return here.drop("heatmap has no usable row");
+  const keptRows = keepFirst(rows2, MAX_SIDE, here, "rows");
   const keptValues = values.slice(0, keptRows.length);
   return clean({
     type: "heatmap",
@@ -8791,21 +9098,71 @@ function scaleOf(asked, values) {
 }
 
 // src/blocks/images/Images.tsx
-import { useEffect as useEffect3, useState as useState18 } from "react";
+import { useEffect as useEffect3, useRef as useRef12, useState as useState19 } from "react";
+
+// src/blocks/images/localImage.ts
+var MAX_PATH = 500;
+function isGeneratedImagePath(v) {
+  if (typeof v !== "string" || !v || v.length > MAX_PATH || /[\u0000-\u001f\u007f]/.test(v)) return false;
+  if (/^[A-Za-z]:[\\/]/.test(v)) return true;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(v)) return false;
+  return v.startsWith("/") || v.startsWith("\\\\");
+}
+var reads = /* @__PURE__ */ new Map();
+async function readFromHost(path) {
+  const bridge = typeof window === "undefined" ? void 0 : window.hermesDesktop;
+  if (!bridge?.readFileDataUrl) throw new Error(`no desktop file reader for ${path}`);
+  const r = await bridge.readFileDataUrl(path);
+  if (typeof r === "string" && r.startsWith("data:")) return r;
+  throw new Error(`the desktop file reader gave no data url for ${path}`);
+}
+function readGeneratedImageDataUrl(path) {
+  let read = reads.get(path);
+  if (!read) {
+    read = readFromHost(path).catch((e) => {
+      reads.delete(path);
+      throw e;
+    });
+    reads.set(path, read);
+    if (reads.size > 32) {
+      const oldest = reads.keys().next().value;
+      if (oldest !== void 0 && oldest !== path) reads.delete(oldest);
+    }
+  }
+  return read;
+}
+
+// src/blocks/images/Images.tsx
 import { jsx as jsx47, jsxs as jsxs44 } from "react/jsx-runtime";
 var GRID_FROM = 4;
 function Images({ block }) {
-  const [failed, setFailed] = useState18(/* @__PURE__ */ new Set());
-  const [open, setOpen] = useState18(null);
-  const shown = block.images.filter((p) => !failed.has(p.url));
-  if (!shown.length) return null;
+  const [failed, setFailed] = useState19(/* @__PURE__ */ new Set());
+  const [dataUrls, setDataUrls] = useState19({});
+  const [open, setOpen] = useState19(null);
+  const srcOf = (p) => isGeneratedImagePath(p.url) ? dataUrls[p.url] : p.url;
   const fail2 = (url) => setFailed((before) => new Set(before).add(url));
+  const asked = useRef12(/* @__PURE__ */ new Set());
+  useEffect3(() => {
+    for (const p of block.images) {
+      if (!isGeneratedImagePath(p.url) || asked.current.has(p.url)) continue;
+      asked.current.add(p.url);
+      readGeneratedImageDataUrl(p.url).then(
+        (url) => setDataUrls((before) => before[p.url] ? before : { ...before, [p.url]: url }),
+        () => fail2(p.url)
+      );
+    }
+  }, [block]);
+  const shown = block.images.map((photo) => {
+    const src = failed.has(photo.url) ? void 0 : srcOf(photo);
+    return src === void 0 ? null : { photo, src };
+  }).filter((s) => s !== null);
+  if (!shown.length) return null;
   const grid = shown.length >= GRID_FROM;
-  const download = (p) => /* @__PURE__ */ jsx47(
+  const download = (p, src) => /* @__PURE__ */ jsx47(
     "a",
     {
       className: "hb-photo-download",
-      href: p.url,
+      href: src,
       download: p.caption || "photo",
       "aria-label": `Download ${p.caption ?? "photo"}`,
       onClick: (e) => e.stopPropagation(),
@@ -8814,29 +9171,30 @@ function Images({ block }) {
   );
   return /* @__PURE__ */ jsxs44("figure", { className: grid ? "hb-photos hb-photos-grid" : "hb-photos", children: [
     block.title && /* @__PURE__ */ jsx47("figcaption", { className: "hb-chart-title", children: block.title }),
-    /* @__PURE__ */ jsx47("div", { className: "hb-photo-strip", children: shown.map((p) => grid ? /* @__PURE__ */ jsxs44("div", { className: "hb-photo", children: [
-      /* @__PURE__ */ jsx47("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen(p), "aria-label": p.caption ?? "Open photo", children: /* @__PURE__ */ jsx47("img", { src: p.url, alt: p.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(p.url) }) }),
+    /* @__PURE__ */ jsx47("div", { className: "hb-photo-strip", children: shown.map(({ photo, src }) => grid ? /* @__PURE__ */ jsxs44("div", { className: "hb-photo", children: [
+      /* @__PURE__ */ jsx47("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen({ photo, src }), "aria-label": photo.caption ?? "Open photo", children: /* @__PURE__ */ jsx47("img", { src, alt: photo.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(photo.url) }) }),
       /* @__PURE__ */ jsxs44("div", { className: "hb-photo-text", children: [
-        /* @__PURE__ */ jsxs44("button", { type: "button", className: "hb-photo-label", onClick: () => setOpen(p), children: [
-          p.caption && /* @__PURE__ */ jsx47("span", { className: "hb-photo-caption", children: p.caption }),
-          p.source && /* @__PURE__ */ jsx47("span", { className: "hb-photo-source", children: p.source })
+        /* @__PURE__ */ jsxs44("button", { type: "button", className: "hb-photo-label", onClick: () => setOpen({ photo, src }), children: [
+          photo.caption && /* @__PURE__ */ jsx47("span", { className: "hb-photo-caption", children: photo.caption }),
+          photo.source && /* @__PURE__ */ jsx47("span", { className: "hb-photo-source", children: photo.source })
         ] }),
-        download(p)
+        download(photo, src)
       ] })
-    ] }, p.url) : /* @__PURE__ */ jsxs44("div", { className: "hb-photo", children: [
-      /* @__PURE__ */ jsxs44("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen(p), "aria-label": p.caption ?? "Open photo", children: [
-        /* @__PURE__ */ jsx47("img", { src: p.url, alt: p.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(p.url) }),
-        (p.caption || p.source) && /* @__PURE__ */ jsxs44("span", { className: "hb-photo-text", children: [
-          p.caption && /* @__PURE__ */ jsx47("span", { className: "hb-photo-caption", children: p.caption }),
-          p.source && /* @__PURE__ */ jsx47("span", { className: "hb-photo-source", children: p.source })
+    ] }, photo.url) : /* @__PURE__ */ jsxs44("div", { className: "hb-photo", children: [
+      /* @__PURE__ */ jsxs44("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen({ photo, src }), "aria-label": photo.caption ?? "Open photo", children: [
+        /* @__PURE__ */ jsx47("img", { src, alt: photo.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(photo.url) }),
+        (photo.caption || photo.source) && /* @__PURE__ */ jsxs44("span", { className: "hb-photo-text", children: [
+          photo.caption && /* @__PURE__ */ jsx47("span", { className: "hb-photo-caption", children: photo.caption }),
+          photo.source && /* @__PURE__ */ jsx47("span", { className: "hb-photo-source", children: photo.source })
         ] })
       ] }),
-      download(p)
-    ] }, p.url)) }),
-    open && /* @__PURE__ */ jsx47(Overlay, { photo: open, onClose: () => setOpen(null) })
+      download(photo, src)
+    ] }, photo.url)) }),
+    open && /* @__PURE__ */ jsx47(Overlay, { shown: open, onClose: () => setOpen(null) })
   ] });
 }
-function Overlay({ photo, onClose }) {
+function Overlay({ shown, onClose }) {
+  const { photo, src } = shown;
   useEffect3(() => {
     const layer = pushLayer();
     const onKey = (e) => {
@@ -8851,7 +9209,7 @@ function Overlay({ photo, onClose }) {
     };
   }, [onClose]);
   return /* @__PURE__ */ jsxs44("div", { className: "hb-photo-overlay", role: "dialog", "aria-label": photo.caption ?? "Photo", onClick: onClose, children: [
-    /* @__PURE__ */ jsx47("img", { src: photo.url, alt: photo.caption ?? "", referrerPolicy: "no-referrer" }),
+    /* @__PURE__ */ jsx47("img", { src, alt: photo.caption ?? "", referrerPolicy: "no-referrer" }),
     (photo.caption || photo.source) && /* @__PURE__ */ jsxs44("div", { className: "hb-photo-overlay-text", children: [
       photo.caption,
       photo.source && /* @__PURE__ */ jsxs44("span", { children: [
@@ -8867,27 +9225,33 @@ function readImages(raw, here) {
   const list = Array.isArray(raw.images) ? raw.images : Array.isArray(raw.photos) ? raw.photos : [];
   const photos = [];
   list.forEach((p, i) => {
-    const url = https(p?.url) ?? https(p?.src);
+    const local = isGeneratedImagePath(p?.url) ? p.url : void 0;
+    const url = https(p?.url) ?? https(p?.src) ?? local;
     if (!url) {
-      here.at("images").at(i).drop("photo needs an https url");
+      here.at("images").at(i).drop("photo needs an https url or a generated image path");
       return;
     }
     photos.push(clean({ url, caption: firstText([p.caption, p.alt, p.title], 120), source: firstText([p.source, p.credit], 60) }));
   });
-  if (!photos.length) return here.drop("images has no https photo");
+  if (!photos.length) return here.drop("images has no drawable photo");
   return clean({ type: "images", title: str(raw.title, 60), images: keepFirst(photos, 12, here, "photos") });
 }
 
 // src/blocks/layout/Containers.tsx
-import { isValidElement as isValidElement2, useState as useState19 } from "react";
+import { isValidElement as isValidElement2, useState as useState20 } from "react";
 
 // src/core/drawSlot.tsx
-import { isValidElement, useLayoutEffect as useLayoutEffect4, useRef as useRef12 } from "react";
+import { isValidElement, useLayoutEffect as useLayoutEffect4, useRef as useRef13 } from "react";
 
 // src/core/slotDraw.ts
 var statuses = /* @__PURE__ */ new WeakMap();
 function setSlotStatus(element, state, origin = "test") {
   statuses.set(element, { state, origin });
+}
+function drawnBlock(node) {
+  let child = node?.firstElementChild ?? null;
+  while (child && child.classList.contains("hb-place")) child = child.firstElementChild;
+  return child;
 }
 function getSlotStatus(element) {
   return statuses.get(element);
@@ -8904,11 +9268,11 @@ function slotKey(child, i) {
   return `s:${k ?? i}`;
 }
 function DrawSlot({ child }) {
-  const ref = useRef12(null);
+  const ref = useRef13(null);
   useLayoutEffect4(() => {
     const node = ref.current;
     if (!node) return;
-    const publish = () => setSlotStatus(node, node.firstElementChild ? "ready" : "skipped", "renderer");
+    const publish = () => setSlotStatus(node, drawnBlock(node) ? "ready" : "skipped", "renderer");
     publish();
     const observer = new MutationObserver(publish);
     observer.observe(node, { childList: true });
@@ -8938,7 +9302,7 @@ function Columns({ children }) {
   return /* @__PURE__ */ jsx49("div", { className: "hb-columns", children: children.map((child, i) => /* @__PURE__ */ jsx49("div", { className: "hb-column", children: child }, cellKey(child, i))) });
 }
 function Section({ title, collapsed, children }) {
-  const [open, setOpen] = useState19(!collapsed);
+  const [open, setOpen] = useState20(!collapsed);
   if (!collapsed) {
     return /* @__PURE__ */ jsxs45("div", { className: "hb-card hb-section", children: [
       title && /* @__PURE__ */ jsx49("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx49(InlineText, { text: title }) }),
@@ -9037,9 +9401,11 @@ function readContainer(raw, here, depth, readChild) {
 
 // src/blocks/layout/readTabs.ts
 var MAX_TABS = 6;
+var MAX_RAIL_TABS = 20;
 var MAX_LABEL = 30;
 var MAX_BADGE = 999;
 function readTabs(raw, here, depth, readChild, inTab = false) {
+  const rail = raw.style === "rail";
   const list = firstList([raw.tabs, raw.items]) ?? [];
   const flatten = depth > 0 || inTab;
   const tabs = [];
@@ -9061,7 +9427,8 @@ function readTabs(raw, here, depth, readChild, inTab = false) {
     here.drop("tabs has only one tab; drawn in place");
     return tabs[0].children;
   }
-  return [{ type: "tabs", tabs: keepFirst(tabs, MAX_TABS, here, "tabs") }];
+  const kept = keepFirst(tabs, rail ? MAX_RAIL_TABS : MAX_TABS, here, "tabs");
+  return [rail ? { type: "tabs", tabs: kept, style: "rail" } : { type: "tabs", tabs: kept }];
 }
 function readTab(item, here, depth, readChild) {
   if (!item || typeof item !== "object" || Array.isArray(item)) return here.drop("tab is not an object");
@@ -9083,14 +9450,14 @@ function readTabChildren(list, here, depth, readChild) {
 }
 
 // src/blocks/layout/Tabs.tsx
-import { useId as useId6, useRef as useRef13 } from "react";
+import { useId as useId6, useRef as useRef14 } from "react";
 import { jsx as jsx50, jsxs as jsxs46 } from "react/jsx-runtime";
-function tabAfterKey(current, count2, key) {
-  if (key === "ArrowRight") return (current + 1) % count2;
-  if (key === "ArrowLeft") return (current - 1 + count2) % count2;
+function tabAfterKey(current, count2, key, rail = false) {
+  if (key === "ArrowRight" || rail && key === "ArrowDown") return (current + 1) % count2;
+  if (key === "ArrowLeft" || rail && key === "ArrowUp") return (current - 1 + count2) % count2;
   return current;
 }
-function Tabs({ labels: labels2, badges = [], panel }) {
+function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
   const [answer, pick] = useStoredValue({
     door: "identity",
     initial: () => 0,
@@ -9098,17 +9465,18 @@ function Tabs({ labels: labels2, badges = [], panel }) {
     stored: (value) => value
   });
   const picked = answer < labels2.length ? answer : 0;
-  const buttons = useRef13([]);
+  const buttons = useRef14([]);
   const base = useId6().replace(/[^a-zA-Z0-9]/g, "");
   const onKey = (e) => {
-    const next = tabAfterKey(picked, labels2.length, e.key);
+    const next = tabAfterKey(picked, labels2.length, e.key, rail);
     if (next === picked) return;
     e.preventDefault();
     pick(next);
     buttons.current[next]?.focus();
   };
-  return /* @__PURE__ */ jsxs46("div", { className: "hb-tabs", children: [
-    /* @__PURE__ */ jsx50("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, children: labels2.map((label2, i) => /* @__PURE__ */ jsxs46(
+  const bar = rail ? { "aria-orientation": "vertical" } : {};
+  const tree = /* @__PURE__ */ jsxs46("div", { className: rail ? "hb-tabs hb-tabs-rail" : "hb-tabs", children: [
+    /* @__PURE__ */ jsx50("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, ...bar, children: labels2.map((label2, i) => /* @__PURE__ */ jsxs46(
       "button",
       {
         type: "button",
@@ -9132,10 +9500,11 @@ function Tabs({ labels: labels2, badges = [], panel }) {
     )) }),
     /* @__PURE__ */ jsx50("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: slotList2(panel(picked)) }, picked)
   ] });
+  return rail ? /* @__PURE__ */ jsx50("div", { className: "hb-rail", children: tree }) : tree;
 }
 
 // src/blocks/list/List.tsx
-import { useContext as useContext12, useState as useState20 } from "react";
+import { useContext as useContext13, useState as useState21 } from "react";
 
 // src/blocks/list/rowAvatar.ts
 var AVATAR_COLOURS = [1, 3, 8, 4, 6];
@@ -9171,8 +9540,8 @@ function List({ title, ranked, items, max }) {
   ] });
 }
 function ListRow({ item, rank, ceiling }) {
-  const { send } = useContext12(BlockActions);
-  const [photoFailed, setPhotoFailed] = useState20(false);
+  const { send } = useContext13(BlockActions);
+  const [photoFailed, setPhotoFailed] = useState21(false);
   const lead = rowLead(item, rank !== null, photoFailed);
   const width = ceiling > 0 ? Math.max(0, Math.min(1, (item.bar ?? 0) / ceiling)) * 100 : 0;
   const body = /* @__PURE__ */ jsxs47(Fragment16, { children: [
@@ -9219,10 +9588,10 @@ function Chevron() {
 }
 
 // src/blocks/layers/Layers.tsx
-import { useEffect as useEffect5, useRef as useRef14, useState as useState22 } from "react";
+import { useEffect as useEffect5, useRef as useRef15, useState as useState23 } from "react";
 
 // src/lib/canvas.ts
-import { useEffect as useEffect4, useState as useState21 } from "react";
+import { useEffect as useEffect4, useState as useState22 } from "react";
 function fitCanvas(canvas, height) {
   const ctx = canvas.getContext?.("2d");
   if (!ctx) return null;
@@ -9242,7 +9611,7 @@ function colourOf2(el, token) {
   return colour;
 }
 function useTheme() {
-  const [version2, setVersion] = useState21(0);
+  const [version2, setVersion] = useState22(0);
   useEffect4(() => {
     const bump = () => setVersion((v) => v + 1);
     const watcher = typeof MutationObserver === "undefined" ? null : new MutationObserver(bump);
@@ -9326,11 +9695,11 @@ var TONE_TOKEN = {
 };
 var rad = (deg3) => deg3 * Math.PI / 180;
 function Layers({ title, caption: caption2, layers }) {
-  const canvas = useRef14(null);
-  const shapes = useRef14([]);
-  const drag = useRef14(null);
-  const [at2, setAt] = useState22(0);
-  const [yaw, setYaw] = useState22(START_YAW);
+  const canvas = useRef15(null);
+  const shapes = useRef15([]);
+  const drag = useRef15(null);
+  const [at2, setAt] = useState23(0);
+  const [yaw, setYaw] = useState23(START_YAW);
   const open = useOpening(at2, layers.length);
   const width = useWidth(canvas);
   const theme = useTheme();
@@ -9420,12 +9789,13 @@ function Layers({ title, caption: caption2, layers }) {
   ] });
 }
 function useOpening(at2, n) {
-  const [open, setOpen] = useState22(() => Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0));
-  const now = useRef14(open);
+  const [open, setOpen] = useState23(() => Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0));
+  const now = useRef15(open);
   now.current = open;
+  const less = useLessMotion();
   useEffect5(() => {
     const target = Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0);
-    if (lessMotion() || typeof requestAnimationFrame !== "function") return setOpen(target);
+    if (less || typeof requestAnimationFrame !== "function") return setOpen(target);
     const from = now.current;
     const start = performance.now();
     let frame = requestAnimationFrame(function step(time) {
@@ -9841,12 +10211,76 @@ function readProgress(raw, here) {
   });
 }
 
+// src/blocks/phases/Phases.tsx
+import { jsx as jsx54, jsxs as jsxs50 } from "react/jsx-runtime";
+var MARKS = { done: "\u2713", doing: "\u25CF", next: "\u2192", waiting: "\u23F8", blocked: "\u26D4" };
+function Phases({ title, steps, here }) {
+  return /* @__PURE__ */ jsxs50("div", { className: "hb-card hb-phases", "data-steps": steps.length, children: [
+    title && /* @__PURE__ */ jsx54("div", { className: "hb-card-title", children: title }),
+    /* @__PURE__ */ jsx54("ol", { className: "hb-phase-path", "data-here": here, children: steps.map((s, i) => /* @__PURE__ */ jsxs50("li", { className: `hb-phase hb-phase-${s.state}`, "data-role": `i:${i}`, "data-state": s.state, children: [
+      here === i && /* @__PURE__ */ jsx54("span", { className: "hb-phase-here", "data-role": "here", children: "You are here" }),
+      i > 0 && /* @__PURE__ */ jsx54("span", { className: "hb-phase-line hb-phase-line-before", "data-role": `i:${i}|in`, "aria-hidden": "true" }),
+      i < steps.length - 1 && /* @__PURE__ */ jsx54("span", { className: "hb-phase-line hb-phase-line-after", "data-role": `i:${i}|out`, "aria-hidden": "true" }),
+      /* @__PURE__ */ jsx54("span", { className: "hb-phase-node", "aria-hidden": "true", children: MARKS[s.state] }),
+      /* @__PURE__ */ jsxs50("div", { className: "hb-phase-body", children: [
+        /* @__PURE__ */ jsx54("div", { className: "hb-phase-word", children: s.state }),
+        /* @__PURE__ */ jsx54("div", { className: "hb-phase-label", children: s.label }),
+        s.date && /* @__PURE__ */ jsx54("div", { className: "hb-phase-date", children: s.date }),
+        s.note && /* @__PURE__ */ jsx54("div", { className: "hb-phase-note", children: s.note })
+      ] })
+    ] }, i)) })
+  ] });
+}
+
+// src/blocks/phases/read.ts
+var STATES2 = ["done", "doing", "next", "waiting", "blocked"];
+var MIN_STEPS = 2;
+var MAX_STEPS = 16;
+var LABEL2 = 40;
+var NOTE2 = 140;
+var DATE = 20;
+function readPhases(raw, here) {
+  const list = firstList([raw.steps]);
+  if (!list) return here.drop("phases needs steps");
+  const steps = [];
+  list.forEach((it, i) => {
+    const step = readStep2(it);
+    if (!step) here.at("steps").at(i).drop("step needs a label and a state");
+    else steps.push(step);
+  });
+  const kept = keepFirst(steps, MAX_STEPS, here, "steps");
+  if (kept.length < MIN_STEPS) return here.drop("phases needs 2-16 steps");
+  return clean({
+    type: "phases",
+    title: str(raw.title, 80),
+    steps: kept,
+    here: markerAt(raw.here, kept, here)
+  });
+}
+function readStep2(it) {
+  if (!it || typeof it !== "object") return null;
+  const label2 = str(it.label, LABEL2);
+  const state = STATES2.find((s) => s === it.state);
+  if (!label2 || !state) return null;
+  return clean({ label: label2, state, note: str(it.note, NOTE2), date: str(it.date, DATE) });
+}
+function markerAt(here, steps, trail) {
+  if (typeof here === "number" && Number.isInteger(here) && here >= 0 && here < steps.length) return here;
+  if (typeof here === "string") {
+    const wanted = here.trim();
+    const found = steps.findIndex((s) => s.label === wanted);
+    if (found >= 0) return found;
+    trail.at("here").drop("here names no step");
+  }
+  return steps.findIndex((s) => s.state === "doing") >= 0 ? steps.findIndex((s) => s.state === "doing") : void 0;
+}
+
 // src/blocks/simulate/read.ts
 var ID3 = /^[A-Za-z_][A-Za-z0-9_]{0,23}$/;
 var MAX_INPUTS2 = 4;
 var MAX_VALUES = 8;
 var MAX_PILES = 3;
-var MAX_STEPS = 1e3;
+var MAX_STEPS2 = 1e3;
 var MAX_SECONDS = 60;
 var DEFAULT_SECONDS = 10;
 function readSimulate(raw, here) {
@@ -9900,7 +10334,7 @@ function readTime(raw) {
   const to = num(raw.to);
   if (!name || !ID3.test(name) || isHelper(name) || to === null || to <= 0) return null;
   const given = num(raw.step);
-  const step = Math.max(given !== null && given > 0 ? given : 1, to / MAX_STEPS);
+  const step = Math.max(given !== null && given > 0 ? given : 1, to / MAX_STEPS2);
   const speed = num(raw.speed);
   const seconds = speed !== null && speed > 0 ? Math.min(MAX_SECONDS, to / speed) : DEFAULT_SECONDS;
   return clean({ name, to, step, unit: str(raw.unit, 12), seconds });
@@ -9919,10 +10353,10 @@ function readPile(p, names, here) {
 }
 
 // src/blocks/simulate/Simulate.tsx
-import { useEffect as useEffect7, useMemo as useMemo10, useRef as useRef17, useState as useState23 } from "react";
+import { useEffect as useEffect7, useMemo as useMemo10, useRef as useRef18, useState as useState24 } from "react";
 
 // src/blocks/simulate/Piles.tsx
-import { useEffect as useEffect6, useRef as useRef15 } from "react";
+import { useEffect as useEffect6, useRef as useRef16 } from "react";
 
 // src/blocks/simulate/sim.ts
 var MAX_DOTS = 600;
@@ -9952,15 +10386,15 @@ function dotColour(n, start, counts, k) {
 }
 
 // src/blocks/simulate/Piles.tsx
-import { Fragment as Fragment18, jsx as jsx54, jsxs as jsxs50 } from "react/jsx-runtime";
+import { Fragment as Fragment18, jsx as jsx55, jsxs as jsxs51 } from "react/jsx-runtime";
 var GROW_MS = 280;
 var DOT = 14;
 function Piles({ piles, amounts, start, per, most, playing, unit, label: label2 }) {
   const counts = amounts.map((a) => Math.max(0, Math.round((a ?? 0) / per)));
   const startDots = Math.max(0, Math.round(start / per));
   const tallest = Math.max(1, ...most.map((m) => Math.round(m / per)));
-  return /* @__PURE__ */ jsxs50(Fragment18, { children: [
-    /* @__PURE__ */ jsx54("div", { className: "hb-sim-piles", children: piles.map((pile, k) => /* @__PURE__ */ jsx54(
+  return /* @__PURE__ */ jsxs51(Fragment18, { children: [
+    /* @__PURE__ */ jsx55("div", { className: "hb-sim-piles", children: piles.map((pile, k) => /* @__PURE__ */ jsx55(
       Pile,
       {
         k,
@@ -9974,21 +10408,22 @@ function Piles({ piles, amounts, start, per, most, playing, unit, label: label2 
       },
       k
     )) }),
-    /* @__PURE__ */ jsxs50("div", { className: "hb-legend", children: [
-      /* @__PURE__ */ jsxs50("span", { className: "hb-legend-item", children: [
-        /* @__PURE__ */ jsx54("i", { className: "hb-legend-dot", style: { background: partColour(0) } }),
+    /* @__PURE__ */ jsxs51("div", { className: "hb-legend", children: [
+      /* @__PURE__ */ jsxs51("span", { className: "hb-legend-item", children: [
+        /* @__PURE__ */ jsx55("i", { className: "hb-legend-dot", style: { background: partColour(0) } }),
         `${label2 ?? "Start"} (a dot is ${fmt(per, unit, { full: true })})`
       ] }),
-      piles.map((pile, k) => /* @__PURE__ */ jsxs50("span", { className: "hb-legend-item", children: [
-        /* @__PURE__ */ jsx54("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
+      piles.map((pile, k) => /* @__PURE__ */ jsxs51("span", { className: "hb-legend-item", children: [
+        /* @__PURE__ */ jsx55("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
         pile.adds ?? pile.name
       ] }, k))
     ] })
   ] });
 }
 function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
-  const canvas = useRef15(null);
-  const born = useRef15([]);
+  const canvas = useRef16(null);
+  const less = useLessMotion();
+  const born = useRef16([]);
   const width = useWidth(canvas);
   const theme = useTheme();
   const count2 = counts[k];
@@ -9999,13 +10434,13 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
   useEffect6(() => {
     const el = canvas.current;
     if (!el) return;
-    const grow = playing && !lessMotion();
+    const grow = playing && !less;
     let frame = 0;
     const draw = () => {
       const fit = fitCanvas(el, height);
       if (!fit) return;
       const now = performance.now();
-      const palette = [1, 2, 3, 4].map((i) => colourOf2(el, `--hb-chart-${i}`));
+      const palette2 = [1, 2, 3, 4].map((i) => colourOf2(el, `--hb-chart-${i}`));
       born.current.length = Math.min(born.current.length, count2);
       while (born.current.length < count2) born.current.push(grow ? now : 0);
       let growing = false;
@@ -10013,7 +10448,7 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
       for (let n = 0; n < count2; n++) {
         const g = Math.min(1, (now - born.current[n]) / GROW_MS);
         if (g < 1) growing = true;
-        fit.ctx.fillStyle = palette[dotColour(n, startDots, counts, k)];
+        fit.ctx.fillStyle = palette2[dotColour(n, startDots, counts, k)];
         fit.ctx.beginPath();
         fit.ctx.arc(n % cols * size + size / 2, fit.height - (Math.floor(n / cols) * size + size / 2), size * 0.38 * g, 0, Math.PI * 2);
         fit.ctx.fill();
@@ -10022,21 +10457,21 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
     };
     draw();
     return () => cancelAnimationFrame(frame);
-  }, [count2, counts.join(), startDots, width, height, theme]);
-  return /* @__PURE__ */ jsxs50("div", { className: "hb-sim-pile", children: [
-    /* @__PURE__ */ jsx54("div", { className: "hb-sim-pile-name", children: name }),
-    /* @__PURE__ */ jsx54("div", { className: "hb-sim-amount", children: shown }),
-    /* @__PURE__ */ jsx54("canvas", { ref: canvas, className: "hb-sim-canvas", style: { height }, role: "img", "aria-label": `${name}: ${shown}, ${count2} dots` })
+  }, [count2, counts.join(), startDots, width, height, theme, less]);
+  return /* @__PURE__ */ jsxs51("div", { className: "hb-sim-pile", children: [
+    /* @__PURE__ */ jsx55("div", { className: "hb-sim-pile-name", children: name }),
+    /* @__PURE__ */ jsx55("div", { className: "hb-sim-amount", children: shown }),
+    /* @__PURE__ */ jsx55("canvas", { ref: canvas, className: "hb-sim-canvas", style: { height }, role: "img", "aria-label": `${name}: ${shown}, ${count2} dots` })
   ] });
 }
 
 // src/blocks/simulate/SimChart.tsx
-import { useRef as useRef16 } from "react";
-import { jsx as jsx55, jsxs as jsxs51 } from "react/jsx-runtime";
+import { useRef as useRef17 } from "react";
+import { jsx as jsx56, jsxs as jsxs52 } from "react/jsx-runtime";
 var HEIGHT = 220;
 var PAD = { left: 52, right: 12, top: 10, bottom: 22 };
 function SimChart({ piles, lines, times, index, unit }) {
-  const box = useRef16(null);
+  const box = useRef17(null);
   const width = useWidth(box);
   const to = times[times.length - 1];
   const top = Math.max(1e-9, ...lines.flat().map((v) => v ?? 0));
@@ -10049,26 +10484,26 @@ function SimChart({ piles, lines, times, index, unit }) {
   const xTicks = Array.from({ length: Math.floor(to / xStep + 1e-9) + 1 }, (_, k) => k * xStep);
   const now = times[index];
   const label2 = piles.map((p, k) => `${p.name} ${valueText(lines[k][index], unit)}`).join(", ");
-  return /* @__PURE__ */ jsxs51("div", { ref: box, className: "hb-sim-chart", children: [
-    /* @__PURE__ */ jsxs51("svg", { width: "100%", height: HEIGHT, viewBox: `0 0 ${width} ${HEIGHT}`, role: "img", "aria-label": `Line chart at ${fmt(now)}: ${label2}`, children: [
-      yTicks.map((v) => /* @__PURE__ */ jsxs51("g", { children: [
-        /* @__PURE__ */ jsx55("line", { x1: PAD.left, x2: width - PAD.right, y1: y(v), y2: y(v), className: "hb-sim-grid" }),
-        /* @__PURE__ */ jsx55("text", { x: PAD.left - 6, y: y(v) + 4, textAnchor: "end", children: fmt(v, unit) })
+  return /* @__PURE__ */ jsxs52("div", { ref: box, className: "hb-sim-chart", children: [
+    /* @__PURE__ */ jsxs52("svg", { width: "100%", height: HEIGHT, viewBox: `0 0 ${width} ${HEIGHT}`, role: "img", "aria-label": `Line chart at ${fmt(now)}: ${label2}`, children: [
+      yTicks.map((v) => /* @__PURE__ */ jsxs52("g", { children: [
+        /* @__PURE__ */ jsx56("line", { x1: PAD.left, x2: width - PAD.right, y1: y(v), y2: y(v), className: "hb-sim-grid" }),
+        /* @__PURE__ */ jsx56("text", { x: PAD.left - 6, y: y(v) + 4, textAnchor: "end", children: fmt(v, unit) })
       ] }, v)),
-      xTicks.map((t) => /* @__PURE__ */ jsx55("text", { x: x(t), y: HEIGHT - 6, textAnchor: "middle", children: fmt(t) }, t)),
+      xTicks.map((t) => /* @__PURE__ */ jsx56("text", { x: x(t), y: HEIGHT - 6, textAnchor: "middle", children: fmt(t) }, t)),
       piles.map((_, k) => {
         const runs = lineRuns(lines[k].slice(0, index + 1).map((v, i) => v === null ? null : [x(times[i]), y(v)]));
         const last = lines[k][index];
-        return /* @__PURE__ */ jsxs51("g", { style: { color: partColour(k + 1) }, children: [
-          runs.map((run, j) => /* @__PURE__ */ jsx55("polyline", { points: run.pts.map(([cx, cy]) => `${cx.toFixed(1)},${cy.toFixed(1)}`).join(" "), className: "hb-sim-line" }, j)),
-          last !== null && /* @__PURE__ */ jsx55("circle", { cx: x(now), cy: y(last), r: 4.5, className: "hb-sim-point" })
+        return /* @__PURE__ */ jsxs52("g", { style: { color: partColour(k + 1) }, children: [
+          runs.map((run, j) => /* @__PURE__ */ jsx56("polyline", { points: run.pts.map(([cx, cy]) => `${cx.toFixed(1)},${cy.toFixed(1)}`).join(" "), className: "hb-sim-line" }, j)),
+          last !== null && /* @__PURE__ */ jsx56("circle", { cx: x(now), cy: y(last), r: 4.5, className: "hb-sim-point" })
         ] }, k);
       })
     ] }),
-    /* @__PURE__ */ jsx55("div", { className: "hb-legend", children: piles.map((p, k) => /* @__PURE__ */ jsxs51("span", { className: "hb-legend-item", children: [
-      /* @__PURE__ */ jsx55("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
+    /* @__PURE__ */ jsx56("div", { className: "hb-legend", children: piles.map((p, k) => /* @__PURE__ */ jsxs52("span", { className: "hb-legend-item", children: [
+      /* @__PURE__ */ jsx56("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
       p.name,
-      /* @__PURE__ */ jsx55("span", { className: "hb-legend-value", children: valueText(lines[k][index], unit) })
+      /* @__PURE__ */ jsx56("span", { className: "hb-legend-value", children: valueText(lines[k][index], unit) })
     ] }, k)) })
   ] });
 }
@@ -10077,11 +10512,11 @@ function valueText(v, unit) {
 }
 
 // src/blocks/simulate/Simulate.tsx
-import { jsx as jsx56, jsxs as jsxs52 } from "react/jsx-runtime";
+import { jsx as jsx57, jsxs as jsxs53 } from "react/jsx-runtime";
 function Simulate(block) {
   const { title, t: time, inputs, values: fixed, piles, unit, source } = block;
-  const root = useRef17(null);
-  const clock = useRef17(time.to);
+  const root = useRef18(null);
+  const clock = useRef18(time.to);
   const [answers, write] = useStoredValue({
     door: "identity",
     initial: () => Object.fromEntries(inputs.map((x) => [x.id, x.value])),
@@ -10104,8 +10539,8 @@ function Simulate(block) {
     revive: (saved) => saved === "dots" || saved === "chart" ? saved : null,
     stored: (value) => value
   });
-  const [at2, setAt] = useState23(time.to);
-  const [playing, setPlaying] = useState23(false);
+  const [at2, setAt] = useState24(time.to);
+  const [playing, setPlaying] = useState24(false);
   const trees = useMemo10(() => piles.map((p) => parseFormula(p.formula)), [piles]);
   const names = useMemo10(() => new Map([...fixed, ...sliders]), [fixed, sliders]);
   const times = useMemo10(() => timesOf(time.to, time.step), [time]);
@@ -10133,25 +10568,25 @@ function Simulate(block) {
     clock.current = v;
     setAt(v);
   }
-  return /* @__PURE__ */ jsxs52("div", { ref: root, className: "hb-card hb-sim", children: [
-    /* @__PURE__ */ jsxs52("div", { className: "hb-sim-head", children: [
-      title && /* @__PURE__ */ jsx56("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx56(InlineText, { text: title }) }),
-      /* @__PURE__ */ jsxs52("div", { className: "hb-sim-switch", role: "group", "aria-label": "View", children: [
-        /* @__PURE__ */ jsx56("button", { type: "button", "aria-pressed": view === "dots", onClick: () => setView("dots"), children: "Dots" }),
-        /* @__PURE__ */ jsx56("button", { type: "button", "aria-pressed": view === "chart", onClick: () => setView("chart"), children: "Line chart" })
+  return /* @__PURE__ */ jsxs53("div", { ref: root, className: "hb-card hb-sim", children: [
+    /* @__PURE__ */ jsxs53("div", { className: "hb-sim-head", children: [
+      title && /* @__PURE__ */ jsx57("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx57(InlineText, { text: title }) }),
+      /* @__PURE__ */ jsxs53("div", { className: "hb-sim-switch", role: "group", "aria-label": "View", children: [
+        /* @__PURE__ */ jsx57("button", { type: "button", "aria-pressed": view === "dots", onClick: () => setView("dots"), children: "Dots" }),
+        /* @__PURE__ */ jsx57("button", { type: "button", "aria-pressed": view === "chart", onClick: () => setView("chart"), children: "Line chart" })
       ] })
     ] }),
-    /* @__PURE__ */ jsxs52("div", { className: "hb-sim-controls", children: [
-      /* @__PURE__ */ jsxs52("button", { type: "button", className: "hb-pill hb-pill-solid hb-sim-play", onClick: play, children: [
-        /* @__PURE__ */ jsx56("svg", { width: "14", height: "14", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor", children: /* @__PURE__ */ jsx56("path", { d: playing ? "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" : "M8 5.5v13l10.5-6.5z" }) }),
+    /* @__PURE__ */ jsxs53("div", { className: "hb-sim-controls", children: [
+      /* @__PURE__ */ jsxs53("button", { type: "button", className: "hb-pill hb-pill-solid hb-sim-play", onClick: play, children: [
+        /* @__PURE__ */ jsx57("svg", { width: "14", height: "14", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor", children: /* @__PURE__ */ jsx57("path", { d: playing ? "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" : "M8 5.5v13l10.5-6.5z" }) }),
         playing ? "Pause" : "Play"
       ] }),
-      /* @__PURE__ */ jsxs52("label", { className: "hb-calc-slider hb-sim-time", children: [
-        /* @__PURE__ */ jsxs52("span", { className: "hb-calc-head", children: [
-          /* @__PURE__ */ jsx56("span", { className: "hb-calc-label", children: time.unit ? capital(time.unit) : time.name }),
-          /* @__PURE__ */ jsx56("span", { className: "hb-calc-value", children: `${fmt(at2)} of ${fmt(time.to)}` })
+      /* @__PURE__ */ jsxs53("label", { className: "hb-calc-slider hb-sim-time", children: [
+        /* @__PURE__ */ jsxs53("span", { className: "hb-calc-head", children: [
+          /* @__PURE__ */ jsx57("span", { className: "hb-calc-label", children: time.unit ? capital(time.unit) : time.name }),
+          /* @__PURE__ */ jsx57("span", { className: "hb-calc-value", children: `${fmt(at2)} of ${fmt(time.to)}` })
         ] }),
-        /* @__PURE__ */ jsx56(
+        /* @__PURE__ */ jsx57(
           "input",
           {
             type: "range",
@@ -10165,7 +10600,7 @@ function Simulate(block) {
           }
         )
       ] }),
-      inputs.map((input) => /* @__PURE__ */ jsx56(
+      inputs.map((input) => /* @__PURE__ */ jsx57(
         Slider,
         {
           input,
@@ -10175,8 +10610,8 @@ function Simulate(block) {
         input.id
       ))
     ] }),
-    view === "dots" ? /* @__PURE__ */ jsx56(Piles, { piles, amounts, start: lines[0][0] ?? 0, per, most, playing, unit, label: block.start }) : /* @__PURE__ */ jsx56(SimChart, { piles, lines, times, index, unit }),
-    source && /* @__PURE__ */ jsx56(Source, { text: source })
+    view === "dots" ? /* @__PURE__ */ jsx57(Piles, { piles, amounts, start: lines[0][0] ?? 0, per, most, playing, unit, label: block.start }) : /* @__PURE__ */ jsx57(SimChart, { piles, lines, times, index, unit }),
+    source && /* @__PURE__ */ jsx57(Source, { text: source })
   ] });
 }
 function capital(word) {
@@ -10247,13 +10682,13 @@ function readHolds(raw, here) {
 }
 
 // src/blocks/steps/Steps.tsx
-import { useEffect as useEffect8, useRef as useRef18, useState as useState24 } from "react";
-import { jsx as jsx57, jsxs as jsxs53 } from "react/jsx-runtime";
+import { useEffect as useEffect8, useRef as useRef19, useState as useState25 } from "react";
+import { jsx as jsx58, jsxs as jsxs54 } from "react/jsx-runtime";
 function Steps({ title, for: flow, items }) {
-  const [at2, setAt] = useState24(0);
-  const [failed, setFailed] = useState24(() => /* @__PURE__ */ new Set());
+  const [at2, setAt] = useState25(0);
+  const [failed, setFailed] = useState25(() => /* @__PURE__ */ new Set());
   const setWalk = useSetWalk();
-  const before = useRef18(null);
+  const before = useRef19(null);
   const step = items[at2];
   const go = (to) => setAt(Math.max(0, Math.min(items.length - 1, to)));
   useEffect8(() => {
@@ -10270,15 +10705,15 @@ function Steps({ title, for: flow, items }) {
     e.preventDefault();
   }
   const photo = step.image && !failed.has(at2) ? step.image : void 0;
-  return /* @__PURE__ */ jsxs53("div", { className: "hb-card hb-steps", role: "group", "aria-label": title ?? "Steps", onKeyDown, children: [
-    /* @__PURE__ */ jsxs53("div", { className: "hb-steps-head", children: [
-      title && /* @__PURE__ */ jsx57("div", { className: "hb-card-title", children: title }),
-      /* @__PURE__ */ jsx57("span", { className: "hb-steps-place", children: `${at2 + 1} of ${items.length}` })
+  return /* @__PURE__ */ jsxs54("div", { className: "hb-card hb-steps", role: "group", "aria-label": title ?? "Steps", onKeyDown, children: [
+    /* @__PURE__ */ jsxs54("div", { className: "hb-steps-head", children: [
+      title && /* @__PURE__ */ jsx58("div", { className: "hb-card-title", children: title }),
+      /* @__PURE__ */ jsx58("span", { className: "hb-steps-place", children: `${at2 + 1} of ${items.length}` })
     ] }),
-    /* @__PURE__ */ jsxs53("div", { className: "hb-steps-body", "aria-live": "polite", children: [
-      /* @__PURE__ */ jsx57("div", { className: "hb-steps-title", children: step.title }),
-      step.text && /* @__PURE__ */ jsx57("p", { className: "hb-steps-text", children: /* @__PURE__ */ jsx57(InlineText, { text: step.text }) }),
-      photo && /* @__PURE__ */ jsx57(
+    /* @__PURE__ */ jsxs54("div", { className: "hb-steps-body", "aria-live": "polite", children: [
+      /* @__PURE__ */ jsx58("div", { className: "hb-steps-title", children: step.title }),
+      step.text && /* @__PURE__ */ jsx58("p", { className: "hb-steps-text", children: /* @__PURE__ */ jsx58(InlineText, { text: step.text }) }),
+      photo && /* @__PURE__ */ jsx58(
         "img",
         {
           className: "hb-steps-photo",
@@ -10291,8 +10726,8 @@ function Steps({ title, for: flow, items }) {
         at2
       )
     ] }),
-    /* @__PURE__ */ jsxs53("div", { className: "hb-steps-foot", children: [
-      /* @__PURE__ */ jsx57("div", { className: "hb-steps-dots", children: items.map((s, i) => /* @__PURE__ */ jsx57(
+    /* @__PURE__ */ jsxs54("div", { className: "hb-steps-foot", children: [
+      /* @__PURE__ */ jsx58("div", { className: "hb-steps-dots", children: items.map((s, i) => /* @__PURE__ */ jsx58(
         "button",
         {
           type: "button",
@@ -10303,9 +10738,9 @@ function Steps({ title, for: flow, items }) {
         },
         i
       )) }),
-      /* @__PURE__ */ jsxs53("div", { className: "hb-steps-moves", children: [
-        /* @__PURE__ */ jsx57("button", { type: "button", className: "hb-pill", disabled: at2 === 0, onClick: () => go(at2 - 1), children: "Back" }),
-        /* @__PURE__ */ jsx57("button", { type: "button", className: "hb-pill hb-pill-solid", disabled: at2 === items.length - 1, onClick: () => go(at2 + 1), children: "Next" })
+      /* @__PURE__ */ jsxs54("div", { className: "hb-steps-moves", children: [
+        /* @__PURE__ */ jsx58("button", { type: "button", className: "hb-pill", disabled: at2 === 0, onClick: () => go(at2 - 1), children: "Back" }),
+        /* @__PURE__ */ jsx58("button", { type: "button", className: "hb-pill hb-pill-solid", disabled: at2 === items.length - 1, onClick: () => go(at2 + 1), children: "Next" })
       ] })
     ] })
   ] });
@@ -10331,28 +10766,28 @@ function readStreak(raw, here) {
 }
 
 // src/blocks/streak/Streak.tsx
-import { jsx as jsx58, jsxs as jsxs54 } from "react/jsx-runtime";
+import { jsx as jsx59, jsxs as jsxs55 } from "react/jsx-runtime";
 function unitFor(count2, unit) {
   if (count2 === 1 && unit.endsWith("s")) return unit.slice(0, -1);
   return unit;
 }
 function Streak({ count: count2, label: label2, unit, days }) {
-  return /* @__PURE__ */ jsxs54("div", { className: "hb-card hb-streak", children: [
-    /* @__PURE__ */ jsxs54("div", { className: "hb-streak-head", children: [
-      /* @__PURE__ */ jsxs54("div", { children: [
-        /* @__PURE__ */ jsx58("div", { className: "hb-streak-label", children: label2 }),
-        /* @__PURE__ */ jsxs54("div", { className: "hb-streak-count", children: [
+  return /* @__PURE__ */ jsxs55("div", { className: "hb-card hb-streak", children: [
+    /* @__PURE__ */ jsxs55("div", { className: "hb-streak-head", children: [
+      /* @__PURE__ */ jsxs55("div", { children: [
+        /* @__PURE__ */ jsx59("div", { className: "hb-streak-label", children: label2 }),
+        /* @__PURE__ */ jsxs55("div", { className: "hb-streak-count", children: [
           formatNumber(count2, { digits: 3 }),
           " ",
-          /* @__PURE__ */ jsx58("span", { children: unitFor(count2, unit) })
+          /* @__PURE__ */ jsx59("span", { children: unitFor(count2, unit) })
         ] })
       ] }),
-      /* @__PURE__ */ jsx58("span", { className: "hb-streak-medal", children: /* @__PURE__ */ jsx58(Icon, { name: "star", size: 24, stroke: 2.4 }) })
+      /* @__PURE__ */ jsx59("span", { className: "hb-streak-medal", children: /* @__PURE__ */ jsx59(Icon, { name: "star", size: 24, stroke: 2.4 }) })
     ] }),
-    days.length > 0 && /* @__PURE__ */ jsx58("div", { className: "hb-streak-week", style: { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }, children: days.map((d, k) => /* @__PURE__ */ jsxs54("div", { className: d.today ? "hb-streak-day hb-streak-today" : "hb-streak-day", children: [
-      /* @__PURE__ */ jsx58("span", { className: "hb-streak-day-label", children: d.label }),
-      d.done ? /* @__PURE__ */ jsx58("span", { className: "hb-streak-done", children: /* @__PURE__ */ jsx58(Icon, { name: "check", size: 15, stroke: 2.6 }) }) : /* @__PURE__ */ jsx58("span", { className: "hb-streak-date", children: d.date ?? "\xB7" }),
-      /* @__PURE__ */ jsx58("span", { className: "hb-streak-dot" })
+    days.length > 0 && /* @__PURE__ */ jsx59("div", { className: "hb-streak-week", style: { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }, children: days.map((d, k) => /* @__PURE__ */ jsxs55("div", { className: d.today ? "hb-streak-day hb-streak-today" : "hb-streak-day", children: [
+      /* @__PURE__ */ jsx59("span", { className: "hb-streak-day-label", children: d.label }),
+      d.done ? /* @__PURE__ */ jsx59("span", { className: "hb-streak-done", children: /* @__PURE__ */ jsx59(Icon, { name: "check", size: 15, stroke: 2.6 }) }) : /* @__PURE__ */ jsx59("span", { className: "hb-streak-date", children: d.date ?? "\xB7" }),
+      /* @__PURE__ */ jsx59("span", { className: "hb-streak-dot" })
     ] }, k)) })
   ] });
 }
@@ -10411,11 +10846,11 @@ function readTile(item) {
 }
 
 // src/blocks/tiles/Tiles.tsx
-import { useContext as useContext13, useState as useState25 } from "react";
-import { Fragment as Fragment19, jsx as jsx59, jsxs as jsxs55 } from "react/jsx-runtime";
+import { useContext as useContext14, useState as useState26 } from "react";
+import { Fragment as Fragment19, jsx as jsx60, jsxs as jsxs56 } from "react/jsx-runtime";
 var WASHES = [1, 4, 8, 3, 6];
 function Tiles({ items }) {
-  return /* @__PURE__ */ jsx59("div", { className: "hb-tiles", children: items.map((tile, i) => /* @__PURE__ */ jsx59(Tile, { tile, wash: WASHES[i % WASHES.length] }, i)) });
+  return /* @__PURE__ */ jsx60("div", { className: "hb-tiles", children: items.map((tile, i) => /* @__PURE__ */ jsx60(Tile, { tile, wash: WASHES[i % WASHES.length] }, i)) });
 }
 function tapOf(tile, send, fill) {
   if (tile.run) return () => send(tile.run);
@@ -10423,20 +10858,21 @@ function tapOf(tile, send, fill) {
   return void 0;
 }
 function Tile({ tile, wash }) {
-  const { send, fill } = useContext13(BlockActions);
-  const [photoFailed, setPhotoFailed] = useState25(false);
+  const { send, fill } = useContext14(BlockActions);
+  const [photoFailed, setPhotoFailed] = useState26(false);
   const tap = tapOf(tile, send, fill);
   const colour = `var(--hb-chart-${wash})`;
-  const content = /* @__PURE__ */ jsxs55(Fragment19, { children: [
-    tile.image && !photoFailed && /* @__PURE__ */ jsx59("img", { src: tile.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
-    tile.icon && /* @__PURE__ */ jsx59("span", { className: "hb-tile-icon", children: /* @__PURE__ */ jsx59(Icon, { name: tile.icon, size: 18, stroke: 2.2 }) }),
-    /* @__PURE__ */ jsxs55("span", { className: "hb-tile-text", children: [
-      /* @__PURE__ */ jsx59("span", { className: "hb-tile-title", children: tile.title }),
-      tile.subtitle && /* @__PURE__ */ jsx59("span", { className: "hb-tile-subtitle", children: tile.subtitle })
+  const content = /* @__PURE__ */ jsxs56(Fragment19, { children: [
+    tile.image && !photoFailed && /* @__PURE__ */ jsx60("img", { src: tile.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
+    /* @__PURE__ */ jsx60("span", { className: "hb-tile-shade" }),
+    tile.icon && /* @__PURE__ */ jsx60("span", { className: "hb-tile-icon", children: /* @__PURE__ */ jsx60(Icon, { name: tile.icon, size: 18, stroke: 2.2 }) }),
+    /* @__PURE__ */ jsxs56("span", { className: "hb-tile-text", children: [
+      /* @__PURE__ */ jsx60("span", { className: "hb-tile-title", children: tile.title }),
+      tile.subtitle && /* @__PURE__ */ jsx60("span", { className: "hb-tile-subtitle", children: tile.subtitle })
     ] })
   ] });
   const style = { background: `linear-gradient(140deg, ${colour}, color-mix(in srgb, ${colour} 55%, #140c24))` };
-  return tap ? /* @__PURE__ */ jsx59("button", { type: "button", className: "hb-tile", onClick: tap, title: tile.run, style, children: content }) : /* @__PURE__ */ jsx59("div", { className: "hb-tile hb-tile-static", style, children: content });
+  return tap ? /* @__PURE__ */ jsx60("button", { type: "button", className: "hb-tile", onClick: tap, title: tile.run, style, children: content }) : /* @__PURE__ */ jsx60("div", { className: "hb-tile hb-tile-static", style, children: content });
 }
 
 // src/blocks/timeline/read.ts
@@ -10491,31 +10927,31 @@ function readStop(it) {
 }
 
 // src/blocks/briefing/Briefing.tsx
-import { Fragment as Fragment20, jsx as jsx60, jsxs as jsxs56 } from "react/jsx-runtime";
+import { Fragment as Fragment20, jsx as jsx61, jsxs as jsxs57 } from "react/jsx-runtime";
 var deg2 = (v) => `${Math.round(v)}\xB0`;
 function Line({ counts }) {
   const parts2 = [];
   if (counts.need) {
-    if (counts.overdue) parts2.push(/* @__PURE__ */ jsxs56("span", { className: "hb-brief-bad", children: [
+    if (counts.overdue) parts2.push(/* @__PURE__ */ jsxs57("span", { className: "hb-brief-bad", children: [
       counts.overdue,
       " overdue"
     ] }, "o"));
-    parts2.push(/* @__PURE__ */ jsxs56("span", { children: [
+    parts2.push(/* @__PURE__ */ jsxs57("span", { children: [
       counts.need,
       " need you"
     ] }, "n"));
   } else {
-    parts2.push(/* @__PURE__ */ jsx60("span", { children: "Nothing needs you today" }, "n"));
+    parts2.push(/* @__PURE__ */ jsx61("span", { children: "Nothing needs you today" }, "n"));
   }
-  const handled = counts.handled ? /* @__PURE__ */ jsxs56("span", { className: "hb-brief-good", children: [
+  const handled = counts.handled ? /* @__PURE__ */ jsxs57("span", { className: "hb-brief-good", children: [
     "\u2713 ",
     counts.handled,
     " handled"
   ] }) : null;
   const joined = parts2.flatMap((p, i) => i ? [", ", p] : [p]);
-  return /* @__PURE__ */ jsxs56("p", { className: "hb-brief-line", children: [
+  return /* @__PURE__ */ jsxs57("p", { className: "hb-brief-line", children: [
     joined,
-    handled && /* @__PURE__ */ jsxs56(Fragment20, { children: [
+    handled && /* @__PURE__ */ jsxs57(Fragment20, { children: [
       ", and ",
       handled
     ] }),
@@ -10524,18 +10960,18 @@ function Line({ counts }) {
 }
 function Briefing({ greeting, date, place: place2, temp, condition, high, low, sky, counts }) {
   const range = [high !== void 0 ? `H ${deg2(high)}` : null, low !== void 0 ? `L ${deg2(low)}` : null].filter(Boolean).join(" \xB7 ");
-  return /* @__PURE__ */ jsxs56("section", { className: `hb-brief hb-brief-${sky}`, children: [
-    /* @__PURE__ */ jsxs56("div", { className: "hb-brief-top", children: [
-      /* @__PURE__ */ jsxs56("div", { className: "hb-brief-hello", children: [
-        (date || place2) && /* @__PURE__ */ jsx60("span", { className: "hb-brief-date", children: [date, place2].filter(Boolean).join(" \xB7 ") }),
-        /* @__PURE__ */ jsx60("h2", { children: greeting })
+  return /* @__PURE__ */ jsxs57("section", { className: `hb-brief hb-brief-${sky}`, children: [
+    /* @__PURE__ */ jsxs57("div", { className: "hb-brief-top", children: [
+      /* @__PURE__ */ jsxs57("div", { className: "hb-brief-hello", children: [
+        (date || place2) && /* @__PURE__ */ jsx61("span", { className: "hb-brief-date", children: [date, place2].filter(Boolean).join(" \xB7 ") }),
+        /* @__PURE__ */ jsx61("h2", { children: greeting })
       ] }),
-      temp !== void 0 && /* @__PURE__ */ jsxs56("div", { className: "hb-brief-wx", children: [
-        /* @__PURE__ */ jsx60("span", { className: "hb-brief-temp", children: deg2(temp) }),
-        /* @__PURE__ */ jsx60("span", { className: "hb-brief-sky", children: [condition, range].filter(Boolean).join(" \xB7 ") })
+      temp !== void 0 && /* @__PURE__ */ jsxs57("div", { className: "hb-brief-wx", children: [
+        /* @__PURE__ */ jsx61("span", { className: "hb-brief-temp", children: deg2(temp) }),
+        /* @__PURE__ */ jsx61("span", { className: "hb-brief-sky", children: [condition, range].filter(Boolean).join(" \xB7 ") })
       ] })
     ] }),
-    /* @__PURE__ */ jsx60(Line, { counts })
+    /* @__PURE__ */ jsx61(Line, { counts })
   ] });
 }
 
@@ -10564,34 +11000,34 @@ function readBriefing(raw, here) {
 }
 
 // src/blocks/prepared/Prepared.tsx
-import { useContext as useContext14, useState as useState26 } from "react";
-import { jsx as jsx61, jsxs as jsxs57 } from "react/jsx-runtime";
+import { useContext as useContext15, useState as useState27 } from "react";
+import { jsx as jsx62, jsxs as jsxs58 } from "react/jsx-runtime";
 function IdeaCard({ idea, group }) {
-  const { fill } = useContext14(BlockActions);
-  const [broken, setBroken] = useState26(false);
-  return /* @__PURE__ */ jsxs57("button", { type: "button", className: "hb-prep-idea", onClick: () => fill(`Tell me more about ${idea.title} for ${group}`), children: [
-    !broken && /* @__PURE__ */ jsx61("img", { src: idea.photo, alt: "", loading: "lazy", onError: () => setBroken(true) }),
-    /* @__PURE__ */ jsxs57("span", { className: "hb-prep-cap", children: [
+  const { fill } = useContext15(BlockActions);
+  const [broken, setBroken] = useState27(false);
+  return /* @__PURE__ */ jsxs58("button", { type: "button", className: "hb-prep-idea", onClick: () => fill(`Tell me more about ${idea.title} for ${group}`), children: [
+    !broken && /* @__PURE__ */ jsx62("img", { src: idea.photo, alt: "", loading: "lazy", onError: () => setBroken(true) }),
+    /* @__PURE__ */ jsxs58("span", { className: "hb-prep-cap", children: [
       idea.title,
-      idea.note && /* @__PURE__ */ jsx61("small", { children: idea.note })
+      idea.note && /* @__PURE__ */ jsx62("small", { children: idea.note })
     ] })
   ] });
 }
 function GroupView({ group }) {
-  const { fill } = useContext14(BlockActions);
-  return /* @__PURE__ */ jsxs57("article", { className: "hb-prep-group", children: [
-    /* @__PURE__ */ jsxs57("div", { className: "hb-prep-head", children: [
-      /* @__PURE__ */ jsx61("span", { className: "hb-prep-title", children: group.title }),
-      group.date && /* @__PURE__ */ jsx61("span", { className: "hb-prep-date", children: group.date })
+  const { fill } = useContext15(BlockActions);
+  return /* @__PURE__ */ jsxs58("article", { className: "hb-prep-group", children: [
+    /* @__PURE__ */ jsxs58("div", { className: "hb-prep-head", children: [
+      /* @__PURE__ */ jsx62("span", { className: "hb-prep-title", children: group.title }),
+      group.date && /* @__PURE__ */ jsx62("span", { className: "hb-prep-date", children: group.date })
     ] }),
-    /* @__PURE__ */ jsx61("div", { className: "hb-prep-grid", children: group.ideas.map((idea, i) => /* @__PURE__ */ jsx61(IdeaCard, { idea, group: group.title }, i)) }),
-    group.ask && /* @__PURE__ */ jsx61("button", { type: "button", className: "hb-prep-ask", onClick: () => fill(group.ask.text), children: group.ask.label })
+    /* @__PURE__ */ jsx62("div", { className: "hb-prep-grid", children: group.ideas.map((idea, i) => /* @__PURE__ */ jsx62(IdeaCard, { idea, group: group.title }, i)) }),
+    group.ask && /* @__PURE__ */ jsx62("button", { type: "button", className: "hb-prep-ask", onClick: () => fill(group.ask.text), children: group.ask.label })
   ] });
 }
 function Prepared({ groups }) {
-  return /* @__PURE__ */ jsxs57("div", { className: "hb-prep", children: [
-    /* @__PURE__ */ jsx61("span", { className: "hb-prep-label", children: "Prepared for you" }),
-    groups.map((g, i) => /* @__PURE__ */ jsx61(GroupView, { group: g }, i))
+  return /* @__PURE__ */ jsxs58("div", { className: "hb-prep", children: [
+    /* @__PURE__ */ jsx62("span", { className: "hb-prep-label", children: "Prepared for you" }),
+    groups.map((g, i) => /* @__PURE__ */ jsx62(GroupView, { group: g }, i))
   ] });
 }
 
@@ -10624,7 +11060,7 @@ function readPrepared(raw, here) {
 }
 
 // src/blocks/tracker/read.ts
-var STATES2 = ["overdue", "today", "soon", "open"];
+var STATES3 = ["overdue", "today", "soon", "open"];
 var KINDS4 = ["closed", "tracking", "protected"];
 var texts = (v, n, max) => (Array.isArray(v) ? v : []).map((x) => firstText([x], max)).filter((x) => Boolean(x)).slice(0, n);
 function details(raw) {
@@ -10653,7 +11089,7 @@ function readTracker(raw, here) {
       id,
       title,
       amount: firstText([c?.amount], 20),
-      state: STATES2.includes(c?.state) ? c.state : "open",
+      state: STATES3.includes(c?.state) ? c.state : "open",
       stateText: firstText([c?.stateText], 60),
       help: help && !actsBeforeTheModel(help) ? help : void 0,
       link: url && label2 ? { label: label2, url } : void 0,
@@ -10683,8 +11119,8 @@ function readTracker(raw, here) {
 }
 
 // src/blocks/tracker/Tracker.tsx
-import { useContext as useContext15, useEffect as useEffect9, useState as useState27 } from "react";
-import { Fragment as Fragment21, jsx as jsx62, jsxs as jsxs58 } from "react/jsx-runtime";
+import { useContext as useContext16, useEffect as useEffect9, useState as useState28 } from "react";
+import { Fragment as Fragment21, jsx as jsx63, jsxs as jsxs59 } from "react/jsx-runtime";
 var VIEW_KEY = "hermes-genui.tracker.view";
 var SEEN_KEY = "hermes-genui.tracker.handled";
 function stored2(key) {
@@ -10702,66 +11138,66 @@ function store(key, value) {
 }
 function More({ d }) {
   if (!d) return null;
-  return /* @__PURE__ */ jsxs58("details", { className: "hb-tr-details", children: [
-    /* @__PURE__ */ jsx62("summary", { children: "Details" }),
-    /* @__PURE__ */ jsxs58("dl", { children: [
-      d.from && /* @__PURE__ */ jsxs58(Fragment21, { children: [
-        /* @__PURE__ */ jsx62("dt", { children: "From" }),
-        /* @__PURE__ */ jsx62("dd", { children: d.from })
+  return /* @__PURE__ */ jsxs59("details", { className: "hb-tr-details", children: [
+    /* @__PURE__ */ jsx63("summary", { children: "Details" }),
+    /* @__PURE__ */ jsxs59("dl", { children: [
+      d.from && /* @__PURE__ */ jsxs59(Fragment21, { children: [
+        /* @__PURE__ */ jsx63("dt", { children: "From" }),
+        /* @__PURE__ */ jsx63("dd", { children: d.from })
       ] }),
-      d.received && /* @__PURE__ */ jsxs58(Fragment21, { children: [
-        /* @__PURE__ */ jsx62("dt", { children: "Received" }),
-        /* @__PURE__ */ jsx62("dd", { children: d.received })
+      d.received && /* @__PURE__ */ jsxs59(Fragment21, { children: [
+        /* @__PURE__ */ jsx63("dt", { children: "Received" }),
+        /* @__PURE__ */ jsx63("dd", { children: d.received })
       ] }),
-      d.about.length > 0 && /* @__PURE__ */ jsxs58(Fragment21, { children: [
-        /* @__PURE__ */ jsx62("dt", { children: "About" }),
-        /* @__PURE__ */ jsx62("dd", { children: d.about.join(" \xB7 ") })
+      d.about.length > 0 && /* @__PURE__ */ jsxs59(Fragment21, { children: [
+        /* @__PURE__ */ jsx63("dt", { children: "About" }),
+        /* @__PURE__ */ jsx63("dd", { children: d.about.join(" \xB7 ") })
       ] }),
-      d.trail.length > 0 && /* @__PURE__ */ jsxs58(Fragment21, { children: [
-        /* @__PURE__ */ jsx62("dt", { children: "So far" }),
-        /* @__PURE__ */ jsx62("dd", { children: d.trail.join(" \u2192 ") })
+      d.trail.length > 0 && /* @__PURE__ */ jsxs59(Fragment21, { children: [
+        /* @__PURE__ */ jsx63("dt", { children: "So far" }),
+        /* @__PURE__ */ jsx63("dd", { children: d.trail.join(" \u2192 ") })
       ] })
     ] })
   ] });
 }
 function CardView({ card }) {
-  const { fill } = useContext15(BlockActions);
-  return /* @__PURE__ */ jsxs58("article", { className: `hb-tr-card hb-tr-${card.state}`, children: [
-    /* @__PURE__ */ jsxs58("div", { className: "hb-tr-top", children: [
-      /* @__PURE__ */ jsx62("span", { className: "hb-tr-title", children: card.title }),
-      card.amount && /* @__PURE__ */ jsx62("span", { className: "hb-tr-amount", children: card.amount })
+  const { fill } = useContext16(BlockActions);
+  return /* @__PURE__ */ jsxs59("article", { className: `hb-tr-card hb-tr-${card.state}`, children: [
+    /* @__PURE__ */ jsxs59("div", { className: "hb-tr-top", children: [
+      /* @__PURE__ */ jsx63("span", { className: "hb-tr-title", children: card.title }),
+      card.amount && /* @__PURE__ */ jsx63("span", { className: "hb-tr-amount", children: card.amount })
     ] }),
-    card.stateText && /* @__PURE__ */ jsx62("span", { className: `hb-tr-pill hb-tr-pill-${card.state}`, children: card.stateText }),
-    (card.link || card.help) && /* @__PURE__ */ jsxs58("div", { className: "hb-tr-acts", children: [
-      card.link && /* @__PURE__ */ jsxs58("a", { className: "hb-tr-go", href: card.link.url, target: "_blank", rel: "noreferrer", children: [
+    card.stateText && /* @__PURE__ */ jsx63("span", { className: `hb-tr-pill hb-tr-pill-${card.state}`, children: card.stateText }),
+    (card.link || card.help) && /* @__PURE__ */ jsxs59("div", { className: "hb-tr-acts", children: [
+      card.link && /* @__PURE__ */ jsxs59("a", { className: "hb-tr-go", href: card.link.url, target: "_blank", rel: "noreferrer", children: [
         card.link.label,
         " \u2197"
       ] }),
-      card.help && /* @__PURE__ */ jsx62("button", { type: "button", className: "hb-tr-help", onClick: () => fill(card.help), children: card.help })
+      card.help && /* @__PURE__ */ jsx63("button", { type: "button", className: "hb-tr-help", onClick: () => fill(card.help), children: card.help })
     ] }),
-    /* @__PURE__ */ jsx62(More, { d: card.details })
+    /* @__PURE__ */ jsx63(More, { d: card.details })
   ] });
 }
 function RowView({ row, onReopen }) {
-  return /* @__PURE__ */ jsxs58("article", { className: `hb-tr-row hb-tr-${row.kind}`, children: [
-    /* @__PURE__ */ jsxs58("div", { className: "hb-tr-top", children: [
-      /* @__PURE__ */ jsxs58("span", { className: "hb-tr-title", children: [
+  return /* @__PURE__ */ jsxs59("article", { className: `hb-tr-row hb-tr-${row.kind}`, children: [
+    /* @__PURE__ */ jsxs59("div", { className: "hb-tr-top", children: [
+      /* @__PURE__ */ jsxs59("span", { className: "hb-tr-title", children: [
         row.title,
         row.amount ? ` \xB7 ${row.amount}` : ""
       ] }),
-      /* @__PURE__ */ jsx62("span", { className: "hb-tr-verb", children: row.kind === "closed" ? `\u2713 ${row.verb}` : row.verb })
+      /* @__PURE__ */ jsx63("span", { className: "hb-tr-verb", children: row.kind === "closed" ? `\u2713 ${row.verb}` : row.verb })
     ] }),
-    row.why && /* @__PURE__ */ jsx62("span", { className: "hb-tr-why", children: row.why }),
-    row.reopen && /* @__PURE__ */ jsx62("button", { type: "button", className: "hb-tr-link", onClick: () => onReopen(row.id), children: "Reopen" }),
-    /* @__PURE__ */ jsx62(More, { d: row.details })
+    row.why && /* @__PURE__ */ jsx63("span", { className: "hb-tr-why", children: row.why }),
+    row.reopen && /* @__PURE__ */ jsx63("button", { type: "button", className: "hb-tr-link", onClick: () => onReopen(row.id), children: "Reopen" }),
+    /* @__PURE__ */ jsx63(More, { d: row.details })
   ] });
 }
 function Tracker({ need, handled }) {
-  const { rest } = useContext15(BlockActions);
-  const [view, setView] = useState27(() => stored2(VIEW_KEY) === "done" ? "done" : "need");
-  const [reopened, setReopened] = useState27([]);
-  const [pulse, setPulse] = useState27(false);
-  const rows = handled.filter((r) => !reopened.includes(r.id));
+  const { rest } = useContext16(BlockActions);
+  const [view, setView] = useState28(() => stored2(VIEW_KEY) === "done" ? "done" : "need");
+  const [reopened, setReopened] = useState28([]);
+  const [pulse, setPulse] = useState28(false);
+  const rows2 = handled.filter((r) => !reopened.includes(r.id));
   useEffect9(() => {
     const before = Number(stored2(SEEN_KEY));
     store(SEEN_KEY, String(handled.length));
@@ -10776,46 +11212,46 @@ function Tracker({ need, handled }) {
     void rest?.(`/assistant/items/${id}`, { method: "POST", body: { status: "suggested" } });
   };
   const red = need.some((c) => c.state === "overdue");
-  return /* @__PURE__ */ jsxs58("div", { className: "hb-tr", children: [
-    /* @__PURE__ */ jsxs58("div", { className: "hb-tr-switch", role: "tablist", "aria-label": "Needs you or handled", children: [
-      /* @__PURE__ */ jsxs58("button", { type: "button", role: "tab", "aria-selected": view === "need", onClick: () => choose("need"), children: [
+  return /* @__PURE__ */ jsxs59("div", { className: "hb-tr", children: [
+    /* @__PURE__ */ jsxs59("div", { className: "hb-tr-switch", role: "tablist", "aria-label": "Needs you or handled", children: [
+      /* @__PURE__ */ jsxs59("button", { type: "button", role: "tab", "aria-selected": view === "need", onClick: () => choose("need"), children: [
         "Needs you ",
-        /* @__PURE__ */ jsx62("span", { className: `hb-tr-badge${red ? " hb-tr-badge-red" : ""}`, children: need.length })
+        /* @__PURE__ */ jsx63("span", { className: `hb-tr-badge${red ? " hb-tr-badge-red" : ""}`, children: need.length })
       ] }),
-      /* @__PURE__ */ jsxs58("button", { type: "button", role: "tab", "aria-selected": view === "done", onClick: () => choose("done"), children: [
+      /* @__PURE__ */ jsxs59("button", { type: "button", role: "tab", "aria-selected": view === "done", onClick: () => choose("done"), children: [
         "Handled ",
-        /* @__PURE__ */ jsxs58("span", { className: `hb-tr-badge hb-tr-badge-green${pulse ? " hb-tr-pulse" : ""}`, children: [
+        /* @__PURE__ */ jsxs59("span", { className: `hb-tr-badge hb-tr-badge-green${pulse ? " hb-tr-pulse" : ""}`, children: [
           "\u2713 ",
-          rows.length
+          rows2.length
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsx62("div", { className: "hb-tr-list", role: "tabpanel", children: view === "need" ? need.length ? need.map((c) => /* @__PURE__ */ jsx62(CardView, { card: c }, c.id)) : /* @__PURE__ */ jsx62("p", { className: "hb-tr-empty", children: "Nothing needs you right now." }) : rows.length ? rows.map((r) => /* @__PURE__ */ jsx62(RowView, { row: r, onReopen: reopen }, r.id)) : /* @__PURE__ */ jsx62("p", { className: "hb-tr-empty", children: "When a payment, renewal or delivery mail arrives, it lands here with the reason." }) })
+    /* @__PURE__ */ jsx63("div", { className: "hb-tr-list", role: "tabpanel", children: view === "need" ? need.length ? need.map((c) => /* @__PURE__ */ jsx63(CardView, { card: c }, c.id)) : /* @__PURE__ */ jsx63("p", { className: "hb-tr-empty", children: "Nothing needs you right now." }) : rows2.length ? rows2.map((r) => /* @__PURE__ */ jsx63(RowView, { row: r, onReopen: reopen }, r.id)) : /* @__PURE__ */ jsx63("p", { className: "hb-tr-empty", children: "When a payment, renewal or delivery mail arrives, it lands here with the reason." }) })
   ] });
 }
 
 // src/blocks/timeline/Timeline.tsx
-import { jsx as jsx63, jsxs as jsxs59 } from "react/jsx-runtime";
+import { jsx as jsx64, jsxs as jsxs60 } from "react/jsx-runtime";
 function Timeline({ title, groups }) {
-  return /* @__PURE__ */ jsxs59("div", { className: "hb-card hb-timeline", children: [
-    title && /* @__PURE__ */ jsx63("div", { className: "hb-card-title", children: title }),
-    groups.map((g, gi) => /* @__PURE__ */ jsxs59("div", { className: "hb-timeline-group", children: [
-      g.label && /* @__PURE__ */ jsx63("span", { className: "hb-chip hb-chip-soft", children: g.label }),
+  return /* @__PURE__ */ jsxs60("div", { className: "hb-card hb-timeline", children: [
+    title && /* @__PURE__ */ jsx64("div", { className: "hb-card-title", children: title }),
+    groups.map((g, gi) => /* @__PURE__ */ jsxs60("div", { className: "hb-timeline-group", children: [
+      g.label && /* @__PURE__ */ jsx64("span", { className: "hb-chip hb-chip-soft", children: g.label }),
       g.items.map((s, k) => {
         const last = k === g.items.length - 1;
-        return /* @__PURE__ */ jsxs59("div", { className: "hb-stop", children: [
-          /* @__PURE__ */ jsx63("span", { className: "hb-stop-time", children: s.time ?? "" }),
-          /* @__PURE__ */ jsxs59("span", { className: "hb-stop-rail", children: [
-            /* @__PURE__ */ jsx63("span", { className: "hb-stop-dot", children: s.icon ? /* @__PURE__ */ jsx63(Icon, { name: s.icon, size: 12, stroke: 2.4 }) : /* @__PURE__ */ jsx63("span", { className: "hb-stop-pip" }) }),
-            !last && /* @__PURE__ */ jsx63("span", { className: "hb-stop-line" })
+        return /* @__PURE__ */ jsxs60("div", { className: "hb-stop", children: [
+          /* @__PURE__ */ jsx64("span", { className: "hb-stop-time", children: s.time ?? "" }),
+          /* @__PURE__ */ jsxs60("span", { className: "hb-stop-rail", children: [
+            /* @__PURE__ */ jsx64("span", { className: "hb-stop-dot", children: s.icon ? /* @__PURE__ */ jsx64(Icon, { name: s.icon, size: 12, stroke: 2.4 }) : /* @__PURE__ */ jsx64("span", { className: "hb-stop-pip" }) }),
+            !last && /* @__PURE__ */ jsx64("span", { className: "hb-stop-line" })
           ] }),
-          /* @__PURE__ */ jsxs59("div", { className: last ? "hb-stop-body" : "hb-stop-body hb-stop-body-gap", children: [
-            /* @__PURE__ */ jsx63("div", { className: "hb-stop-title", children: s.title }),
-            s.place && /* @__PURE__ */ jsxs59("div", { className: "hb-stop-place", children: [
-              /* @__PURE__ */ jsx63(Icon, { name: "pin", size: 12, stroke: 2.2 }),
+          /* @__PURE__ */ jsxs60("div", { className: last ? "hb-stop-body" : "hb-stop-body hb-stop-body-gap", children: [
+            /* @__PURE__ */ jsx64("div", { className: "hb-stop-title", children: s.title }),
+            s.place && /* @__PURE__ */ jsxs60("div", { className: "hb-stop-place", children: [
+              /* @__PURE__ */ jsx64(Icon, { name: "pin", size: 12, stroke: 2.2 }),
               s.place
             ] }),
-            s.note && /* @__PURE__ */ jsx63("div", { className: "hb-stop-note", children: s.note })
+            s.note && /* @__PURE__ */ jsx64("div", { className: "hb-stop-note", children: s.note })
           ] })
         ] }, k);
       })
@@ -10824,66 +11260,70 @@ function Timeline({ title, groups }) {
 }
 
 // src/registry.tsx
-import { jsx as jsx64 } from "react/jsx-runtime";
+import { jsx as jsx65 } from "react/jsx-runtime";
 var REGISTRY = {
-  chart: { read: readChart, Component: ({ block }) => /* @__PURE__ */ jsx64(Chart, { spec: block.spec }) },
-  kpis: { read: readKpis, Component: ({ block }) => /* @__PURE__ */ jsx64(Kpis, { items: block.items }) },
-  source: { read: readSource, Component: ({ block }) => /* @__PURE__ */ jsx64(Source, { ...block }) },
-  timeline: { read: readTimeline, Component: ({ block }) => /* @__PURE__ */ jsx64(Timeline, { ...block }) },
-  images: { read: readImages, Component: ({ block }) => /* @__PURE__ */ jsx64(Images, { block }) },
-  callout: { read: readCallout, Component: ({ block }) => /* @__PURE__ */ jsx64(Callout, { ...block }) },
-  calendar: { read: readCalendar, Component: ({ block }) => /* @__PURE__ */ jsx64(Calendar, { ...block }) },
-  upnext: { read: readUpNext, Component: ({ block }) => /* @__PURE__ */ jsx64(UpNext, { ...block }) },
-  weather: { read: readWeather, Component: ({ block }) => /* @__PURE__ */ jsx64(Weather, { ...block }) },
-  widget: { read: readWidget, Component: ({ block }) => /* @__PURE__ */ jsx64(Widget, { block }) },
-  briefing: { read: readBriefing, Component: ({ block }) => /* @__PURE__ */ jsx64(Briefing, { ...block }) },
-  tracker: { read: readTracker, Component: ({ block }) => /* @__PURE__ */ jsx64(Tracker, { ...block }) },
-  prepared: { read: readPrepared, Component: ({ block }) => /* @__PURE__ */ jsx64(Prepared, { ...block }) },
-  table: { read: readTable, Component: ({ block }) => /* @__PURE__ */ jsx64(Table, { ...block }) },
-  list: { read: readList2, Component: ({ block }) => /* @__PURE__ */ jsx64(List, { ...block }) },
-  progress: { read: readProgress, Component: ({ block }) => /* @__PURE__ */ jsx64(Progress, { ...block }) },
-  streak: { read: readStreak, Component: ({ block }) => /* @__PURE__ */ jsx64(Streak, { ...block }) },
-  heatmap: { read: readHeatmap, Component: ({ block }) => /* @__PURE__ */ jsx64(Heatmap, { ...block }) },
-  flip: { read: readFlip, Component: ({ block }) => /* @__PURE__ */ jsx64(Flip, { ...block }) },
-  flow: { read: readFlow, Component: ({ block }) => /* @__PURE__ */ jsx64(Flow, { ...block }) },
-  steps: { read: readSteps, Component: ({ block }) => /* @__PURE__ */ jsx64(Steps, { ...block }) },
-  layers: { read: readLayers, Component: ({ block }) => /* @__PURE__ */ jsx64(Layers, { ...block }) },
-  heading: { read: readHeading, Component: ({ block }) => /* @__PURE__ */ jsx64(Heading, { text: block.text }) },
-  text: { read: readText, Component: ({ block }) => /* @__PURE__ */ jsx64(Text, { text: block.text }) },
-  stat: { read: readStat, Component: ({ block }) => /* @__PURE__ */ jsx64(KpiCard, { item: block }) },
-  divider: { read: readDivider, Component: () => /* @__PURE__ */ jsx64(Divider, {}) },
-  badge: { read: readBadge, Component: ({ block }) => /* @__PURE__ */ jsx64(Badge, { ...block }) },
-  link: { read: readLink, Component: ({ block }) => /* @__PURE__ */ jsx64(LinkLine, { ...block }) },
-  image: { read: readImage, Component: ({ block }) => /* @__PURE__ */ jsx64(Picture, { ...block }) },
-  bar: { read: readBar, Component: ({ block }) => /* @__PURE__ */ jsx64(Bar, { ...block }) },
-  actions: { read: readActions, Component: ({ block }) => /* @__PURE__ */ jsx64(Actions, { items: block.items }) },
-  button: { read: readButton, Component: ({ block }) => /* @__PURE__ */ jsx64(Button, { ...block }) },
-  tiles: { read: readTiles, Component: ({ block }) => /* @__PURE__ */ jsx64(Tiles, { items: block.items }) },
-  cards: { read: readCards, Component: ({ block }) => /* @__PURE__ */ jsx64(Cards, { ...block }) },
-  tasks: { read: readTasks, Component: ({ block }) => /* @__PURE__ */ jsx64(Tasks, { ...block }) },
-  result: { read: readResult, Component: ({ block }) => /* @__PURE__ */ jsx64(Result2, { ...block }) },
-  suggestions: { read: readSuggestions, Component: ({ block }) => /* @__PURE__ */ jsx64(Suggestions, { ...block }) },
-  checklist: { read: readChecklist, Component: ({ block }) => /* @__PURE__ */ jsx64(Checklist, { ...block }) },
-  calculator: { read: readCalculator, Component: ({ block }) => /* @__PURE__ */ jsx64(Calculator, { ...block }) },
-  simulate: { read: readSimulate, Component: ({ block }) => /* @__PURE__ */ jsx64(Simulate, { ...block }) },
-  form: { read: readForm, Component: ({ block }) => /* @__PURE__ */ jsx64(Form, { ...block }) },
-  row: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Row2, { kinds: block.children.map((c) => c.type), children: draw(block.children) }) },
-  section: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Section, { title: block.title, collapsed: block.collapsed, children: draw(block.children) }) },
-  grid: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Grid, { children: draw(block.children) }) },
-  columns: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Columns, { children: draw(block.children) }) },
-  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx64(Tabs, { labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
+  chart: { read: readChart, Component: ({ block }) => /* @__PURE__ */ jsx65(Chart, { spec: block.spec }) },
+  kpis: { read: readKpis, Component: ({ block }) => /* @__PURE__ */ jsx65(Kpis, { items: block.items }) },
+  source: { read: readSource, Component: ({ block }) => /* @__PURE__ */ jsx65(Source, { ...block }) },
+  timeline: { read: readTimeline, Component: ({ block }) => /* @__PURE__ */ jsx65(Timeline, { ...block }) },
+  images: { read: readImages, Component: ({ block }) => /* @__PURE__ */ jsx65(Images, { block }) },
+  callout: { read: readCallout, Component: ({ block }) => /* @__PURE__ */ jsx65(Callout, { ...block }) },
+  calendar: { read: readCalendar, Component: ({ block }) => /* @__PURE__ */ jsx65(Calendar, { ...block }) },
+  upnext: { read: readUpNext, Component: ({ block }) => /* @__PURE__ */ jsx65(UpNext, { ...block }) },
+  weather: { read: readWeather, Component: ({ block }) => /* @__PURE__ */ jsx65(Weather, { ...block }) },
+  widget: { read: readWidget, Component: ({ block }) => /* @__PURE__ */ jsx65(Widget, { block }) },
+  briefing: { read: readBriefing, Component: ({ block }) => /* @__PURE__ */ jsx65(Briefing, { ...block }) },
+  tracker: { read: readTracker, Component: ({ block }) => /* @__PURE__ */ jsx65(Tracker, { ...block }) },
+  prepared: { read: readPrepared, Component: ({ block }) => /* @__PURE__ */ jsx65(Prepared, { ...block }) },
+  table: { read: readTable, Component: ({ block }) => /* @__PURE__ */ jsx65(Table, { ...block }) },
+  list: { read: readList2, Component: ({ block }) => /* @__PURE__ */ jsx65(List, { ...block }) },
+  progress: { read: readProgress, Component: ({ block }) => /* @__PURE__ */ jsx65(Progress, { ...block }) },
+  phases: { read: readPhases, Component: ({ block }) => /* @__PURE__ */ jsx65(Phases, { ...block }) },
+  streak: { read: readStreak, Component: ({ block }) => /* @__PURE__ */ jsx65(Streak, { ...block }) },
+  heatmap: { read: readHeatmap, Component: ({ block }) => /* @__PURE__ */ jsx65(Heatmap, { ...block }) },
+  flip: { read: readFlip, Component: ({ block }) => /* @__PURE__ */ jsx65(Flip, { ...block }) },
+  flow: { read: readFlow, Component: ({ block }) => /* @__PURE__ */ jsx65(Flow, { ...block }) },
+  steps: { read: readSteps, Component: ({ block }) => /* @__PURE__ */ jsx65(Steps, { ...block }) },
+  layers: { read: readLayers, Component: ({ block }) => /* @__PURE__ */ jsx65(Layers, { ...block }) },
+  heading: { read: readHeading, Component: ({ block }) => /* @__PURE__ */ jsx65(Heading, { text: block.text }) },
+  text: { read: readText, Component: ({ block }) => /* @__PURE__ */ jsx65(Text, { text: block.text }) },
+  stat: { read: readStat, Component: ({ block }) => /* @__PURE__ */ jsx65(KpiCard, { item: block }) },
+  divider: { read: readDivider, Component: () => /* @__PURE__ */ jsx65(Divider, {}) },
+  badge: { read: readBadge, Component: ({ block }) => /* @__PURE__ */ jsx65(Badge, { ...block }) },
+  link: { read: readLink, Component: ({ block }) => /* @__PURE__ */ jsx65(LinkLine, { ...block }) },
+  image: { read: readImage, Component: ({ block }) => /* @__PURE__ */ jsx65(Picture, { ...block }) },
+  bar: { read: readBar, Component: ({ block }) => /* @__PURE__ */ jsx65(Bar, { ...block }) },
+  actions: { read: readActions, Component: ({ block }) => /* @__PURE__ */ jsx65(Actions, { items: block.items }) },
+  button: { read: readButton, Component: ({ block }) => /* @__PURE__ */ jsx65(Button, { ...block }) },
+  tiles: { read: readTiles, Component: ({ block }) => /* @__PURE__ */ jsx65(Tiles, { items: block.items }) },
+  cards: { read: readCards, Component: ({ block }) => /* @__PURE__ */ jsx65(Cards, { ...block }) },
+  tasks: { read: readTasks, Component: ({ block }) => /* @__PURE__ */ jsx65(Tasks, { ...block }) },
+  result: { read: readResult, Component: ({ block }) => /* @__PURE__ */ jsx65(Result2, { ...block }) },
+  suggestions: { read: readSuggestions, Component: ({ block }) => /* @__PURE__ */ jsx65(Suggestions, { ...block }) },
+  checklist: { read: readChecklist, Component: ({ block }) => /* @__PURE__ */ jsx65(Checklist, { ...block }) },
+  calculator: { read: readCalculator, Component: ({ block }) => /* @__PURE__ */ jsx65(Calculator, { ...block }) },
+  simulate: { read: readSimulate, Component: ({ block }) => /* @__PURE__ */ jsx65(Simulate, { ...block }) },
+  form: { read: readForm, Component: ({ block }) => /* @__PURE__ */ jsx65(Form, { ...block }) },
+  row: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Row2, { kinds: block.children.map((c) => c.type), children: draw(block.children) }) },
+  section: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Section, { title: block.title, collapsed: block.collapsed, children: draw(block.children) }) },
+  grid: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Grid, { children: draw(block.children) }) },
+  columns: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Columns, { children: draw(block.children) }) },
+  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Tabs, { rail: block.style === "rail", labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
 };
 
 // src/core/FollowUps.tsx
-import { useContext as useContext16, useRef as useRef19, useState as useState28 } from "react";
-import { jsx as jsx65, jsxs as jsxs60 } from "react/jsx-runtime";
+import { useContext as useContext17, useRef as useRef20, useState as useState29 } from "react";
+import { jsx as jsx66, jsxs as jsxs61 } from "react/jsx-runtime";
 var PENDING_WORD = "Pending\u2026";
-function FollowUps({ items }) {
-  const { send } = useContext16(BlockActions);
-  const [said, setSaid] = useState28(null);
-  const taps = useRef19(0);
-  return /* @__PURE__ */ jsxs60("div", { className: "hb-followups", children: [
-    items.map((f, i) => /* @__PURE__ */ jsxs60(
+function FollowUps({ items, place: place2 }) {
+  const { send } = useContext17(BlockActions);
+  const [said, setSaid] = useState29(null);
+  const taps = useRef20(0);
+  const cls = ["hb-followups"];
+  if (place2 === "center") cls.push("hb-followups-center");
+  if (place2 === "right") cls.push("hb-followups-right");
+  return /* @__PURE__ */ jsxs61("div", { className: cls.join(" "), children: [
+    items.map((f, i) => /* @__PURE__ */ jsxs61(
       "button",
       {
         type: "button",
@@ -10897,14 +11337,38 @@ function FollowUps({ items }) {
           });
         },
         children: [
-          /* @__PURE__ */ jsx65(Icon, { name: "spark", size: 14, stroke: 2.2 }),
-          /* @__PURE__ */ jsx65("span", { className: "hb-followup-label", children: f.label })
+          /* @__PURE__ */ jsx66(Icon, { name: "spark", size: 14, stroke: 2.2 }),
+          /* @__PURE__ */ jsx66("span", { className: "hb-followup-label", children: f.label })
         ]
       },
       i
     )),
-    /* @__PURE__ */ jsx65("span", { className: "hb-followups-said", role: "status", "aria-live": "polite", children: said === "pending" ? PENDING_WORD : said ? SENT_WORDS[said] : "" })
+    /* @__PURE__ */ jsx66("span", { className: "hb-followups-said", role: "status", "aria-live": "polite", children: said === "pending" ? PENDING_WORD : said ? SENT_WORDS[said] : "" })
   ] });
+}
+
+// src/core/provenance.ts
+function provenanceOf(blocks, asOf, live) {
+  const declared = asOf !== void 0 || live !== void 0;
+  if (!declared) return { declared, list: blocks, chartSources: [], asOf, live };
+  let list = blocks;
+  let source;
+  const at2 = blocks.findIndex((b) => b.type === "source");
+  if (at2 >= 0) {
+    source = blocks[at2];
+    list = blocks.filter((_, i) => i !== at2);
+  }
+  const said = new Set(source?.text ? [source.text] : []);
+  const chartSources = [];
+  for (const b of list) {
+    if (b.type !== "chart") continue;
+    const s = b.spec.source;
+    if (typeof s === "string" && s.trim() && !said.has(s)) {
+      said.add(s);
+      chartSources.push(s);
+    }
+  }
+  return { declared, list, source, chartSources, asOf, live };
 }
 
 // src/core/readBlocks.ts
@@ -10917,6 +11381,11 @@ function readBlocksNoted(data) {
   let boardAlign;
   let boardTextAlign;
   let boardFollowUps;
+  let asOf;
+  let live;
+  let boardDensity;
+  let boardPalette;
+  let boardMotion;
   const top = new Trail();
   if (isObject4(list) && Array.isArray(list.blocks)) {
     if (typeof list.type !== "string") {
@@ -10925,6 +11394,11 @@ function readBlocksNoted(data) {
       boardLinks = readBoardLinks(list.links, top.at("links"));
       boardAlign = align(list.align);
       boardTextAlign = align(list.text_align);
+      boardDensity = density(list.density);
+      boardPalette = palette(list.palette);
+      boardMotion = motion(list.motion);
+      asOf = str(list.as_of, 80);
+      live = typeof list.live === "boolean" ? list.live : void 0;
       boardFollowUps = readFollowUps(list.follow_ups, top.at("follow_ups"));
     }
     list = list.blocks;
@@ -10942,6 +11416,11 @@ function readBlocksNoted(data) {
   if (boardLinks !== void 0) noted.links = boardLinks;
   if (boardAlign !== void 0) noted.align = boardAlign;
   if (boardTextAlign !== void 0) noted.textAlign = boardTextAlign;
+  if (asOf !== void 0) noted.asOf = asOf;
+  if (live !== void 0) noted.live = live;
+  if (boardDensity !== void 0) noted.density = boardDensity;
+  if (boardPalette !== void 0) noted.palette = boardPalette;
+  if (boardMotion !== void 0) noted.motion = boardMotion;
   if (boardFollowUps !== void 0) noted.followUps = boardFollowUps;
   return noted;
 }
@@ -11005,6 +11484,25 @@ function readOne(raw, here, depth) {
   const read = entry2.read(raw, here, depth, readOne);
   if (!read) return [];
   const blocks = Array.isArray(read) ? read : [read];
+  if (kind === "actions") {
+    const sourceItems = firstList([raw.items, raw.buttons]) ?? [];
+    let sourceIndex = 0;
+    for (const block of blocks) {
+      if (block.type !== "actions") continue;
+      block.items = block.items.map((item) => {
+        let source;
+        while (sourceIndex < sourceItems.length) {
+          const candidate = sourceItems[sourceIndex++];
+          if (firstText([candidate?.label, candidate?.text], 40) === item.label && firstText([candidate?.run, candidate?.ask, candidate?.message], 300) === item.run) {
+            source = candidate;
+            break;
+          }
+        }
+        const homeProject = projectId(source?.project_id) ?? projectId(raw.project_id);
+        return homeProject ? { ...item, projectId: homeProject } : item;
+      });
+    }
+  }
   const asked = align(raw.align);
   if (asked) {
     for (const block of blocks) if (alignOf(block) === void 0) Object.assign(block, { align: asked });
@@ -11019,14 +11517,15 @@ function readOne(raw, here, depth) {
 }
 
 // src/core/Blocks.tsx
-import { jsx as jsx66, jsxs as jsxs61 } from "react/jsx-runtime";
-var AlignScope = createContext4({ board: void 0, text: void 0 });
+import { jsx as jsx67, jsxs as jsxs62 } from "react/jsx-runtime";
+var AlignScope = createContext5({ board: void 0, text: void 0 });
+var motionPref = (word) => word === "reduced" ? "reduced" : "full";
 var TEXT_BEARING = /* @__PURE__ */ new Set(["heading", "text", "stat", "callout"]);
 function BlockView({ block }) {
   const entry2 = REGISTRY[block.type];
   if (!entry2) return null;
   const { Component } = entry2;
-  return /* @__PURE__ */ jsx66(Contained, { block, children: /* @__PURE__ */ jsx66(Component, { block, draw: drawAll }) });
+  return /* @__PURE__ */ jsx67(Contained, { block, children: /* @__PURE__ */ jsx67(Component, { block, draw: drawAll }) });
 }
 var Contained = class extends ReactComponent {
   state = { failed: false };
@@ -11038,7 +11537,7 @@ var Contained = class extends ReactComponent {
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return /* @__PURE__ */ jsx66("p", { className: "hb-block-failed", role: "note", children: "This part couldn't be drawn." });
+    return /* @__PURE__ */ jsx67("p", { className: "hb-block-failed", role: "note", children: "This part couldn't be drawn." });
   }
 };
 function blockKey(b, i, carried2) {
@@ -11056,9 +11555,9 @@ function blockKey(b, i, carried2) {
   return i;
 }
 function Slotted({ block, flat }) {
-  const parent = useContext17(BlockSlot);
+  const parent = useContext18(BlockSlot);
   const slot = parent === null ? flat : `${parent}/${flat}`;
-  return /* @__PURE__ */ jsx66(BlockSlot.Provider, { value: slot, children: /* @__PURE__ */ jsx66(Placed, { block }) });
+  return /* @__PURE__ */ jsx67(BlockSlot.Provider, { value: slot, children: /* @__PURE__ */ jsx67(Placed, { block }) });
 }
 function drawAll(blocks) {
   const seen = /* @__PURE__ */ new Map();
@@ -11067,35 +11566,50 @@ function drawAll(blocks) {
     const id = identityOf(b);
     const occ = seen.get(id) ?? 0;
     seen.set(id, occ + 1);
-    return /* @__PURE__ */ jsx66(Slotted, { block: b, flat: `${id}:${occ}` }, blockKey(b, i, carried2));
+    return /* @__PURE__ */ jsx67(Slotted, { block: b, flat: `${id}:${occ}` }, blockKey(b, i, carried2));
   });
 }
 function Placed({ block }) {
-  const { board, text } = useContext17(AlignScope);
+  const { board, text } = useContext18(AlignScope);
   const at2 = alignOf(block) ?? board ?? "left";
   const ta = TEXT_BEARING.has(block.type) ? textAlignOf(block) ?? text ?? "left" : "left";
-  const view = /* @__PURE__ */ jsx66(BlockView, { block });
-  if (at2 === "left" && ta === "left") return view;
   const cls = ["hb-place"];
   if (at2 !== "left") cls.push(`hb-place-${at2}`);
   if (ta !== "left") cls.push(`hb-ta-${ta}`);
-  return /* @__PURE__ */ jsx66(
+  if (at2 === "left" && ta === "left") cls.push("hb-bare");
+  return /* @__PURE__ */ jsx67(
     "div",
     {
       className: cls.join(" "),
       ...at2 !== "left" ? { "data-align": at2 } : {},
       ...ta !== "left" ? { "data-text-align": ta } : {},
-      children: view
+      children: /* @__PURE__ */ jsx67(BlockView, { block })
     }
   );
 }
-function Blocks({ blocks, boardAlign, boardTextAlign, live, boardFollowUps }) {
-  const parts2 = showsSourceBlock(blocks) ? [] : provenanceParts(blocks);
-  return /* @__PURE__ */ jsx66(AlignScope.Provider, { value: { board: boardAlign, text: boardTextAlign }, children: /* @__PURE__ */ jsxs61("div", { className: "hb-blocks", children: [
-    /* @__PURE__ */ jsx66(FlowLightBoard, { children: slotList2(drawAll(blocks)) }),
-    !!boardFollowUps?.length && /* @__PURE__ */ jsx66(FollowUps, { items: boardFollowUps }),
-    (parts2.length > 0 || live === true) && /* @__PURE__ */ jsx66(ProvenanceFooter, { parts: parts2, live })
-  ] }) });
+function Blocks({
+  blocks,
+  boardAlign,
+  boardTextAlign,
+  live,
+  boardFollowUps,
+  boardAsOf,
+  boardLive,
+  boardDensity,
+  boardPalette,
+  boardMotion
+}) {
+  const prov = provenanceOf(blocks, boardAsOf, boardLive);
+  const parts2 = prov.declared || showsSourceBlock(blocks) ? [] : provenanceParts(blocks);
+  const look = {};
+  if (boardDensity === "compact") look["data-density"] = "compact";
+  if (boardPalette === "cool" || boardPalette === "warm") look["data-palette"] = boardPalette;
+  if (boardMotion === "reduced") look["data-motion"] = "reduced";
+  return /* @__PURE__ */ jsx67(AlignScope.Provider, { value: { board: boardAlign, text: boardTextAlign }, children: /* @__PURE__ */ jsx67(MotionScope.Provider, { value: motionPref(boardMotion), children: /* @__PURE__ */ jsxs62("div", { className: "hb-blocks", ...look, children: [
+    /* @__PURE__ */ jsx67(FlowLightBoard, { children: slotList2(drawAll(prov.list)) }),
+    !!boardFollowUps?.length && /* @__PURE__ */ jsx67(FollowUps, { items: boardFollowUps, place: boardAlign }),
+    (prov.declared || parts2.length > 0 || live === true) && /* @__PURE__ */ jsx67(ProvenanceFooter, { parts: parts2, prov, live })
+  ] }) }) });
 }
 function showsSourceBlock(blocks) {
   return blocks.some((b) => b.type === "source");
@@ -11124,23 +11638,35 @@ function provenanceParts(blocks) {
   }
   return out;
 }
-function ProvenanceFooter({ parts: parts2, live }) {
+function ProvenanceFooter({ parts: parts2, prov, live }) {
   const nodes = [];
   const join = (key, node) => {
     if (nodes.length) {
-      nodes.push(/* @__PURE__ */ jsx66("span", { className: "hb-provenance-dot", "aria-hidden": "true", children: "\xB7" }, `${key}-dot`));
+      nodes.push(/* @__PURE__ */ jsx67("span", { className: "hb-provenance-dot", "aria-hidden": "true", children: "\xB7" }, `${key}-dot`));
     }
-    nodes.push(/* @__PURE__ */ jsx66(Fragment22, { children: node }, key));
+    nodes.push(/* @__PURE__ */ jsx67(Fragment22, { children: node }, key));
   };
+  if (prov.declared) {
+    for (const [i, s] of prov.chartSources.entries()) join(`chart-${i}`, /* @__PURE__ */ jsx67("span", { className: "hb-provenance-source", children: s }));
+    if (prov.asOf) join("as_of", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-time", children: prov.asOf }));
+  }
   for (const [i, word] of parts2.entries()) {
     if (i >= PROVENANCE_PARTS) {
-      join("more", /* @__PURE__ */ jsx66("span", { className: "hb-provenance-more", children: "\u2026" }));
+      join("more", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-more", children: "\u2026" }));
       break;
     }
-    join(`part-${i}`, /* @__PURE__ */ jsx66("span", { className: IS_DATE.test(word) ? "hb-provenance-time" : "hb-provenance-source", children: word }));
+    join(`part-${i}`, /* @__PURE__ */ jsx67("span", { className: IS_DATE.test(word) ? "hb-provenance-time" : "hb-provenance-source", children: word }));
   }
-  if (live === true) join("live", /* @__PURE__ */ jsx66("span", { className: "hb-provenance-badge", "data-live": "live", children: "Live" }));
-  return /* @__PURE__ */ jsx66("div", { className: "hb-provenance", children: nodes });
+  if (live === true || prov.live === true) {
+    join("live", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-badge", "data-live": "live", children: "Live" }));
+  } else if (prov.live === false) {
+    join("snapshot", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-badge", "data-live": "snapshot", children: "Snapshot" }));
+  }
+  if (!prov.declared) return /* @__PURE__ */ jsx67("div", { className: "hb-provenance", children: nodes });
+  return /* @__PURE__ */ jsxs62("div", { className: "hb-provenance", children: [
+    prov.source && /* @__PURE__ */ jsx67(Placed, { block: prov.source }),
+    /* @__PURE__ */ jsx67("div", { className: "hb-provenance-line", children: nodes })
+  ] });
 }
 
 // src/core/boardRoster.ts
@@ -11229,21 +11755,21 @@ function subscribe(id, cb) {
 }
 
 // src/core/LivingBoards.tsx
-import { useContext as useContext18, useEffect as useEffect10, useState as useState29 } from "react";
-import { jsx as jsx67, jsxs as jsxs62 } from "react/jsx-runtime";
+import { useContext as useContext19, useEffect as useEffect10, useState as useState30 } from "react";
+import { jsx as jsx68, jsxs as jsxs63 } from "react/jsx-runtime";
 var HISTORY_SHOWN = 4;
 function LiveRow({ id, version: version2, updatedAt, links, viewing, onShow, canReach }) {
   const older = version2 != null ? Array.from({ length: Math.min(version2 - 1, HISTORY_SHOWN) }, (_, i) => version2 - 1 - i) : [];
-  return /* @__PURE__ */ jsxs62("div", { className: "hb-live", "data-board": id, children: [
-    /* @__PURE__ */ jsxs62("div", { className: "hb-live-line", children: [
-      /* @__PURE__ */ jsx67("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
-      version2 != null && /* @__PURE__ */ jsx67("span", { className: "hb-live-version", children: viewing === null ? `v${version2}` : `viewing v${viewing}` }),
-      updatedAt && viewing === null && /* @__PURE__ */ jsx67("span", { className: "hb-live-when", children: updatedAt.slice(0, 10) }),
-      /* @__PURE__ */ jsxs62("code", { className: "hb-live-addr", children: [
+  return /* @__PURE__ */ jsxs63("div", { className: "hb-live", "data-board": id, children: [
+    /* @__PURE__ */ jsxs63("div", { className: "hb-live-line", children: [
+      /* @__PURE__ */ jsx68("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
+      version2 != null && /* @__PURE__ */ jsx68("span", { className: "hb-live-version", children: viewing === null ? `v${version2}` : `viewing v${viewing}` }),
+      updatedAt && viewing === null && /* @__PURE__ */ jsx68("span", { className: "hb-live-when", children: updatedAt.slice(0, 10) }),
+      /* @__PURE__ */ jsxs63("code", { className: "hb-live-addr", children: [
         "#",
         id
       ] }),
-      canReach && older.map((n) => /* @__PURE__ */ jsxs62(
+      canReach && older.map((n) => /* @__PURE__ */ jsxs63(
         "button",
         {
           type: "button",
@@ -11258,18 +11784,18 @@ function LiveRow({ id, version: version2, updatedAt, links, viewing, onShow, can
         },
         n
       )),
-      viewing !== null && /* @__PURE__ */ jsx67("button", { type: "button", className: "hb-live-back", onClick: () => onShow(null), children: "current" })
+      viewing !== null && /* @__PURE__ */ jsx68("button", { type: "button", className: "hb-live-back", onClick: () => onShow(null), children: "current" })
     ] }),
-    !!links?.length && /* @__PURE__ */ jsxs62("div", { className: "hb-links", children: [
-      /* @__PURE__ */ jsx67("span", { className: "hb-links-label", children: "linked across time \xB7 AI-suggested" }),
-      links.map((l) => /* @__PURE__ */ jsx67(LinkChip, { link: l }, l.id))
+    !!links?.length && /* @__PURE__ */ jsxs63("div", { className: "hb-links", children: [
+      /* @__PURE__ */ jsx68("span", { className: "hb-links-label", children: "linked across time \xB7 AI-suggested" }),
+      links.map((l) => /* @__PURE__ */ jsx68(LinkChip, { link: l }, l.id))
     ] })
   ] });
 }
 function LinkChip({ link }) {
-  const [open, setOpen] = useState29(false);
-  return /* @__PURE__ */ jsxs62("div", { className: "hb-link", children: [
-    /* @__PURE__ */ jsx67(
+  const [open, setOpen] = useState30(false);
+  return /* @__PURE__ */ jsxs63("div", { className: "hb-link", children: [
+    /* @__PURE__ */ jsx68(
       "button",
       {
         type: "button",
@@ -11280,13 +11806,13 @@ function LinkChip({ link }) {
         children: link.note ?? `#${link.id}`
       }
     ),
-    open && /* @__PURE__ */ jsx67(LinkedBoard, { link })
+    open && /* @__PURE__ */ jsx68(LinkedBoard, { link })
   ] });
 }
 function LinkedBoard({ link }) {
-  const actions = useContext18(BlockActions);
+  const actions = useContext19(BlockActions);
   const rest = actions.rest;
-  const [board, setBoard] = useState29("loading");
+  const [board, setBoard] = useState30("loading");
   useEffect10(() => {
     if (!rest) {
       setBoard(null);
@@ -11305,49 +11831,506 @@ function LinkedBoard({ link }) {
     };
   }, [link.id, rest]);
   if (board === "loading") {
-    return /* @__PURE__ */ jsxs62("div", { className: "hb-linked hb-linked-loading", children: [
+    return /* @__PURE__ */ jsxs63("div", { className: "hb-linked hb-linked-loading", children: [
       "Fetching #",
       link.id,
       " from the store\u2026"
     ] });
   }
   if (!board) {
-    return /* @__PURE__ */ jsxs62("div", { className: "hb-linked hb-linked-gone", children: [
+    return /* @__PURE__ */ jsxs63("div", { className: "hb-linked hb-linked-gone", children: [
       "#",
       link.id,
       " is not a board on this machine."
     ] });
   }
-  return /* @__PURE__ */ jsxs62("div", { className: "hb-linked", "data-linked": link.id, children: [
-    /* @__PURE__ */ jsxs62("div", { className: "hb-linked-head", children: [
-      /* @__PURE__ */ jsx67("span", { "aria-hidden": "true", children: "\u25C8" }),
-      /* @__PURE__ */ jsx67("span", { children: link.note ? link.note : "linked board" }),
-      /* @__PURE__ */ jsxs62("code", { children: [
+  return /* @__PURE__ */ jsxs63("div", { className: "hb-linked", "data-linked": link.id, children: [
+    /* @__PURE__ */ jsxs63("div", { className: "hb-linked-head", children: [
+      /* @__PURE__ */ jsx68("span", { "aria-hidden": "true", children: "\u25C8" }),
+      /* @__PURE__ */ jsx68("span", { children: link.note ? link.note : "linked board" }),
+      /* @__PURE__ */ jsxs63("code", { children: [
         "#",
         link.id
       ] })
     ] }),
-    /* @__PURE__ */ jsx67(BlockActions.Provider, { value: { ...actions, blockId: link.id }, children: /* @__PURE__ */ jsx67(Blocks, { blocks: board }) })
+    /* @__PURE__ */ jsx68(BlockActions.Provider, { value: { ...actions, blockId: link.id }, children: /* @__PURE__ */ jsx68(Blocks, { blocks: board }) })
   ] });
 }
 function LivePointer({ id, address }) {
   const meta = getMeta(address);
-  return /* @__PURE__ */ jsxs62("div", { className: "hb-tag hb-live-pointer", "data-pointer": id, children: [
-    /* @__PURE__ */ jsx67("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
-    /* @__PURE__ */ jsxs62("span", { children: [
+  return /* @__PURE__ */ jsxs63("div", { className: "hb-tag hb-live-pointer", "data-pointer": id, children: [
+    /* @__PURE__ */ jsx68("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
+    /* @__PURE__ */ jsxs63("span", { children: [
       "The same live board",
       meta.version ? ` \xB7 v${meta.version}` : "",
       " \u2014 its live view is where its first tag stands above."
     ] }),
-    /* @__PURE__ */ jsxs62("code", { className: "hb-live-addr", children: [
+    /* @__PURE__ */ jsxs63("code", { className: "hb-live-addr", children: [
       "#",
       id
     ] })
   ] });
 }
 
+// src/host/LibraryChrome.tsx
+import { useCallback as useCallback2, useContext as useContext20, useEffect as useEffect11, useRef as useRef21, useState as useState31 } from "react";
+
+// src/host/tabbable.ts
+function tabbableIn(root) {
+  const laidOut = root.getClientRects().length > 0;
+  return [...root.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter(
+    (el) => el.tabIndex >= 0 && el.getAttribute("type") !== "hidden" && el.disabled !== true && !el.closest("fieldset[disabled]") && !el.closest("[hidden]") && (!laidOut || el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible")
+  );
+}
+function dialogKeys(root, layer, onEscape) {
+  return (e) => {
+    if (e.key === "Escape") {
+      if (!isTopLayer(layer)) return;
+      e.stopImmediatePropagation();
+      onEscape();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    if (!isTopLayer(layer)) return;
+    const items = tabbableIn(root);
+    if (!items.length) return;
+    e.preventDefault();
+    const active = document.activeElement;
+    const at2 = active === null ? -1 : items.indexOf(active);
+    const step = e.shiftKey ? -1 : 1;
+    const next = at2 === -1 ? e.shiftKey ? items.length - 1 : 0 : (at2 + step + items.length) % items.length;
+    items[next].focus();
+  };
+}
+
+// src/host/LibraryChrome.tsx
+import { Fragment as Fragment23, jsx as jsx69, jsxs as jsxs64 } from "react/jsx-runtime";
+var ID_PATTERN = /^[0-9a-f]{8}$/;
+function LibraryEntry() {
+  const library = useLibraryChrome({ standalone: true, drawn: false, expanded: false });
+  return /* @__PURE__ */ jsxs64(Fragment23, { children: [
+    library.controls,
+    library.dialog
+  ] });
+}
+function attachText(title, id) {
+  return `Saved board \u201C${title}\u201D:
+::blocks{id="${id}"}`;
+}
+function rows(data) {
+  const list = data?.entries;
+  if (!Array.isArray(list)) return null;
+  return list.filter((e) => {
+    const id = e?.id;
+    return typeof id === "string" && ID_PATTERN.test(id);
+  }).map((e) => ({
+    id: String(e.id),
+    title: typeof e.title === "string" ? e.title : "Board",
+    folder: typeof e.folder === "string" && e.folder ? e.folder : null,
+    favorite: e.favorite === true,
+    pinned: e.pinned !== false,
+    saved_at: typeof e.saved_at === "string" ? e.saved_at : "",
+    exists: e.exists !== false
+  }));
+}
+function useLibraryChrome(args) {
+  const actions = useContext20(BlockActions);
+  const rest = actions.rest;
+  const valid = typeof args.id === "string" && ID_PATTERN.test(args.id);
+  const [entries2, setEntries] = useState31(null);
+  const [pinned, setPinned] = useState31(false);
+  const [said, setSaid] = useState31(null);
+  const [open, setOpen] = useState31(false);
+  const [view, setView] = useState31({ kind: "list" });
+  const [opened, setOpened] = useState31(null);
+  const [openedSaid, setOpenedSaid] = useState31(null);
+  const [editing, setEditing] = useState31(null);
+  const [draft, setDraft] = useState31("");
+  const [attached, setAttached] = useState31(null);
+  const pinRef = useRef21(null);
+  const askedOnce = useRef21(false);
+  const libRef = useRef21(null);
+  const closeRef = useRef21(null);
+  const dialogRef = useRef21(null);
+  const ask = (path, init) => {
+    if (!rest) return null;
+    try {
+      return Promise.resolve(rest(path, init));
+    } catch {
+      return Promise.reject(new Error("the door did not answer"));
+    }
+  };
+  const refresh = useCallback2(() => {
+    const answer = rest ? ask("/library") : null;
+    if (!answer) return Promise.resolve(false);
+    return answer.then((data) => {
+      const list2 = rows(data);
+      setEntries(list2 ?? []);
+      setPinned(Boolean(list2?.some((e) => e.id === args.id)));
+      return true;
+    }).catch(() => false);
+  }, [rest, ask, args.id]);
+  useEffect11(() => {
+    if (valid && args.drawn && !askedOnce.current) {
+      askedOnce.current = true;
+      void refresh();
+    }
+  }, [valid, args.drawn, refresh]);
+  const togglePin = () => {
+    const was = pinned;
+    const done = args.id ? ask(`/library/${args.id}`, { method: was ? "DELETE" : "PUT", body: was ? void 0 : {} }) : null;
+    if (!done) return;
+    done.then(() => {
+      setSaid(was ? "Removed from Library \u2014 the board itself was never deleted." : "Saved to Library \u2014 on this machine only.");
+      return refresh();
+    }).catch(() => setSaid("The Library did not answer."));
+  };
+  const putWords = (id, words) => {
+    const done = ask(`/library/${id}`, { method: "PUT", body: words });
+    if (!done) return;
+    done.then(refresh).catch(() => setSaid("The Library did not answer."));
+  };
+  const removeRow = (e) => {
+    const gone = ask(`/library/${e.id}`, { method: "DELETE" });
+    if (!gone) return;
+    gone.then(() => {
+      setSaid(`\u201C${e.title}\u201D is off the shelf \u2014 the board itself was never deleted.`);
+      return refresh();
+    }).catch(() => setSaid("The Library did not answer."));
+  };
+  const reattach = (e) => {
+    void actions.send(attachText(e.title || "Board", e.id), { force: true }).then((r) => setAttached({ id: e.id, word: SENT_WORDS[r] }));
+  };
+  const openBoard = (e) => {
+    const answer = ask(`/blocks/${e.id}`);
+    if (!answer) return;
+    setOpened(e.id);
+    setOpenedSaid(null);
+    answer.then((data) => {
+      const { blocks, align: align2, textAlign, asOf, live, followUps, density: density2, palette: palette2, motion: motion2, version: version2 } = readBlocksNoted(data);
+      if (!blocks.length) {
+        setOpenedSaid("This board could not be reopened.");
+        return;
+      }
+      if ((version2 ?? 0) >= 2) markLiving(e.id);
+      setView({
+        kind: "board",
+        id: e.id,
+        title: e.title,
+        board: {
+          blocks,
+          boardAlign: align2,
+          boardTextAlign: textAlign,
+          boardAsOf: asOf,
+          boardLive: live,
+          boardFollowUps: followUps,
+          boardDensity: density2,
+          boardPalette: palette2,
+          boardMotion: motion2
+        }
+      });
+    }).catch(() => setOpenedSaid("This board could not be reopened.")).finally(() => setOpened(null));
+  };
+  const openLibrary = () => {
+    setOpen(true);
+    setView({ kind: "list" });
+    setEditing(null);
+    void refresh();
+  };
+  const closeLibrary = () => {
+    setOpen(false);
+    libRef.current?.focus();
+  };
+  useEffect11(() => {
+    if (open) closeRef.current?.focus();
+  }, [open]);
+  useEffect11(() => {
+    if (!open) return;
+    const layer = pushLayer();
+    const onKey = (e) => {
+      if (e.key === "Escape" && isTopLayer(layer) && view.kind === "board") {
+        e.stopImmediatePropagation();
+        setView({ kind: "list" });
+        return;
+      }
+      dialogKeys(dialogRef.current, layer, closeLibrary)(e);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      popLayer(layer);
+    };
+  }, [open, view.kind]);
+  if (!valid && !args.standalone) return { controls: null, dialog: null };
+  const libButton = /* @__PURE__ */ jsxs64(
+    "button",
+    {
+      ref: libRef,
+      type: "button",
+      className: args.standalone ? "hb-lib hb-lib-entry" : "hb-lib",
+      "aria-haspopup": "dialog",
+      "aria-label": "Open Library",
+      "aria-disabled": !rest,
+      onClick: openLibrary,
+      children: [
+        /* @__PURE__ */ jsx69(IconShelf, {}),
+        args.standalone && /* @__PURE__ */ jsx69("span", { className: "hb-lib-entry-label", children: "Library" })
+      ]
+    }
+  );
+  const saidWord = said !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-said", role: "status", "aria-live": "polite", children: said });
+  const controls = args.expanded ? null : args.standalone ? (
+    // The new-chat entry is always visible and in flow: a quiet pill standing where the empty chat
+    // invites the first move — not a hover-revealed corner over a board that is not here.
+    /* @__PURE__ */ jsxs64("span", { className: "hb-library-entry", children: [
+      libButton,
+      saidWord
+    ] })
+  ) : /* @__PURE__ */ jsxs64(Fragment23, { children: [
+    /* @__PURE__ */ jsx69(
+      "button",
+      {
+        ref: pinRef,
+        type: "button",
+        className: "hb-pin",
+        "aria-pressed": pinned,
+        "aria-label": pinned ? "Remove from Library" : "Save to Library",
+        "aria-disabled": !rest,
+        title: rest ? void 0 : "Nothing to save here",
+        onClick: togglePin,
+        children: /* @__PURE__ */ jsx69(IconPin, { filled: pinned })
+      }
+    ),
+    libButton,
+    saidWord
+  ] });
+  if (!open) return { controls, dialog: null };
+  const groups = [];
+  const list = entries2 ?? [];
+  const favorites = list.filter((e) => e.favorite);
+  if (favorites.length) groups.push({ head: "Favorites", items: favorites });
+  const shelf = list.filter((e) => !e.favorite);
+  const names = [...new Set(shelf.map((e) => e.folder).filter((f) => !!f))].sort((a, b) => a.localeCompare(b));
+  for (const name of names) groups.push({ head: name, items: shelf.filter((e) => e.folder === name) });
+  const unfiled = shelf.filter((e) => !e.folder);
+  if (unfiled.length) groups.push({ head: "Unfiled", items: unfiled });
+  const row = (e) => {
+    const editor = editing && editing.id === e.id && /* @__PURE__ */ jsxs64("span", { className: "hb-library-edit", children: [
+      /* @__PURE__ */ jsx69(
+        "input",
+        {
+          type: "text",
+          autoFocus: true,
+          onFocus: (ev) => ev.target.select(),
+          "aria-label": editing.field === "title" ? `New title for \u201C${e.title}\u201D` : `Folder for \u201C${e.title}\u201D`,
+          value: draft,
+          onChange: (ev) => setDraft(ev.target.value),
+          onKeyDown: (ev) => {
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              putWords(e.id, { [editing.field]: draft });
+              setEditing(null);
+            }
+            if (ev.key === "Escape") ev.stopPropagation();
+          }
+        }
+      ),
+      /* @__PURE__ */ jsx69("button", { type: "button", onClick: () => {
+        putWords(e.id, { [editing.field]: draft });
+        setEditing(null);
+      }, children: "Save" }),
+      /* @__PURE__ */ jsx69("button", { type: "button", onClick: () => setEditing(null), children: "Cancel" })
+    ] });
+    return /* @__PURE__ */ jsxs64("div", { className: "hb-library-row", "data-board": e.id, children: [
+      /* @__PURE__ */ jsxs64(
+        "button",
+        {
+          type: "button",
+          className: "hb-library-open",
+          onClick: () => openBoard(e),
+          disabled: !e.exists,
+          title: e.exists ? "Reopen this saved board" : "This board is not on this machine",
+          children: [
+            /* @__PURE__ */ jsx69("span", { className: "hb-library-name", children: e.title || "Board" }),
+            !e.exists && /* @__PURE__ */ jsx69("span", { className: "hb-library-missing", children: " \u2014 not on this machine" }),
+            e.id === args.id && /* @__PURE__ */ jsx69("span", { className: "hb-library-here", children: " \u2014 this board" })
+          ]
+        }
+      ),
+      /* @__PURE__ */ jsxs64("span", { className: "hb-library-tools", children: [
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-pressed": e.favorite,
+            "aria-label": e.favorite ? `Unfavorite \u201C${e.title}\u201D` : `Favorite \u201C${e.title}\u201D`,
+            onClick: () => putWords(e.id, { favorite: !e.favorite }),
+            children: "\u2605"
+          }
+        ),
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-label": `Rename \u201C${e.title}\u201D`,
+            onClick: () => {
+              setEditing({ id: e.id, field: "title" });
+              setDraft(e.title);
+            },
+            children: "Rename"
+          }
+        ),
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-label": `Move \u201C${e.title}\u201D to a folder`,
+            onClick: () => {
+              setEditing({ id: e.id, field: "folder" });
+              setDraft(e.folder ?? "");
+            },
+            children: "Folder"
+          }
+        ),
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-label": `Add \u201C${e.title}\u201D to chat`,
+            disabled: !e.exists,
+            onClick: () => reattach(e),
+            children: "Add to chat"
+          }
+        ),
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-label": `Remove \u201C${e.title}\u201D from Library`,
+            onClick: () => removeRow(e),
+            children: "Remove"
+          }
+        )
+      ] }),
+      attached?.id === e.id && /* @__PURE__ */ jsx69("span", { className: "hb-library-attached", role: "status", "aria-live": "polite", children: attached.word }),
+      editor
+    ] }, e.id);
+  };
+  const dialog = /* @__PURE__ */ jsx69("div", { className: "hb-library-overlay", onClick: (e) => e.target === e.currentTarget && closeLibrary(), children: /* @__PURE__ */ jsxs64("div", { ref: dialogRef, className: "hb-library-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Board Library", children: [
+    /* @__PURE__ */ jsx69(
+      "button",
+      {
+        ref: closeRef,
+        type: "button",
+        className: "hb-overlay-close hb-library-close",
+        "aria-label": "Close Library",
+        onClick: closeLibrary,
+        children: /* @__PURE__ */ jsx69(IconClose, {})
+      }
+    ),
+    view.kind === "board" ? /* @__PURE__ */ jsxs64("div", { className: "hb-library-board", "data-board": view.id, children: [
+      /* @__PURE__ */ jsxs64("div", { className: "hb-library-boardhead", children: [
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-label": "Back to Library",
+            onClick: () => setView({ kind: "list" }),
+            children: "\u2190 Library"
+          }
+        ),
+        /* @__PURE__ */ jsx69("span", { className: "hb-library-boardtitle", children: view.title || "Board" }),
+        /* @__PURE__ */ jsx69(
+          "button",
+          {
+            type: "button",
+            "aria-label": `Add \u201C${view.title}\u201D to chat`,
+            onClick: () => reattach({ ...view, folder: null, favorite: false, pinned: true, saved_at: "", exists: true }),
+            children: "Add to chat"
+          }
+        ),
+        attached?.id === view.id && /* @__PURE__ */ jsx69("span", { className: "hb-library-attached", role: "status", "aria-live": "polite", children: attached.word })
+      ] }),
+      /* @__PURE__ */ jsx69(BlockActions.Provider, { value: { ...actions, blockId: view.id }, children: /* @__PURE__ */ jsx69(
+        Blocks,
+        {
+          blocks: view.board.blocks,
+          boardAlign: view.board.boardAlign,
+          boardTextAlign: view.board.boardTextAlign,
+          boardAsOf: view.board.boardAsOf,
+          boardLive: view.board.boardLive,
+          boardFollowUps: view.board.boardFollowUps,
+          boardDensity: view.board.boardDensity,
+          boardPalette: view.board.boardPalette,
+          boardMotion: view.board.boardMotion
+        }
+      ) })
+    ] }) : /* @__PURE__ */ jsxs64("div", { className: "hb-library-list", children: [
+      /* @__PURE__ */ jsx69("div", { className: "hb-library-title", children: "Library" }),
+      entries2 === null ? /* @__PURE__ */ jsx69("div", { className: "hb-library-note", children: "The Library did not answer." }) : !list.length ? /* @__PURE__ */ jsx69("div", { className: "hb-library-note", children: "Nothing saved yet. Save a board with the pin beside it \u2014 it stays on this machine." }) : groups.map((g) => /* @__PURE__ */ jsxs64("div", { className: "hb-library-group", children: [
+        /* @__PURE__ */ jsx69("div", { className: "hb-library-head", children: g.head }),
+        g.items.map(row)
+      ] }, g.head)),
+      opened !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-note", role: "status", children: "Reopening\u2026" }),
+      openedSaid !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-note", role: "status", children: openedSaid }),
+      said !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-note", role: "status", children: said })
+    ] })
+  ] }) });
+  return { controls, dialog };
+}
+function IconPin({ filled }) {
+  return /* @__PURE__ */ jsx69(
+    "svg",
+    {
+      width: "14",
+      height: "14",
+      viewBox: "0 0 24 24",
+      fill: filled ? "currentColor" : "none",
+      stroke: "currentColor",
+      strokeWidth: "2",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      children: /* @__PURE__ */ jsx69("path", { d: "M6 3h12v18l-6-4-6 4z" })
+    }
+  );
+}
+function IconShelf() {
+  return /* @__PURE__ */ jsx69(
+    "svg",
+    {
+      width: "14",
+      height: "14",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "2",
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": "true",
+      children: /* @__PURE__ */ jsx69("path", { d: "M4 19h16M6 19V9m6 10V5m6 14v-6" })
+    }
+  );
+}
+function IconClose() {
+  return /* @__PURE__ */ jsx69(
+    "svg",
+    {
+      width: "16",
+      height: "16",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: "2",
+      strokeLinecap: "round",
+      "aria-hidden": "true",
+      children: /* @__PURE__ */ jsx69("path", { d: "M6 6l12 12M18 6L6 18" })
+    }
+  );
+}
+
 // src/host/ExportChrome.tsx
-import { useContext as useContext19, useEffect as useEffect11, useLayoutEffect as useLayoutEffect5, useRef as useRef20, useState as useState30 } from "react";
+import { useContext as useContext21, useEffect as useEffect12, useLayoutEffect as useLayoutEffect5, useRef as useRef22, useState as useState32 } from "react";
 
 // src/lib/csv.ts
 function csvCell(value) {
@@ -11357,8 +12340,8 @@ function csvCell(value) {
 function isRiskText(value) {
   return /^[=+\-@\t\r]/.test(value);
 }
-function csvOf(headers, rows) {
-  return [headers, ...rows].map((line) => line.map(csvCell).join(",") + "\r\n").join("");
+function csvOf(headers, rows2) {
+  return [headers, ...rows2].map((line) => line.map(csvCell).join(",") + "\r\n").join("");
 }
 
 // src/lib/export.ts
@@ -11463,11 +12446,11 @@ function hbarSvg(figure, spec) {
   const box = figure.querySelector(".hb-hbar-box");
   const grid = box?.querySelector(".hb-hbar-grid");
   if (!box || !grid) return null;
-  const rows = spec.x.map(String);
+  const rows2 = spec.x.map(String);
   const labelEls = [...grid.querySelectorAll(".hb-hbar-label")];
   const trackEls = [...grid.querySelectorAll(".hb-hbar-tracks")];
   const valueEls = [...grid.querySelectorAll(".hb-hbar-values")];
-  if (!labelEls.length || labelEls.length !== rows.length || trackEls.length !== rows.length || valueEls.length !== rows.length) return null;
+  if (!labelEls.length || labelEls.length !== rows2.length || trackEls.length !== rows2.length || valueEls.length !== rows2.length) return null;
   const base = box.getBoundingClientRect();
   if (base.width < 2 || base.height < 2) return null;
   const rel = (el) => {
@@ -11496,10 +12479,10 @@ function hbarSvg(figure, spec) {
     };
   };
   const parts2 = [];
-  rows.forEach((_row, i) => {
+  rows2.forEach((_row, i) => {
     const lr = rel(labelEls[i]);
     const lf = look(labelEls[i], "#222");
-    const labelWord = (labelEls[i].textContent ?? "").trim() || rows[i];
+    const labelWord = (labelEls[i].textContent ?? "").trim() || rows2[i];
     parts2.push(`<text data-label="${i}" x="${lr.x.toFixed(1)}" y="${(lr.y + lr.h / 2).toFixed(1)}" dominant-baseline="central" font-family="${esc(lf.family)}" font-size="${esc(lf.size)}" fill="${esc(lf.ink)}">${esc(labelWord)}</text>`);
     const tracks = [...trackEls[i].querySelectorAll(".hb-hbar-track")];
     tracks.forEach((track, k) => {
@@ -11660,20 +12643,20 @@ function tableWords(block) {
   if (isStructuredTable(block)) {
     const headers = block.columns.map((col) => col.label);
     const numberFamily = /* @__PURE__ */ new Set(["number", "currency", "percent", "bar"]);
-    const rows = block.rows.map((row) => block.columns.map((col) => {
+    const rows2 = block.rows.map((row) => block.columns.map((col) => {
       if (col.kind === "sources") return row.sources.map((s) => s.label).join(", ");
       const cell = row.cells[col.id];
       if (!cell) return "";
       if (numberFamily.has(col.kind) && cell.value !== void 0 && cell.value !== null) return String(cell.value);
       return cell.text;
     }));
-    return { headers, rows };
+    return { headers, rows: rows2 };
   }
   return { headers: block.columns, rows: block.rows };
 }
 function tableCsvBlob(block) {
-  const { headers, rows } = tableWords(block);
-  return new Blob([`\uFEFF${csvOf(headers, rows)}`], { type: "text/csv;charset=utf-8" });
+  const { headers, rows: rows2 } = tableWords(block);
+  return new Blob([`\uFEFF${csvOf(headers, rows2)}`], { type: "text/csv;charset=utf-8" });
 }
 function markdownFile(body) {
   const head = body.trimEnd();
@@ -11703,7 +12686,7 @@ function saveBlob(blob, filename) {
 }
 
 // src/host/ExportChrome.tsx
-import { Fragment as Fragment23, jsx as jsx68, jsxs as jsxs63 } from "react/jsx-runtime";
+import { Fragment as Fragment24, jsx as jsx70, jsxs as jsxs65 } from "react/jsx-runtime";
 var CONTAINER = ["row", "section", "grid", "columns", "tabs"];
 var EXPORT_BTN = 26;
 var EXPORT_INSET = 8;
@@ -11723,19 +12706,19 @@ function cornerOf(block, tag) {
   return { left: Math.max(left, 0), top: Math.max(top, 0) };
 }
 function useExportChrome(args) {
-  const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost } = args;
-  const actions = useContext19(BlockActions);
-  const [found, setFound] = useState30([]);
-  const foundRef = useRef20([]);
-  const [pending, setPending] = useState30(false);
-  const pendingRef = useRef20(false);
-  const [lit, setLit] = useState30(null);
-  const [said, setSaid] = useState30(null);
-  const [open, setOpen] = useState30(false);
-  const menuEpoch = useRef20(0);
-  const [failed, setFailed] = useState30(null);
-  const menuButtonRef = useRef20(null);
-  const menuRef = useRef20(null);
+  const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost, expanded = false } = args;
+  const actions = useContext21(BlockActions);
+  const [found, setFound] = useState32([]);
+  const foundRef = useRef22([]);
+  const [pending, setPending] = useState32(false);
+  const pendingRef = useRef22(false);
+  const [lit, setLit] = useState32(null);
+  const [said, setSaid] = useState32(null);
+  const [open, setOpen] = useState32(false);
+  const menuEpoch = useRef22(0);
+  const [failed, setFailed] = useState32(null);
+  const menuButtonRef = useRef22(null);
+  const menuRef = useRef22(null);
   function scan() {
     const board = getBoard();
     const host2 = getHost();
@@ -11765,7 +12748,7 @@ function useExportChrome(args) {
     };
     const inspectSlot = (node) => {
       if (getSlotStatus(node)?.state === "loading") return { state: "loading" };
-      const child = node.firstElementChild;
+      const child = drawnBlock(node);
       const result = child ? { state: "ready", value: child } : { state: "skipped" };
       setSlotStatus(node, result.state, "renderer");
       return result;
@@ -11807,19 +12790,19 @@ function useExportChrome(args) {
         }
         const cellClass = block.type === "grid" ? ".hb-grid-cell" : block.type === "row" ? ".hb-row-cell" : ".hb-column";
         const cells = [...root.querySelectorAll(`:scope > ${cellClass}`)];
-        walk(container.children ?? [], drawn2(cells.map((c) => c.firstElementChild)));
+        walk(container.children ?? [], drawn2(cells.map((c) => drawnBlock(c))));
       });
     };
     walk(blocks, slots(board));
     setUnresolved(unresolved);
     commit(out);
   }
-  const scanRef = useRef20(scan);
+  const scanRef = useRef22(scan);
   scanRef.current = scan;
   useLayoutEffect5(() => {
     scanRef.current();
   }, [blocks, stored3]);
-  useEffect11(() => {
+  useEffect12(() => {
     const board = getBoard();
     if (!board) return;
     const observer = new MutationObserver(() => scanRef.current());
@@ -11840,7 +12823,7 @@ function useExportChrome(args) {
       window.removeEventListener("scroll", onScroll, true);
     };
   }, [getBoard]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (!open) return;
     const away = (e) => {
       const node = e.target;
@@ -11860,7 +12843,7 @@ function useExportChrome(args) {
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
-  useEffect11(() => {
+  useEffect12(() => {
     if (open) menuRef.current?.querySelector("button[role='menuitem']")?.focus();
   }, [open]);
   const menuKeys = (e) => {
@@ -11947,12 +12930,12 @@ function useExportChrome(args) {
       setLit(null);
     }
   };
-  const menu = /* @__PURE__ */ jsx68(
+  const menu = /* @__PURE__ */ jsx70(
     "button",
     {
       ref: menuButtonRef,
       type: "button",
-      className: "hb-export",
+      className: expanded ? "hb-export hb-export-dialog" : "hb-export",
       "aria-label": "Export board",
       "aria-haspopup": "menu",
       "aria-expanded": open,
@@ -11961,14 +12944,14 @@ function useExportChrome(args) {
         setOpen((o) => !o);
         setFailed(null);
       },
-      children: /* @__PURE__ */ jsx68(IconDownload, {})
+      children: /* @__PURE__ */ jsx70(IconDownload, {})
     }
   );
   const blurAway = (e) => {
     const to = e.relatedTarget;
     if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) setOpen(false);
   };
-  const popover = open && /* @__PURE__ */ jsxs63(
+  const popover = open && /* @__PURE__ */ jsxs65(
     "div",
     {
       ref: menuRef,
@@ -11978,15 +12961,15 @@ function useExportChrome(args) {
       onKeyDown: menuKeys,
       onBlur: blurAway,
       children: [
-        /* @__PURE__ */ jsx68("button", { type: "button", role: "menuitem", onClick: () => void runBoard("markdown"), children: "Markdown" }),
-        /* @__PURE__ */ jsx68("button", { type: "button", role: "menuitem", onClick: () => void runBoard("json"), children: "JSON" }),
-        failed && /* @__PURE__ */ jsx68("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
+        /* @__PURE__ */ jsx70("button", { type: "button", role: "menuitem", onClick: () => void runBoard("markdown"), children: "Markdown" }),
+        /* @__PURE__ */ jsx70("button", { type: "button", role: "menuitem", onClick: () => void runBoard("json"), children: "JSON" }),
+        failed && /* @__PURE__ */ jsx70("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
       ]
     }
   );
   const saidAt = said ? found.indexOf(said) : -1;
-  const layer = /* @__PURE__ */ jsxs63("div", { className: "hb-export-layer", children: [
-    found.map((c, i) => /* @__PURE__ */ jsx68(
+  const layer = /* @__PURE__ */ jsxs65("div", { className: "hb-export-layer", children: [
+    found.map((c, i) => /* @__PURE__ */ jsx70(
       "button",
       {
         type: "button",
@@ -11996,11 +12979,11 @@ function useExportChrome(args) {
         style: { left: `${c.left}px`, top: `${c.top}px` },
         "aria-label": `Export ${c.kind === "table" ? "table" : "chart"}${c.name ? ` \u201C${c.name}\u201D` : ""} as ${c.kind === "table" ? "CSV" : "PNG"}`,
         onClick: () => void runBlock(c),
-        children: /* @__PURE__ */ jsx68(IconDownload, {})
+        children: /* @__PURE__ */ jsx70(IconDownload, {})
       },
       i
     )),
-    saidAt >= 0 && /* @__PURE__ */ jsx68(
+    saidAt >= 0 && /* @__PURE__ */ jsx70(
       "span",
       {
         className: "hb-export-said",
@@ -12011,14 +12994,14 @@ function useExportChrome(args) {
       }
     )
   ] });
-  const whole2 = /* @__PURE__ */ jsxs63(Fragment23, { children: [
+  const whole2 = /* @__PURE__ */ jsxs65(Fragment24, { children: [
     menu,
     popover
   ] });
-  return { bind, menu: whole2, layer };
+  return { bind, menu: expanded ? null : whole2, dialogMenu: expanded ? whole2 : null, layer };
 }
 function IconDownload() {
-  return /* @__PURE__ */ jsx68(
+  return /* @__PURE__ */ jsx70(
     "svg",
     {
       width: "14",
@@ -12030,16 +13013,38 @@ function IconDownload() {
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx68("path", { d: "M12 4v10m0 0l-4-4m4 4l4-4M4 19h16" })
+      children: /* @__PURE__ */ jsx70("path", { d: "M12 4v10m0 0l-4-4m4 4l4-4M4 19h16" })
     }
   );
 }
 
 // src/host/BlockTag.tsx
-import { jsx as jsx69, jsxs as jsxs64 } from "react/jsx-runtime";
-var ID_PATTERN = /^[0-9a-f]{8}$/;
+import { jsx as jsx71, jsxs as jsxs66 } from "react/jsx-runtime";
+var ID_PATTERN2 = /^[0-9a-f]{8}$/;
+var POLL_MS = 6e4;
+var POLL_BACKOFF_MS = 3e5;
+var POLL_FAIL_LIMIT = 3;
+var HINT_MS = 3e3;
+function storedVersion(answer) {
+  const rows2 = answer?.versions;
+  if (!Array.isArray(rows2)) return null;
+  if (rows2.length === 0) return 1;
+  const cur = rows2.find((r) => r?.current === true) ?? rows2[0];
+  const v = cur?.version;
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 ? v : null;
+}
 function isEnvelopeCarrying(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
+}
+function holdHiddenDoor(rest, hold) {
+  return (path, init) => {
+    if (document.visibilityState !== "hidden") return rest(path, init);
+    return new Promise((resolve, reject) => {
+      hold(() => {
+        rest(path, init).then(resolve, reject);
+      }, () => reject(new Error("held-door")));
+    });
+  };
 }
 function committedVersion(data, said, viewing) {
   if (said !== void 0) return said;
@@ -12049,24 +13054,40 @@ function committedVersion(data, said, viewing) {
 }
 var NO_BLOCKS = [];
 function BlockTag({ id, streaming, load }) {
-  const validId = typeof id === "string" && ID_PATTERN.test(id);
-  const actions = useContext20(BlockActions);
+  const validId = typeof id === "string" && ID_PATTERN2.test(id);
+  const actions = useContext22(BlockActions);
+  const routed = routeByPlace(actions, () => tagRef.current);
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
-  const [state, setState] = useState31({ kind: "loading" });
-  const [viewing, setViewing] = useState31(null);
-  const [expanded, setExpanded] = useState31(false);
-  const hostRef = useRef21(null);
-  const expandRef = useRef21(null);
-  const closeRef = useRef21(null);
-  const drawn2 = useRef21(null);
-  const tagRef = useRef21(null);
-  const previousId = useRef21(id);
-  const self = useRef21(null);
+  const [state, setState] = useState33({ kind: "loading" });
+  const [viewing, setViewing] = useState33(null);
+  const [expanded, setExpanded] = useState33(false);
+  const hostRef = useRef23(null);
+  const expandRef = useRef23(null);
+  const closeRef = useRef23(null);
+  const drawn2 = useRef23(null);
+  const tagRef = useRef23(null);
+  const previousId = useRef23(id);
+  const self = useRef23(null);
   if (self.current === null) self.current = { token: /* @__PURE__ */ Symbol("hb-tag") };
-  const [role, setRole] = useState31("unknown");
-  const [refresh, setRefresh] = useState31(0);
+  const [role, setRole] = useState33("unknown");
+  const [refresh, setRefresh] = useState33(0);
   const [, force] = useReducer((x) => x + 1, 0);
-  const [live, setLive] = useState31({});
+  const [live, setLive] = useState33({});
+  const [hintAt, setHintAt] = useState33(0);
+  const versionRef = useRef23(null);
+  const restRef = useRef23(actions.rest);
+  const swapArmed = useRef23(null);
+  const lastArmed = useRef23(null);
+  const pollFails = useRef23(0);
+  const pollRest = useRef23(0);
+  const heldDraw = useRef23(false);
+  const pollBeat = useRef23(null);
+  const notePollMiss = () => {
+    pollFails.current += 1;
+    if (pollFails.current >= POLL_FAIL_LIMIT) pollRest.current = Date.now() + POLL_BACKOFF_MS;
+  };
+  versionRef.current = viewing === null && state.kind === "drawn" ? state.version : null;
+  restRef.current = actions.rest;
   if (previousId.current !== id) {
     previousId.current = id;
     setState({ kind: "loading" });
@@ -12075,7 +13096,12 @@ function BlockTag({ id, streaming, load }) {
     setRole("unknown");
     setRefresh(0);
     setLive({});
+    setHintAt(0);
     drawn2.current = null;
+    swapArmed.current = null;
+    lastArmed.current = null;
+    pollFails.current = 0;
+    pollRest.current = 0;
   }
   useLayoutEffect6(() => {
     if (streaming || !validId) return;
@@ -12099,9 +13125,27 @@ function BlockTag({ id, streaming, load }) {
       if (release(address, token)) forgetBlock(id);
     };
   }, [address, id, streaming, validId]);
-  useEffect12(() => {
+  useEffect13(() => {
     if (streaming || !validId || role !== "home") return;
     let alive = true;
+    const holds = /* @__PURE__ */ new Set();
+    const holdForShow = (run, abandon = () => {
+    }) => {
+      let settled = false;
+      const onShow = () => {
+        if (document.visibilityState === "hidden" || settled) return;
+        release2(false);
+        run();
+      };
+      const release2 = (abandoned) => {
+        settled = true;
+        document.removeEventListener("visibilitychange", onShow);
+        holds.delete(release2);
+        if (abandoned) abandon();
+      };
+      document.addEventListener("visibilitychange", onShow);
+      holds.add(release2);
+    };
     const ask = viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
     Promise.resolve(ask).then((data) => {
       const {
@@ -12111,7 +13155,12 @@ function BlockTag({ id, streaming, load }) {
         links: boardLinks,
         followUps: boardFollowUps,
         align: boardAlign,
-        textAlign: boardTextAlign
+        textAlign: boardTextAlign,
+        asOf: boardAsOf,
+        live: boardLiveWord,
+        density: boardDensity,
+        palette: boardPalette,
+        motion: boardMotion
       } = readBlocksNoted(data);
       if (!alive) return;
       if (blocks.length) {
@@ -12120,80 +13169,210 @@ function BlockTag({ id, streaming, load }) {
         const commitDraw = () => {
           if (!alive) return;
           if (drawn2.current) carryBlocks(drawn2.current, blocks);
-          if (drawn2.current && viewing === null) void promoteOnUpdate(actions.rest, id, drawn2.current, blocks);
+          const promoteDoor = actions.rest !== void 0 && swapArmed.current !== null && viewing === null ? holdHiddenDoor(actions.rest, holdForShow) : actions.rest;
+          if (drawn2.current && viewing === null) void promoteOnUpdate(promoteDoor, id, drawn2.current, blocks);
           if (viewing === null && (boardVersion ?? 0) >= 2) markLiving(id);
           drawn2.current = blocks;
+          const done = committedVersion(data, boardVersion, viewing);
           setState({
             kind: "drawn",
             blocks,
             stored: envelope,
-            version: committedVersion(data, boardVersion, viewing),
+            version: done,
             align: boardAlign,
             textAlign: boardTextAlign,
-            followUps: boardFollowUps
+            followUps: boardFollowUps,
+            asOf: boardAsOf,
+            boardLive: boardLiveWord,
+            density: boardDensity,
+            palette: boardPalette,
+            motion: boardMotion
           });
+          if (viewing === null && lastArmed.current !== null && done !== null && done >= lastArmed.current) {
+            lastArmed.current = null;
+            swapArmed.current = null;
+            pollFails.current = 0;
+            pollRest.current = 0;
+            setHintAt(Date.now());
+            pollBeat.current?.hurry();
+          }
           if (viewing === null) {
             setLive({ version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks });
             setMeta(address, { version: boardVersion, updatedAt: boardUpdatedAt });
           }
         };
-        if (headless && actions.rest !== void 0) {
-          const rest = actions.rest;
-          void migrateArchived(
-            rest,
-            id,
-            async (v) => {
-              const answer = await rest(`/blocks/${id}?version=${v}`);
-              const read = readBlocksNoted(answer).blocks;
-              return read.length > 0 ? read : null;
+        const dispatchDraw = () => {
+          if (headless && actions.rest !== void 0) {
+            const rest = actions.rest;
+            void migrateArchived(
+              rest,
+              id,
+              async (v) => {
+                const answer = await rest(`/blocks/${id}?version=${v}`);
+                const read = readBlocksNoted(answer).blocks;
+                return read.length > 0 ? read : null;
+              },
+              blocks,
+              boardVersion ?? 2
+            ).then(commitDraw, commitDraw);
+          } else {
+            commitDraw();
+          }
+        };
+        if (swapArmed.current !== null && viewing === null && document.visibilityState === "hidden") {
+          heldDraw.current = true;
+          holdForShow(
+            () => {
+              heldDraw.current = false;
+              dispatchDraw();
             },
-            blocks,
-            boardVersion ?? 2
-          ).then(commitDraw, commitDraw);
+            () => {
+              heldDraw.current = false;
+            }
+          );
         } else {
-          commitDraw();
+          dispatchDraw();
         }
-      } else if (viewing === null) {
-        setState({ kind: "failed" });
-      } else {
+      } else if (viewing !== null) {
         setViewing(null);
+      } else if (drawn2.current === null) {
+        setState({ kind: "failed" });
+      } else if (swapArmed.current !== null) {
+        swapArmed.current = null;
+        notePollMiss();
       }
     }).catch(() => {
       if (!alive) return;
-      if (viewing === null) setState({ kind: "failed" });
-      else setViewing(null);
+      if (viewing !== null) setViewing(null);
+      else if (drawn2.current === null) setState({ kind: "failed" });
+      else if (swapArmed.current !== null) {
+        swapArmed.current = null;
+        notePollMiss();
+      }
     });
     return () => {
       alive = false;
+      for (const release2 of [...holds]) release2(true);
+      holds.clear();
     };
   }, [address, id, streaming, validId, role, refresh, viewing]);
+  useEffect13(() => {
+    if (streaming || !validId || role !== "home" || viewing !== null) return;
+    if (state.kind !== "drawn" || !actions.rest) return;
+    const boardId2 = id;
+    const askPath = `/blocks/${boardId2}/versions`;
+    let timer = 0;
+    let inFlight = false;
+    let cancelled = false;
+    let cycleAt = 0;
+    let deferred = null;
+    swapArmed.current = null;
+    lastArmed.current = null;
+    pollFails.current = 0;
+    pollRest.current = 0;
+    const visible = () => document.visibilityState !== "hidden";
+    const hurry = () => {
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(tick, POLL_MS);
+    };
+    pollBeat.current = { hurry };
+    const schedule = () => {
+      if (cancelled) return;
+      window.clearTimeout(timer);
+      const restMs = pollRest.current - Date.now();
+      timer = window.setTimeout(tick, restMs > 0 ? restMs : POLL_MS);
+    };
+    const armSwap = (v) => {
+      swapArmed.current = v;
+      lastArmed.current = v;
+      cycleAt = Date.now();
+      setRefresh((r) => r + 1);
+    };
+    async function check() {
+      if (Date.now() < pollRest.current) return;
+      const door = restRef.current;
+      if (cancelled || !door || inFlight || !visible()) return;
+      const asked = versionRef.current;
+      if (asked === null) return;
+      if (swapArmed.current !== null && asked >= swapArmed.current) swapArmed.current = null;
+      if (deferred !== null) {
+        const v = deferred;
+        deferred = null;
+        if (v > asked) armSwap(v);
+        return;
+      }
+      if (swapArmed.current !== null) {
+        if (heldDraw.current || Date.now() - cycleAt < POLL_MS) return;
+        swapArmed.current = null;
+        notePollMiss();
+        if (pollFails.current >= POLL_FAIL_LIMIT) return;
+      }
+      inFlight = true;
+      let answer;
+      try {
+        answer = await door(askPath);
+      } catch {
+        answer = void 0;
+      }
+      if (cancelled) return;
+      inFlight = false;
+      const stored3 = storedVersion(answer);
+      if (stored3 === null) {
+        notePollMiss();
+        return;
+      }
+      if (stored3 <= asked) {
+        pollFails.current = 0;
+        pollRest.current = 0;
+        return;
+      }
+      if (!visible()) {
+        deferred = stored3;
+        return;
+      }
+      armSwap(stored3);
+    }
+    function tick() {
+      void check().then(schedule);
+    }
+    const nowCheck = () => {
+      if (!visible()) return;
+      window.clearTimeout(timer);
+      void check().then(schedule);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") nowCheck();
+    };
+    window.addEventListener("focus", nowCheck);
+    document.addEventListener("visibilitychange", onVisibility);
+    schedule();
+    return () => {
+      cancelled = true;
+      pollBeat.current = null;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", nowCheck);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [address, id, streaming, validId, role, viewing, state.kind]);
+  useEffect13(() => {
+    if (hintAt === 0) return;
+    const t = window.setTimeout(() => setHintAt(0), HINT_MS);
+    return () => window.clearTimeout(t);
+  }, [hintAt]);
   const close = () => {
     setExpanded(false);
     expandRef.current?.focus();
   };
-  useEffect12(() => {
+  useEffect13(() => {
     if (expanded) closeRef.current?.focus();
   }, [expanded]);
-  useEffect12(() => {
+  useEffect13(() => {
     if (!expanded) return;
+    const root = hostRef.current;
+    if (!root) return;
     const layer = pushLayer();
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        if (!isTopLayer(layer)) return;
-        e.stopImmediatePropagation();
-        close();
-        return;
-      }
-      if (e.key !== "Tab" || !hostRef.current) return;
-      const items = tabbableIn(hostRef.current);
-      if (!items.length) return;
-      e.preventDefault();
-      const active = document.activeElement;
-      const at2 = active === null ? -1 : items.indexOf(active);
-      const step = e.shiftKey ? -1 : 1;
-      const next = at2 === -1 ? e.shiftKey ? items.length - 1 : 0 : (at2 + step + items.length) % items.length;
-      items[next].focus();
-    };
+    const onKey = dialogKeys(root, layer, close);
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
@@ -12206,16 +13385,22 @@ function BlockTag({ id, streaming, load }) {
     boardId: id,
     drawnVersion: state.kind === "drawn" ? state.version : null,
     getBoard: () => tagRef.current?.querySelector(".hb-blocks") ?? null,
-    getHost: () => tagRef.current
+    getHost: () => expanded ? hostRef.current : tagRef.current,
+    expanded
+  });
+  const library = useLibraryChrome({
+    id,
+    drawn: state.kind === "drawn",
+    expanded
   });
   if (!validId && !streaming) return null;
-  if (streaming || role === "unknown") return /* @__PURE__ */ jsx69(Note, { text: "drawing\u2026", pulse: true });
-  if (role === "pointer") return /* @__PURE__ */ jsx69(LivePointer, { id, address });
-  if (state.kind === "loading") return /* @__PURE__ */ jsx69(Note, { text: "drawing\u2026", pulse: true });
+  if (streaming || role === "unknown") return /* @__PURE__ */ jsx71(Note, { text: "drawing\u2026", pulse: true });
+  if (role === "pointer") return /* @__PURE__ */ jsx71(LivePointer, { id, address });
+  if (state.kind === "loading") return /* @__PURE__ */ jsx71(Note, { text: "drawing\u2026", pulse: true });
   if (state.kind === "failed") return null;
-  return /* @__PURE__ */ jsxs64(BlockActions.Provider, { value: { ...actions, blockId: id }, children: [
-    /* @__PURE__ */ jsxs64("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
-      /* @__PURE__ */ jsx69(
+  return /* @__PURE__ */ jsxs66(BlockActions.Provider, { value: { ...routed, blockId: id }, children: [
+    /* @__PURE__ */ jsxs66("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
+      /* @__PURE__ */ jsx71(
         "button",
         {
           ref: expandRef,
@@ -12224,11 +13409,12 @@ function BlockTag({ id, streaming, load }) {
           "aria-label": "Expand board",
           "aria-haspopup": "dialog",
           onClick: () => setExpanded(true),
-          children: /* @__PURE__ */ jsx69(IconExpand, {})
+          children: /* @__PURE__ */ jsx71(IconExpand, {})
         }
       ),
-      !expanded && chrome.menu,
-      /* @__PURE__ */ jsxs64(
+      chrome.menu,
+      library.controls,
+      /* @__PURE__ */ jsxs66(
         "div",
         {
           ref: hostRef,
@@ -12236,7 +13422,7 @@ function BlockTag({ id, streaming, load }) {
           ...expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {},
           onClick: expanded ? (e) => e.target === e.currentTarget && close() : void 0,
           children: [
-            expanded && /* @__PURE__ */ jsx69(
+            expanded && /* @__PURE__ */ jsx71(
               "button",
               {
                 ref: closeRef,
@@ -12244,24 +13430,31 @@ function BlockTag({ id, streaming, load }) {
                 className: "hb-overlay-close",
                 "aria-label": "Close expanded board",
                 onClick: close,
-                children: /* @__PURE__ */ jsx69(IconClose, {})
+                children: /* @__PURE__ */ jsx71(IconClose2, {})
               }
             ),
-            /* @__PURE__ */ jsx69(
+            chrome.dialogMenu,
+            /* @__PURE__ */ jsx71(
               Blocks,
               {
                 blocks: state.blocks,
                 boardAlign: state.align,
                 boardTextAlign: state.textAlign,
-                boardFollowUps: state.followUps
+                boardFollowUps: state.followUps,
+                boardAsOf: state.asOf,
+                boardLive: state.boardLive,
+                boardDensity: state.density,
+                boardPalette: state.palette,
+                boardMotion: state.motion
               }
-            )
+            ),
+            chrome.layer
           ]
         }
       ),
-      !expanded && chrome.layer
+      library.dialog
     ] }),
-    (live.version != null || live.links) && /* @__PURE__ */ jsx69(
+    (live.version != null || live.links) && /* @__PURE__ */ jsx71(
       LiveRow,
       {
         id,
@@ -12272,20 +13465,15 @@ function BlockTag({ id, streaming, load }) {
         onShow: setViewing,
         canReach: Boolean(actions.rest)
       }
-    )
+    ),
+    hintAt !== 0 && /* @__PURE__ */ jsx71("div", { className: "hb-state", role: "status", "data-live-hint": "updated", children: "updated just now" })
   ] });
 }
-function tabbableIn(root) {
-  const laidOut = root.getClientRects().length > 0;
-  return [...root.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter(
-    (el) => el.tabIndex >= 0 && el.getAttribute("type") !== "hidden" && el.disabled !== true && !el.closest("fieldset[disabled]") && !el.closest("[hidden]") && (!laidOut || el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible")
-  );
-}
 function Note({ text, pulse = false }) {
-  return /* @__PURE__ */ jsx69("div", { className: pulse ? "hb-state hb-pulse" : "hb-state", children: text });
+  return /* @__PURE__ */ jsx71("div", { className: pulse ? "hb-state hb-pulse" : "hb-state", children: text });
 }
 function IconExpand() {
-  return /* @__PURE__ */ jsx69(
+  return /* @__PURE__ */ jsx71(
     "svg",
     {
       width: "15",
@@ -12296,12 +13484,12 @@ function IconExpand() {
       strokeWidth: "2",
       strokeLinecap: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx69("path", { d: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" })
+      children: /* @__PURE__ */ jsx71("path", { d: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" })
     }
   );
 }
-function IconClose() {
-  return /* @__PURE__ */ jsx69(
+function IconClose2() {
+  return /* @__PURE__ */ jsx71(
     "svg",
     {
       width: "16",
@@ -12312,16 +13500,16 @@ function IconClose() {
       strokeWidth: "2",
       strokeLinecap: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx69("path", { d: "M6 6l12 12M18 6L6 18" })
+      children: /* @__PURE__ */ jsx71("path", { d: "M6 6l12 12M18 6L6 18" })
     }
   );
 }
 
 // src/live/DashboardView.tsx
-import { useCallback as useCallback2, useEffect as useEffect13, useRef as useRef22, useState as useState32 } from "react";
+import { useCallback as useCallback3, useEffect as useEffect14, useRef as useRef24, useState as useState34 } from "react";
 
 // src/live/RefreshBar.tsx
-import { jsx as jsx70, jsxs as jsxs65 } from "react/jsx-runtime";
+import { jsx as jsx72, jsxs as jsxs67 } from "react/jsx-runtime";
 function when(iso, now = /* @__PURE__ */ new Date()) {
   const at2 = new Date(iso);
   const time = at2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -12329,15 +13517,15 @@ function when(iso, now = /* @__PURE__ */ new Date()) {
   return `${at2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
 }
 function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRefresh }) {
-  return /* @__PURE__ */ jsxs65("div", { className: "hb-refresh", role: "status", children: [
-    /* @__PURE__ */ jsx70("span", { className: "hb-refresh-label", children: label2 }),
-    /* @__PURE__ */ jsx70("span", { className: "hb-refresh-when", children: at2 ? `updated ${when(at2)}` : "not filled yet" }),
-    schedule && /* @__PURE__ */ jsxs65("span", { className: "hb-refresh-when", children: [
+  return /* @__PURE__ */ jsxs67("div", { className: "hb-refresh", role: "status", children: [
+    /* @__PURE__ */ jsx72("span", { className: "hb-refresh-label", children: label2 }),
+    /* @__PURE__ */ jsx72("span", { className: "hb-refresh-when", children: at2 ? `updated ${when(at2)}` : "not filled yet" }),
+    schedule && /* @__PURE__ */ jsxs67("span", { className: "hb-refresh-when", children: [
       "\xB7 refreshes ",
       schedule
     ] }),
-    error && /* @__PURE__ */ jsx70("span", { className: "hb-refresh-error", children: error }),
-    /* @__PURE__ */ jsxs65(
+    error && /* @__PURE__ */ jsx72("span", { className: "hb-refresh-error", children: error }),
+    /* @__PURE__ */ jsxs67(
       "button",
       {
         type: "button",
@@ -12346,7 +13534,7 @@ function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRef
         onClick: onRefresh,
         "aria-label": refreshing ? "Refreshing" : `Refresh ${label2}`,
         children: [
-          /* @__PURE__ */ jsx70("span", { "aria-hidden": "true", children: "\u21BB" }),
+          /* @__PURE__ */ jsx72("span", { "aria-hidden": "true", children: "\u21BB" }),
           " ",
           refreshing ? "Refreshing\u2026" : "Refresh"
         ]
@@ -12356,7 +13544,7 @@ function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRef
 }
 
 // src/live/DashboardView.tsx
-import { jsx as jsx71, jsxs as jsxs66 } from "react/jsx-runtime";
+import { jsx as jsx73, jsxs as jsxs68 } from "react/jsx-runtime";
 function snapshotOf(b) {
   if (b.snapshots) return b.snapshots;
   if (b.at !== void 0 || b.refreshing !== void 0) {
@@ -12385,11 +13573,11 @@ function signature(ids) {
   return (h >>> 0).toString(36);
 }
 function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, refreshLabel = "Snapshot" }) {
-  const [board, setBoard] = useState32(null);
-  const [missing, setMissing] = useState32(false);
-  const live = useRef22(false);
-  const lastTicks = useRef22({});
-  const reload = useCallback2(async () => {
+  const [board, setBoard] = useState34(null);
+  const [missing, setMissing] = useState34(false);
+  const live = useRef24(false);
+  const lastTicks = useRef24({});
+  const reload = useCallback3(async () => {
     try {
       const next = await load();
       if (!next) return;
@@ -12411,10 +13599,10 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
       setMissing(true);
     }
   }, [load]);
-  useEffect13(() => {
+  useEffect14(() => {
     if (refreshNow) void reload();
   }, [refreshNow, reload]);
-  useEffect13(() => {
+  useEffect14(() => {
     let stop = false;
     let timer;
     const tick = async () => {
@@ -12435,7 +13623,7 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
     }
   };
   if (!board) {
-    return /* @__PURE__ */ jsx71("div", { className: "hb-blocks hb-dash", children: /* @__PURE__ */ jsx71("p", { className: "hb-dash-sub", children: missing ? "This page isn't in this profile. Switch back to the profile it was made in, or ask Hermes to make it here." : "Loading\u2026" }) });
+    return /* @__PURE__ */ jsx73("div", { className: "hb-blocks hb-dash", children: /* @__PURE__ */ jsx73("p", { className: "hb-dash-sub", children: missing ? "This page isn't in this profile. Switch back to the profile it was made in, or ask Hermes to make it here." : "Loading\u2026" }) });
   }
   const ids = checklistsByPath(board.blocks);
   const sig = signature(ids);
@@ -12462,12 +13650,12 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
     if (Object.keys(ticks).length) await saveTicks(ticks);
     return { ok: true };
   };
-  return /* @__PURE__ */ jsxs66("div", { className: "hb-blocks hb-dash", children: [
-    board.blocks[0]?.type !== "briefing" && /* @__PURE__ */ jsxs66("header", { className: "hb-dash-head", children: [
-      /* @__PURE__ */ jsx71("div", { className: "hb-dash-date", children: board.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) }),
-      /* @__PURE__ */ jsx71("h1", { children: board.greeting ?? board.title ?? "Today" })
+  return /* @__PURE__ */ jsxs68("div", { className: "hb-blocks hb-dash", children: [
+    board.blocks[0]?.type !== "briefing" && /* @__PURE__ */ jsxs68("header", { className: "hb-dash-head", children: [
+      /* @__PURE__ */ jsx73("div", { className: "hb-dash-date", children: board.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) }),
+      /* @__PURE__ */ jsx73("h1", { children: board.greeting ?? board.title ?? "Today" })
     ] }),
-    refresh && board.snapshot && /* @__PURE__ */ jsx71(RefreshBar, { label: refreshLabel, ...board.snapshot, onRefresh: async () => {
+    refresh && board.snapshot && /* @__PURE__ */ jsx73(RefreshBar, { label: refreshLabel, ...board.snapshot, onRefresh: async () => {
       setBoard((b) => b ? { ...b, snapshot: { ...b.snapshot, refreshing: true, error: null } } : b);
       try {
         await refresh();
@@ -12475,7 +13663,7 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
         void reload();
       }
     } }),
-    /* @__PURE__ */ jsx71(BlockActions.Provider, { value: { send, fill, rest, blockId: `dashboard-${sig}` }, children: /* @__PURE__ */ jsx71(Blocks, { blocks: board.blocks, live: board.live }, sig) })
+    /* @__PURE__ */ jsx73(BlockActions.Provider, { value: { send, fill, rest, blockId: `dashboard-${sig}` }, children: /* @__PURE__ */ jsx73(Blocks, { blocks: board.blocks, live: board.live }, sig) })
   ] });
 }
 
@@ -12507,8 +13695,8 @@ function pageRoutes(register, view) {
 }
 
 // src/live/register.tsx
-import { jsx as jsx72 } from "react/jsx-runtime";
-var POLL_MS = 5e3;
+import { jsx as jsx74 } from "react/jsx-runtime";
+var POLL_MS2 = 5e3;
 var TODAY_PATH = "/genui-today";
 function registerLive(ctx, fill) {
   let hasDashboard = false;
@@ -12518,7 +13706,7 @@ function registerLive(ctx, fill) {
     area: "routes",
     title: "Today",
     data: { path: TODAY_PATH },
-    render: () => /* @__PURE__ */ jsx72(
+    render: () => /* @__PURE__ */ jsx74(
       DashboardView,
       {
         fill,
@@ -12556,7 +13744,7 @@ function registerLive(ctx, fill) {
       sync();
     }
   };
-  const syncPages = pageRoutes(ctx.register, (slug2) => /* @__PURE__ */ jsx72(
+  const syncPages = pageRoutes(ctx.register, (slug2) => /* @__PURE__ */ jsx74(
     DashboardView,
     {
       fill,
@@ -12581,7 +13769,7 @@ function registerLive(ctx, fill) {
   ctx.setInterval(() => {
     if (typeof document !== "undefined" && document.hidden) return;
     void poll();
-  }, POLL_MS);
+  }, POLL_MS2);
 }
 
 // src/live/open.ts
@@ -12648,10 +13836,17 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
   --hb-chart-7: #84cc16;
   --hb-chart-8: #ec4899;
 
+  /* The board's rhythm, kept as tokens so the model's \`density\` word can retighten them (enhancement #7).
+     comfortable draws exactly what boards have always drawn: 10px between blocks, 8px above and below, and
+     card padding 14/16 (shared.css reads the padding pair). */
+  --hb-gap: 10px;
+  --hb-margin: 8px;
+  --hb-card-pad-y: 14px;
+  --hb-card-pad-x: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin: 8px 0;
+  gap: var(--hb-gap, 10px);
+  margin: var(--hb-margin, 8px) 0;
   /* A board stops at a comfortable reading width on a wide screen. */
   max-width: 1100px;
   color: var(--hb-ink);
@@ -12665,6 +13860,48 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
   --hb-warn: #f0883e;
   --hb-bad: var(--ui-danger, var(--dt-destructive, #f0796c));
   --hb-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+/* The model's look words (enhancement #7): core/Blocks.tsx grows these attributes from the stored envelope's
+   density, palette and motion \u2014 and only for a word that isn't the default, so a board that never spoke them
+   draws exactly what it always drew. There is no reader control that sets these; like alignment, the model's
+   ask is the whole rule. */
+/* compact: less air between cards, tighter margins, and less padding inside every card. Still semantic \u2014 the
+   pixels live here in the renderer, never in the spec. */
+.hb-blocks[data-density="compact"] {
+  --hb-gap: 5px;
+  --hb-margin: 4px;
+  --hb-card-pad-y: 9px;
+  --hb-card-pad-x: 12px;
+}
+/* cool: blues, teals and violets \u2014 neighbours stay apart the way the house set's do. */
+.hb-blocks[data-palette="cool"] {
+  --hb-chart-1: #4f7cff;
+  --hb-chart-2: #0d9488;
+  --hb-chart-3: #6366f1;
+  --hb-chart-4: #06b6d4;
+  --hb-chart-5: #8b5cf6;
+  --hb-chart-6: #14b8a6;
+  --hb-chart-7: #a5b4fc;
+  --hb-chart-8: #38bdf8;
+}
+/* warm: reds, ambers and pinks, likewise. */
+.hb-blocks[data-palette="warm"] {
+  --hb-chart-1: #ef4444;
+  --hb-chart-2: #f59e0b;
+  --hb-chart-3: #ec4899;
+  --hb-chart-4: #f97316;
+  --hb-chart-5: #d946ef;
+  --hb-chart-6: #ca8a04;
+  --hb-chart-7: #fb7185;
+  --hb-chart-8: #b45309;
+}
+/* reduced: this board settles every CSS animation and glide at once. The word only ADDS stillness \u2014 every
+   prefers-reduced-motion media block in the stylesheets stays exactly as it was, so a reader whose system asks
+   for less motion always gets less, whatever the model said. */
+.hb-blocks[data-motion="reduced"] *,
+.hb-blocks[data-motion="reduced"] {
+  animation: none !important;
+  transition: none !important;
 }
 /* A stronger line, for chart axes, checkboxes and inputs. */
 .hb-blocks { --hb-line-strong: var(--ui-stroke-secondary, color-mix(in srgb, var(--hb-ink) 18%, transparent)); }
@@ -12688,6 +13925,11 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
    left). Placed cards keep the width caps their own rules give them; those are duplicated through the wrapper in
    each block's css. */
 .hb-place { display: flow-root; }
+/* The installed Round-4 rule (live parity): placement is a class change, never a re-wrap. Every block sits in
+   ONE stable .hb-place root; when nothing was asked the root carries .hb-bare and generates no box at all \u2014
+   its block lays out, measures and exports exactly where an unwrapped block has always sat, so an unsaid
+   board renders byte-identically while a flip to or from center cannot remount the live subtree. */
+.hb-place.hb-bare { display: contents; }
 .hb-place.hb-place-center > * { margin-inline: auto; }
 .hb-place.hb-place-right > * { margin-inline-start: auto; margin-inline-end: 0; }
 /* Text voice: how the words inside a block read (the model's \`text_align\`, the block's word or the board's
@@ -12732,6 +13974,8 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
   box-sizing: border-box;
   padding: 2px 0 0;
 }
+.hb-followups-center { justify-content: center; }
+.hb-followups-right { justify-content: flex-end; }
 .hb-followups .hb-pill {
   flex: 0 1 auto;
   min-width: 0;
@@ -12768,6 +14012,12 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
   font-size: 11.5px;
   color: var(--hb-muted);
 }
+/* A declared provenance board (Blocks.tsx footer): the absorbed source line sits ABOVE the joined quiet line \u2014
+   the installed bundle's column shape. Only then does the outer element carry a child line; every other footer
+   keeps the row-wrap it has always drawn. */
+.hb-provenance:has(> .hb-provenance-line) { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.hb-provenance-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.hb-provenance .hb-source { font-size: inherit; }
 .hb-provenance-dot { opacity: 0.7; }
 .hb-provenance-badge {
   padding: 0 7px;
@@ -12783,7 +14033,7 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
 `;
 
 // src/styles/shared.css
-var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n.hb-block-failed {\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--hb-muted);\n}\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  padding: 14px 16px;\n}\n.hb-card-title {\n  font-size: 16px;\n  line-height: 22px;\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: 13.5px;\n  font-weight: 600;\n  line-height: 18px;\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
+var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n.hb-block-failed {\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--hb-muted);\n}\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  /* The board's density tokens set the padding; without a board above (host chrome) it is what cards always had. */\n  padding: var(--hb-card-pad-y, 14px) var(--hb-card-pad-x, 16px);\n}\n.hb-card-title {\n  font-size: 16px;\n  line-height: 22px;\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: 13.5px;\n  font-weight: 600;\n  line-height: 18px;\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
 
 // src/host/blockTag.css
 var blockTag_default = `/* The block tag's own states */
@@ -12975,6 +14225,7 @@ var blockTag_default = `/* The block tag's own states */
    otherwise shrink to fit, and a card that clips its overflow (a table) collapses to a thin strip. */
 .hb-board-overlay .hb-blocks > *,
 .hb-board-overlay .hb-blocks > .hb-slot > * { flex-shrink: 0; }  /* a slot draws no box: its block is the item */
+.hb-board-overlay .hb-blocks > .hb-slot > .hb-place > * { flex-shrink: 0; }  /* nor does a bare place root: pass through */
 .hb-overlay-close {
   position: absolute;
   top: 14px;
@@ -13033,6 +14284,11 @@ var blockTag_default = `/* The block tag's own states */
   white-space: normal;
   overflow-wrap: anywhere;
 }
+/* Live parity (installed bundle): the board menu keeps company with the dialog's close control while the
+   board is expanded, and its popover opens beneath it inside the dialog box. */
+.hb-export-dialog { top: 14px; right: 48px; z-index: 3; }
+.hb-board-overlay .hb-export-menu { top: 46px; right: 48px; }
+
 .hb-export-layer { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .hb-export-btn {
   position: absolute;
@@ -13067,6 +14323,229 @@ var blockTag_default = `/* The block tag's own states */
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* --- the Library (enhancement #8) --------------------------------------------------------------
+   The two new chrome controls stand beside the expand/export pair, quiet until the pointer or the
+   keyboard reaches them \u2014 and a SAVED board keeps its pin lit at all times, because the pressed
+   state is the file's truth, not the pointer's. The dialog is the one window-covering pattern of
+   this host (the expand overlay's shape: fixed inset, dark field, centered sheet), so it shares
+   .hb-overlay-close and the layer rules in core/overlays.ts. Controls sit OUTSIDE .hb-blocks, so
+   the tokens here are the app's, with fallbacks, like every chrome rule above. */
+.hb-pin {
+  position: absolute;
+  top: 6px;
+  right: 78px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--foreground, #1f2328) 14%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--background, #ffffff) 85%, transparent);
+  color: var(--ui-text-tertiary, #6b7280);
+  cursor: pointer;
+  opacity: 0;
+}
+.hb-lib {
+  position: absolute;
+  top: 6px;
+  right: 114px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--foreground, #1f2328) 14%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--background, #ffffff) 85%, transparent);
+  color: var(--ui-text-tertiary, #6b7280);
+  cursor: pointer;
+  opacity: 0;
+}
+.hb-tag:hover .hb-pin, .hb-pin:focus-visible, .hb-pin[aria-pressed="true"],
+.hb-tag:hover .hb-lib, .hb-lib:focus-visible, .hb-lib[aria-expanded="true"] { opacity: 1; }
+.hb-pin[aria-disabled="true"], .hb-lib[aria-disabled="true"] { cursor: default; }
+.hb-pin[aria-pressed="true"] {
+  color: var(--foreground, #1f2328);
+  border-color: color-mix(in srgb, var(--foreground, #1f2328) 34%, transparent);
+}
+/* The pin's word: below the chrome row, wrapping inside the column \u2014 height may grow, width never
+   (the rule every status word in this host keeps; it costs the inline board's DOM nothing). */
+.hb-library-said {
+  position: absolute;
+  top: 38px;
+  right: 6px;
+  z-index: 1;
+  max-width: min(320px, 100%);
+  padding: 4px 10px 6px;
+  color: var(--ui-text-tertiary, #6b7280);
+  font-size: 12px;
+  text-align: right;
+  background: color-mix(in srgb, var(--background, #ffffff) 85%, transparent);
+  border-radius: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* The new-chat shelf entry (chat.empty, review round 2): the same quiet button, but IN FLOW and always
+   visible \u2014 there is no board to hover to reveal it. A pill with its word; the dialog it opens is the
+   one shelf unchanged. */
+.hb-library-entry {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.hb-lib-entry {
+  position: static;
+  opacity: 1;
+  width: auto;
+  height: auto;
+  gap: 6px;
+  padding: 5px 10px;
+  color: var(--foreground, #1f2328);
+}
+.hb-lib-entry-label { font-size: 12px; font-weight: 550; }
+.hb-library-entry .hb-library-said { position: static; text-align: left; padding: 4px 8px; }
+.hb-library-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 12px;
+  background: rgba(0, 0, 0, 0.82);
+  animation: hb-appear 0.18s ease-out;
+}
+/* The entrance fade, under the same honest gate the chrome controls carry: this block MUST stay below
+   the rule that declares the animation (same specificity \u2014 the later rule wins). Chrome reads the
+   resting state (tests/test_library_chrome.py). */
+@media (prefers-reduced-motion: reduce) {
+  .hb-library-overlay { animation: none; }
+}
+.hb-library-dialog {
+  position: relative;
+  box-sizing: border-box;
+  width: min(620px, 100%);
+  max-height: 86vh;
+  overflow: auto;
+  padding: 18px 20px 20px;
+  border-radius: 14px;
+  background: var(--background, #ffffff);
+  color: var(--foreground, #1f2328);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+}
+.hb-library-close { color: #fff; }
+.hb-library-title { font-size: 15px; font-weight: 600; margin: 2px 44px 10px 0; }
+.hb-library-note {
+  padding: 8px 2px;
+  color: var(--ui-text-tertiary, #6b7280);
+  font-size: 13px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hb-library-group { margin: 0 0 12px; }
+.hb-library-head {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-tertiary, #6b7280);
+  padding: 6px 0 4px;
+}
+.hb-library-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--foreground, #1f2328) 8%, transparent);
+}
+.hb-library-open {
+  flex: 1 1 180px;
+  min-width: 0;
+  display: block;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: var(--foreground, #1f2328);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.hb-library-open:hover:not(:disabled), .hb-library-open:focus-visible {
+  background: color-mix(in srgb, var(--foreground, #1f2328) 7%, transparent);
+}
+.hb-library-open:disabled { cursor: default; color: var(--ui-text-tertiary, #6b7280); }
+.hb-library-name { font-weight: 550; }
+.hb-library-missing, .hb-library-here { color: var(--ui-text-tertiary, #6b7280); font-size: 12px; font-style: normal; }
+.hb-library-tools { display: inline-flex; flex-wrap: wrap; gap: 2px; }
+.hb-library-tools > button {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--foreground, #1f2328) 12%, transparent);
+  border-radius: 7px;
+  background: none;
+  color: var(--ui-text-tertiary, #6b7280);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.hb-library-tools > button:hover:not(:disabled), .hb-library-tools > button:focus-visible {
+  background: color-mix(in srgb, var(--foreground, #1f2328) 7%, transparent);
+  color: var(--foreground, #1f2328);
+}
+.hb-library-tools > button:disabled { cursor: default; opacity: 0.5; }
+.hb-library-tools > button[aria-pressed="true"] { color: #b8860b; border-color: currentColor; }
+.hb-library-edit { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.hb-library-edit > input {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--foreground, #1f2328) 22%, transparent);
+  border-radius: 7px;
+  background: var(--background, #ffffff);
+  color: var(--foreground, #1f2328);
+  font: inherit;
+  font-size: 13px;
+}
+.hb-library-attached { font-size: 12px; color: var(--ui-text-tertiary, #6b7280); white-space: normal; overflow-wrap: anywhere; }
+/* The reopened board rides the same sheet: it gets the dialog's width, the flex-shrink guard the
+   expand dialog proved necessary (a shrink fight is not a scroll), and no extra caps \u2014 the board's
+   own .hb-blocks rules keep their numbers, so a reopen lays out the way the board laid out inline. */
+.hb-library-board .hb-blocks > * { flex-shrink: 0; }
+.hb-library-board .hb-blocks > .hb-place > * { flex-shrink: 0; }  /* bare contents root: pass through */
+.hb-library-board .hb-blocks > .hb-slot > .hb-place > * { flex-shrink: 0; }  /* ...through the slot too */
+.hb-library-boardhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 44px 10px 0;
+}
+.hb-library-boardhead > button {
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, var(--foreground, #1f2328) 12%, transparent);
+  border-radius: 7px;
+  background: none;
+  color: var(--ui-text-tertiary, #6b7280);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.hb-library-boardhead > button:hover, .hb-library-boardhead > button:focus-visible {
+  background: color-mix(in srgb, var(--foreground, #1f2328) 7%, transparent);
+  color: var(--foreground, #1f2328);
+}
+.hb-library-boardtitle { font-size: 14px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 `;
 
 // src/blocks/atoms/atoms.css
@@ -13274,7 +14753,131 @@ var suggestions_default = "/* Suggestions: proposed changes to accept or skip. *
 var timeline_default = "/* Timeline */\n.hb-timeline { display: flex; flex-direction: column; gap: 14px; }\n.hb-timeline-group { display: flex; flex-direction: column; }\n.hb-timeline-group > .hb-chip { margin-bottom: 10px; }\n.hb-stop { display: grid; grid-template-columns: 46px 22px 1fr; column-gap: 8px; }\n.hb-stop-time {\n  padding-top: 2px;\n  text-align: right;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-stop-rail { display: flex; flex-direction: column; align-items: center; }\n.hb-stop-dot {\n  display: grid;\n  place-items: center;\n  flex: none;\n  width: 22px;\n  height: 22px;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n}\n.hb-stop-pip { width: 6px; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-stop-line { flex: 1; width: 1px; margin: 4px 0; background: var(--hb-line); }\n.hb-stop-body { min-width: 0; }\n.hb-stop-body-gap { padding-bottom: 14px; }\n.hb-stop-title { font-size: 14.5px; line-height: 21px; font-weight: 600; }\n.hb-stop-place {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  margin-top: 1px;\n  font-size: 12.5px;\n  color: var(--hb-muted);\n}\n.hb-stop-note { margin-top: 3px; font-size: 13px; line-height: 18px; color: var(--hb-ink-2); }\n";
 
 // src/blocks/layout/layout.css
-var layout_default = "/* Containers. A row's small cards (stats, badges) end at the same height; a tall block never sits in a row\n   (layout/read.ts draws that row as a stack). */\n.hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }\n.hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }\n.hb-row-cell > * { flex: 1; }\n/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the same\n   height it would have sitting there directly. */\n.hb-row-cell > .hb-place > * { height: 100%; }\n/* Grid: each cell keeps its block's own height, top-aligned in its row. */\n.hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }\n.hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }\n.hb-row-cell-own { flex: none; align-self: center; }\n.hb-section { display: flex; flex-direction: column; gap: 8px; }\n.hb-section-body { display: flex; flex-direction: column; gap: 10px; }\n.hb-section .hb-card { background: var(--hb-well); border-color: transparent; }\n.hb-section-toggle {\n  display: flex;\n  align-items: center;\n  gap: 8px;\n  width: 100%;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n.hb-section-toggle .hb-card-title { flex: 1; min-width: 0; }\n.hb-chevron { flex: none; color: var(--hb-muted); transition: transform 0.2s var(--hb-ease-out); }\n.hb-chevron-open { transform: rotate(90deg); }\n/* Tabs: underlined tab buttons in a bar that scrolls sideways when they don't fit, above one panel of blocks. */\n.hb-tabs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n.hb-tab-bar {\n  display: flex;\n  gap: 2px;\n  overflow-x: auto;\n  scrollbar-width: none;\n  border-bottom: 1px solid var(--hb-line);\n}\n.hb-tab-bar::-webkit-scrollbar { display: none; }\n.hb-tab {\n  flex: none;\n  margin-bottom: -1px;\n  padding: 7px 12px 8px;\n  border: 0;\n  border-bottom: 2px solid transparent;\n  border-radius: 8px 8px 0 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: 13.5px;\n  font-weight: 600;\n  white-space: nowrap;\n  cursor: pointer;\n  transition: color 0.15s, border-color 0.15s, background 0.15s;\n}\n.hb-tab:hover { color: var(--hb-ink-2); background: var(--hb-well); }\n.hb-tab-on, .hb-tab-on:hover { color: var(--hb-accent-ink); border-bottom-color: var(--hb-accent); background: none; }\n.hb-tab:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }\n.hb-tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px;\n  background: var(--hb-well); color: var(--hb-ink-2); font-size: 11px; line-height: 18px; text-align: center;\n  font-variant-numeric: tabular-nums; vertical-align: 1px; }\n.hb-tab-on .hb-tab-badge { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }\n\n/* Columns: dashboards side by side, each block at its own height (a short card beside a tall one stays short). */\n.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; align-items: start; }\n.hb-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; }\n/* Beside other blocks a table's card fills its column or cell (on its own it hugs its columns); a place around it\n   changes nothing about that. */\n:is(.hb-column, .hb-grid-cell) > .hb-table-card,\n:is(.hb-column, .hb-grid-cell) > .hb-place > .hb-table-card { width: auto; }\n";
+var layout_default = `/* Containers. A row's small cards (stats, badges) end at the same height; a tall block never sits in a row
+   (layout/read.ts draws that row as a stack). */
+.hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+.hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
+.hb-row-cell > * { flex: 1; }
+/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the
+   same height it would have sitting there directly. A bare Round-4 root is NOT a box: the block it names is the
+   cell's flex child, so the flex:1 rule above never reaches it \u2014 pass the property through instead, and leave
+   the height rule to the placed wrappers it was written for (installed rule, live parity). */
+.hb-row-cell > .hb-place:not(.hb-bare) > * { height: 100%; }
+.hb-row-cell > .hb-bare > * { flex: 1; }
+/* Grid: each cell keeps its block's own height, top-aligned in its row. */
+.hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }
+.hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }
+.hb-row-cell-own { flex: none; align-self: center; }
+.hb-section { display: flex; flex-direction: column; gap: 8px; }
+.hb-section-body { display: flex; flex-direction: column; gap: 10px; }
+.hb-section .hb-card { background: var(--hb-well); border-color: transparent; }
+.hb-section-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.hb-section-toggle .hb-card-title { flex: 1; min-width: 0; }
+.hb-chevron { flex: none; color: var(--hb-muted); transition: transform 0.2s var(--hb-ease-out); }
+.hb-chevron-open { transform: rotate(90deg); }
+/* Tabs: underlined tab buttons in a bar that scrolls sideways when they don't fit, above one panel of blocks. */
+.hb-tabs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hb-tab-bar {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--hb-line);
+}
+.hb-tab-bar::-webkit-scrollbar { display: none; }
+.hb-tab {
+  flex: none;
+  margin-bottom: -1px;
+  padding: 7px 12px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 8px 8px 0 0;
+  background: none;
+  color: var(--hb-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+.hb-tab:hover { color: var(--hb-ink-2); background: var(--hb-well); }
+.hb-tab-on, .hb-tab-on:hover { color: var(--hb-accent-ink); border-bottom-color: var(--hb-accent); background: none; }
+.hb-tab:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }
+.hb-tab-badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 99px;
+  background: var(--hb-well); color: var(--hb-ink-2); font-size: 11px; line-height: 18px; text-align: center;
+  font-variant-numeric: tabular-nums; vertical-align: 1px; }
+.hb-tab-on .hb-tab-badge { background: var(--hb-accent); color: var(--hb-on-accent); }
+.hb-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* Rail (tabs with style "rail"): the bar is a vertical, scrollable pane list and the panel sits beside it.
+   The host carries the inline-size container so the grid can flip itself below ~560px without touching the
+   viewport; a narrow board gets a horizontally scrollable strip above the panel \u2014 no label is ever clipped. */
+.hb-rail { container-type: inline-size; min-width: 0; }
+.hb-tabs-rail {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.hb-tabs-rail .hb-tab-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(65vh, 560px);
+  border-bottom: 0;
+  border-right: 1px solid var(--hb-line);
+  padding-right: 5px;
+  scrollbar-width: thin;
+}
+.hb-tabs-rail .hb-tab {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-bottom: 0;
+  border-radius: 8px;
+  margin-bottom: 0;
+}
+.hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: var(--hb-well); box-shadow: inset 2px 0 0 var(--hb-accent); }
+@container (max-width: 560px) {
+  .hb-tabs-rail { grid-template-columns: minmax(0, 1fr); }
+  .hb-tabs-rail .hb-tab-bar {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--hb-line);
+    padding-right: 0;
+    scrollbar-width: none;
+  }
+  .hb-tabs-rail .hb-tab { white-space: nowrap; }
+  .hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: none; box-shadow: none; border-bottom: 2px solid var(--hb-accent); border-radius: 8px 8px 0 0; }
+}
+
+/* Columns: dashboards side by side, each block at its own height (a short card beside a tall one stays short). */
+.hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; align-items: start; }
+.hb-column { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+/* Beside other blocks a table's card fills its column or cell (on its own it hugs its columns); a place around it
+   changes nothing about that. */
+:is(.hb-column, .hb-grid-cell) > .hb-table-card,
+:is(.hb-column, .hb-grid-cell) > .hb-place > .hb-table-card { width: auto; }
+`;
 
 // src/blocks/chart/chart.css
 var chart_default = "/* Charts are drawn at their real width and fill their place inside a layout block (a column, a cell, a tab). At the\n   top of a reply, placed or not, they stop at 720px; a long line (60+ points) takes the board's full width. */\n.hb-chart { margin: 0; padding: 14px 16px 10px; }\n.hb-blocks > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-place > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-place > .hb-chart:not(.hb-chart-wide) { max-width: 720px; }\n.hb-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }\n.hb-chart-title {\n  display: block;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--hb-muted);\n}\n.hb-chart-figure { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; min-width: 0; }\n.hb-chart-big {\n  font-size: 28px;\n  line-height: 1.15;\n  font-weight: 800;\n  letter-spacing: -0.03em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-at {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-other { margin-left: 8px; }\n.hb-chart-plot { position: relative; margin-top: 8px; }\n.hb-chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }\n.hb-chart-svg:focus-visible, .hb-pie-svg:focus-visible, .hb-hbar-grid:focus-visible {\n  outline: 2px solid var(--hb-accent);\n  outline-offset: 4px;\n  border-radius: 4px;\n}\n.hb-chart-source { margin-top: 2px; text-align: right; font-size: 11px; color: var(--hb-muted); }\n.hb-chart-caveat { margin-top: 6px; font-size: 11px; line-height: 1.35; color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-chart-axis-note { margin-top: 4px; font-size: 11px; color: var(--hb-muted); }\n\n/* Marks and text inside the drawings */\n.hb-chart-axis, .hb-chart-tick { font-size: 11px; fill: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-chart-value { font-size: 11.5px; font-weight: 500; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n.hb-chart-end { font-size: 11.5px; font-weight: 600; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n/* Text drawn over lines (a change line's Start label): a rim of the page's colour behind the letters. */\n.hb-chart-halo { paint-order: stroke; stroke: var(--hb-surface); stroke-width: 3px; stroke-linejoin: round; }\n.hb-chart-rule { stroke: var(--hb-line); }\n.hb-chart-rule-strong { stroke: var(--hb-line-strong); }\n/* A waterfall's connector: the balance carried across to the next bar. A guide, so the gridline's colour, not the\n   darker one an axis takes. */\n.hb-waterfall-link { stroke: var(--hb-line); stroke-width: 1; }\n.hb-chart-dot { stroke: var(--hb-surface); stroke-width: 2; }\n/* Where a column has no value: a tick on the baseline in the no-data colour, so an unknown is not read as a zero. */\n.hb-chart-gap { fill: var(--hb-well); }\n/* A range's band: its series colour, soft, with the line colour as its edge. */\n.hb-chart-band { fill-opacity: 0.2; stroke: var(--hb-line-strong); stroke-width: 1.25; }\n.hb-chart-svg g, .hb-hbar-bar { transition: opacity 0.15s var(--hb-ease-out); }\n.hb-chart-draw { animation: hb-chart-draw 1.2s var(--hb-ease-out) forwards; }\n@keyframes hb-chart-draw { to { stroke-dashoffset: 0; } }\n\n/* The hover card (ChartTip) */\n.hb-tip {\n  position: absolute;\n  top: 0;\n  left: 0;\n  z-index: 5;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 120px;\n  padding: 8px 10px;\n  border: 1px solid var(--hb-line);\n  border-radius: 8px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n  font-size: 12.5px;\n  line-height: 1.35;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  pointer-events: none;\n  opacity: 0;\n  transition: opacity 120ms var(--hb-ease-out);\n}\n.hb-tip-on { opacity: 1; }\n.hb-tip-title, .hb-tip-note { font-size: 11.5px; color: var(--hb-muted); }\n.hb-tip-row { display: flex; align-items: center; gap: 8px; }\n.hb-tip-row i { flex: none; width: 8px; height: 8px; border-radius: 2px; }\n.hb-tip-name { flex: 1; color: var(--hb-ink-2); }\n.hb-tip-value { margin-left: 12px; font-weight: 600; }\n\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-draw { animation: none; stroke-dashoffset: 0; }\n  .hb-tip, .hb-chart-svg g, .hb-hbar-bar, .hb-slice, .hb-pie-legend tr { transition: none; }\n}\n\n.hb-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px 12px;\n  margin-top: 6px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--hb-muted);\n}\n.hb-legend-item { display: inline-flex; align-items: center; gap: 6px; }\n.hb-legend-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; }\n.hb-legend-value { color: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n\n/* Pie and donut: the legend sits beside the drawing from 440px wide, below it when narrower. It stops at 420px so\n   amounts stay near their names when the donut fills a wide section. */\n.hb-pie { container-type: inline-size; }\n.hb-pie-body { position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }\n@container (min-width: 440px) {\n  .hb-pie-body { flex-direction: row; align-items: center; gap: 20px; }\n  .hb-pie-body .hb-pie-svg { margin: 0; }\n}\n.hb-pie-svg { display: block; flex: none; margin: 0 auto; user-select: none; }\n.hb-pie-total { font-size: 17px; font-weight: 650; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-slice { cursor: pointer; stroke: var(--hb-surface); stroke-width: 2; stroke-linejoin: round; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend { flex: 1; min-width: 0; max-width: 420px; border-collapse: collapse; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }\n.hb-pie-legend tr { cursor: pointer; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend td { padding: 3px 12px 3px 0; vertical-align: top; }\n.hb-pie-legend td:last-child { padding-right: 0; }\n.hb-pie-swatch { width: 10px; }\n.hb-pie-swatch i { display: block; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; }\n.hb-pie-name { width: 100%; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-pie-value { text-align: right; font-weight: 600; white-space: nowrap; }\n.hb-pie-share { text-align: right; color: var(--hb-muted); white-space: nowrap; }\n\n/* Horizontal bars: label | bar | value on each row. */\n.hb-hbar-box { position: relative; margin: 10px 0 4px; }\n.hb-hbar-grid {\n  display: grid;\n  grid-template-columns: fit-content(40%) minmax(0, 1fr) max-content;\n  gap: 8px 12px;\n  align-items: center;\n  font-size: 13px;\n}\n.hb-hbar-label { min-width: 64px; line-height: 17px; color: var(--hb-ink-2); }\n.hb-hbar-tracks, .hb-hbar-values { display: flex; flex-direction: column; gap: 4px; }\n.hb-hbar-track { position: relative; height: 14px; }\n.hb-hbar-zero { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--hb-line-strong); }\n.hb-hbar-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; }\n.hb-hbar-value { line-height: 14px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.hb-hbar-many .hb-hbar-track { height: 12px; }\n.hb-hbar-many .hb-hbar-value { font-size: 12px; line-height: 12px; }\n.hb-hbar-up { color: var(--hb-good); }\n.hb-hbar-down { color: var(--hb-warn); }\n\n/* The drill-down detail (ChartDetail.tsx): one datum, focused, over the whole window \u2014 the same scrim, the same\n   z and appear as the photo strip's full-size view. It mounts BESIDE the chart figure, never inside the card: a\n   card that transforms or contains its own box \u2014 every entrance animation does, and Chrome measures a fixed\n   descendant then resolving to that box, not the window (probed on Chrome 157; the container-type the pie already\n   carries alone does NOT contain fixed) \u2014 would shrink an inside-mounted overlay to the card. Out of flow, the\n   sibling mount costs the board's widths nothing \u2014 Chrome measures exactly that (tests/test_chart_drilldown_overlay.py). */\n.hb-chart-detail {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 32px;\n  background: rgba(0, 0, 0, 0.82);\n  animation: hb-appear 0.18s ease-out;\n}\n/* Gate its own entrance AFTER the rule that declares it, so the cascade actually settles it: with reduced\n   motion the scrim rests at the window's true corner (Chrome measures the -4px the animation starts at). */\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-detail { animation: none; }\n}\n.hb-chart-detail-card {\n  box-sizing: border-box;\n  width: min(440px, 100%);\n  max-height: 100%;\n  overflow: auto;\n  padding: 20px 22px 18px;\n  border-radius: 16px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n}\n.hb-chart-detail-where { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hb-muted); }\n.hb-chart-detail-title { margin-top: 2px; font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }\n.hb-detail-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--hb-line);\n  font-size: 14px;\n  font-variant-numeric: tabular-nums;\n}\n.hb-detail-row i { flex: none; width: 10px; height: 10px; border-radius: 3px; }\n.hb-detail-name { flex: 1; min-width: 0; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-detail-value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }\n.hb-detail-note { margin-top: 10px; font-size: 12.5px; color: var(--hb-muted); }\n.hb-detail-source { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--hb-line); font-size: 11.5px; text-align: right; color: var(--hb-muted); }\n\n/* The dialog's close control, riding in its corner over the scrim \u2014 the same shape the photo strip and the\n   host's own full-size layers use (the class is shared so one rule styles every corner close). */\n.hb-overlay-close {\n  position: absolute;\n  top: 14px;\n  right: 14px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 9px;\n  background: rgba(0, 0, 0, 0.45);\n  color: #fff;\n  cursor: pointer;\n}\n.hb-overlay-close:hover { background: rgba(0, 0, 0, 0.65); }\n\n/* The stats kinds (gauge, bullet, funnel, pareto, radar, control, bubble, box, treemap \u2014 StatFrame.tsx): every one is a\n   single svg drawn at the card's measured width, so nothing here scales text or shapes; type is 11px and up. */\n.hb-stat .hb-chart-plot { margin-top: 10px; }\n.hb-gauge-big { font-weight: 800; letter-spacing: -0.03em; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-gauge-sub { font-size: 12px; fill: var(--hb-muted); }\n.hb-funnel-label, .hb-bullet-label { fill: var(--hb-ink-2); font-size: 12px; }\n.hb-funnel-value { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }\n.hb-funnel-conv { font-variant-numeric: tabular-nums; }\n.hb-bullet-num { font-size: 12px; }\n.hb-radar-name { fill: var(--hb-ink-2); font-size: 12px; }\n.hb-bubble-name { fill: var(--hb-ink-2); font-size: 11.5px; }\n.hb-treemap-label { font-size: 12.5px; font-weight: 650; fill: var(--hb-ink); pointer-events: none; }\n.hb-treemap-value { font-size: 12px; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; pointer-events: none; }\n.hb-treemap-tile { cursor: pointer; }\n.hb-pareto-bar, .hb-box-box { transition: opacity 0.15s var(--hb-ease-out); }\n";
@@ -13283,7 +14886,7 @@ var chart_default = "/* Charts are drawn at their real width and fill their plac
 var images_default = "/* Photos */\n.hb-photos { margin: 0; display: flex; flex-direction: column; gap: 8px; }\n.hb-photo-strip {\n  display: flex;\n  gap: 10px;\n  overflow-x: auto;\n  padding-bottom: 6px;\n  scroll-snap-type: x mandatory;\n  scrollbar-width: thin;\n}\n.hb-photo {\n  position: relative;\n  flex: 0 0 220px;\n  min-width: 0;\n  height: auto;\n  margin: 0;\n  overflow: hidden;\n  border: 1px solid var(--hb-line);\n  border-radius: 14px;\n  background: var(--hb-card);\n  color: inherit;\n  font: inherit;\n  scroll-snap-align: start;\n}\n.hb-photo-open {\n  display: flex;\n  flex-direction: column;\n  justify-content: flex-start;\n  align-items: stretch;\n  width: 100%;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: zoom-in;\n}\n.hb-photo-open:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }\n.hb-photo-download {\n  position: absolute;\n  right: 8px;\n  bottom: 8px;\n  z-index: 1;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border-radius: 8px;\n  background: rgba(0, 0, 0, 0.6);\n  color: #fff;\n  font: inherit;\n  font-size: 16px;\n  line-height: 1;\n  text-decoration: none;\n  opacity: 0;\n  transition: opacity 0.12s var(--hb-ease-out);\n}\n.hb-photo:hover .hb-photo-download,\n.hb-photo:focus-within .hb-photo-download { opacity: 1; }\n.hb-photo-label {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  flex: 1;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: zoom-in;\n}\n.hb-photo-label:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-photo-download:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n@media (hover: none) { .hb-photo-download { opacity: 1; } }\n@media (prefers-reduced-motion: reduce) { .hb-photo-download { transition: none; } }\n/* Four or more pictures read better as a grid: same cards and tokens, no sideways scroll. No model-written field. */\n.hb-photos-grid .hb-photo-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); overflow: visible; }\n.hb-photos-grid .hb-photo { flex: initial; width: auto; }\n/* In the full gallery the control sits on the right of the caption row, centred with it; the strip keeps it on the image. */\n.hb-photos-grid .hb-photo-text { flex-direction: row; align-items: center; gap: 8px; }\n.hb-photos-grid .hb-photo-download { position: static; flex: 0 0 28px; opacity: 1; }\n@media (max-width: 520px) { .hb-photos-grid .hb-photo-strip { grid-template-columns: 1fr; } }\n.hb-photo img { display: block; width: 100%; height: 150px; object-fit: cover; background: var(--hb-well); }\n/* In the gallery each photo keeps the shape of a photo: the width sets the height, so a wide window adds columns. */\n.hb-photos-grid .hb-photo img { height: auto; aspect-ratio: 4 / 3; }\n.hb-photo-text { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; }\n.hb-photo-caption {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 13px;\n  line-height: 17px;\n  font-weight: 600;\n}\n.hb-photo-source { font-size: 11.5px; color: var(--hb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-photo-overlay {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 12px;\n  padding: 32px;\n  background: rgba(0, 0, 0, 0.82);\n  cursor: zoom-out;\n  animation: hb-appear 0.18s var(--hb-ease-out);\n}\n.hb-photo-overlay img { margin: 0; max-width: 100%; max-height: calc(100% - 48px); border-radius: 10px; object-fit: contain; }\n.hb-photo-overlay-text { max-width: 720px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, 0.92); }\n.hb-photo-overlay-text span { color: rgba(255, 255, 255, 0.6); }\n";
 
 // src/blocks/table/table.css
-var table_default = "/* Tables */\n/* A table keeps its natural width (columns close together); the card hugs it. It scrolls inside the card: sideways\n   when wider than the chat, down past 520px with the header kept in view. */\n.hb-table-card { width: fit-content; max-width: 100%; padding: 4px 0 0; overflow: hidden; }\n.hb-table-caption { padding: 10px 16px 2px; }\n.hb-table-scroll { max-height: 520px; overflow: auto; }\n.hb-table {\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: 13.5px;\n  line-height: 20px;\n  font-variant-numeric: tabular-nums;\n}\n/* With 3 or more columns, a narrow chat scrolls the table rather than squeezing every column. */\n.hb-table-wide { min-width: 420px; }\n.hb-table th, .hb-table td {\n  height: 36px;\n  padding: 8px 12px;\n  border: 0;\n  border-bottom: 1px solid var(--hb-line);\n  background: none;\n  text-align: left;\n  vertical-align: middle;\n  white-space: nowrap;\n}\n/* The header stays in view as the rows scroll; it is painted like the card so rows don't show through. */\n.hb-table th {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  height: 34px;\n  padding: 0;\n  border-bottom-color: var(--hb-line-strong);\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface);\n}\n.hb-table th button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  height: 34px;\n  padding: 0 12px;\n  border: 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.hb-table th.hb-num button { justify-content: flex-end; }\n.hb-table .hb-first, .hb-table th.hb-first button { padding-left: 16px; }\n.hb-table td:last-child, .hb-table th:last-child button { padding-right: 16px; }\n.hb-table tbody tr:last-child td { border-bottom: 0; }\n.hb-table td.hb-first { font-weight: 600; }\n.hb-table td.hb-num { text-align: right; }\n.hb-table td.hb-wrap { min-width: 180px; white-space: normal; }\n/* Sorting: a faint \u2195 on the header under the pointer, \u2191 or \u2193 on the sorted one. */\n.hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }\n.hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }\n.hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }\n/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */\n.hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }\n.hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }\n.hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: 11px; line-height: 16px; letter-spacing: 0; text-transform: none; }\n.hb-table th .hb-chip { margin-left: 4px; }\n/* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */\n.hb-table td.hb-up { color: var(--hb-good); }\n.hb-table td.hb-down { color: var(--hb-warn); }\n.hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }\n.hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }\n.hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }\n.hb-table td.hb-table-empty { color: var(--hb-muted); font-weight: 400; text-align: center; }\n@media (prefers-reduced-motion: reduce) { .hb-sort { transition: none; } }\n.hb-section .hb-table-card { background: none; border: 0; }\n/* Structured tables: typed columns, local filter, pages, aggregates and source chips. */\n.hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: 13px; }\n.hb-table-structured th, .hb-table-structured td { padding: 7px 10px; border-bottom: 1px solid var(--hb-line); text-align: left; vertical-align: top; }\n.hb-table-structured th { color: var(--hb-ink-2); font-size: 11.5px; font-weight: 700; }\n.hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-structured .hb-align-center { text-align: center; }\n.hb-table-structured tfoot td { color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }\n.hb-table-aggregate-label { color: var(--hb-muted); font-size: 11px; font-weight: 400; }\n.hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }\n.hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }\n.hb-table-source-hint { margin-left: 4px; color: var(--hb-muted); }\n.hb-table-bar { display: flex; align-items: center; gap: 6px; min-width: 90px; }\n.hb-table-bar-fill { display: block; flex: 1 1 auto; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-table-bar-value { flex: none; font-variant-numeric: tabular-nums; }\n.hb-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }\n.hb-table-tools input { min-width: 140px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; font-size: 12px; }\n.hb-table-tools input:focus-visible, .hb-table-pages button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-pages { display: flex; align-items: center; gap: 8px; color: var(--hb-muted); font-size: 11.5px; }\n.hb-table-pages button { min-width: 26px; min-height: 26px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); cursor: pointer; }\n.hb-table-pages button:disabled { opacity: 0.4; cursor: default; }\n/* The interactive card hugs its table. Both rows below it fill the card without contributing a width of their\n   own, so the search field, the send pill and the page buttons wrap INSIDE the hug: opting in costs the tick\n   column, never the width of a control, and a narrow card grows taller instead of wider. Scoped to the card\n   that asked for ticks, so a plain structured table keeps #41's geometry exactly. */\n.hb-table-interactive .hb-table-tools { width: 0; min-width: 100%; }\n.hb-table-interactive .hb-table-tools input { flex: 1 1 140px; min-width: 0; }\n/* The tick column: one checkbox, vertically centred, with the full row still clickable through its label-free cell. */\n.hb-table-structured .hb-pick { width: 1%; padding-right: 0; vertical-align: middle; }\n.hb-table-structured .hb-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--hb-accent); }\n.hb-table-structured .hb-pick input:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-send { flex: none; }\n/* The word after a tap WRAPS: a card hugging a narrow table grows taller rather than ever cutting the recovery\n   instructions off, and it costs no width because it is pinned to the card it was given. The region is always\n   there (and always announced); empty, it takes no space at all. */\n.hb-table-status { width: 0; min-width: 100%; color: var(--hb-ink-2); font-size: 12px; line-height: 17px;\n  white-space: normal; overflow-wrap: anywhere; }\n.hb-table-status:not(:empty) { padding: 4px 16px 10px; }\n";
+var table_default = "/* Tables */\n/* A table keeps its natural width (columns close together); the card hugs it. It scrolls inside the card: sideways\n   when wider than the chat, down past 520px with the header kept in view. */\n.hb-table-card { width: fit-content; max-width: 100%; padding: 4px 0 0; overflow: hidden; }\n.hb-table-caption { padding: 10px 16px 2px; }\n.hb-table-scroll { max-height: 520px; overflow: auto; }\n.hb-table {\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: 13.5px;\n  line-height: 20px;\n  font-variant-numeric: tabular-nums;\n}\n/* With 3 or more columns, a narrow chat scrolls the table rather than squeezing every column. */\n.hb-table-wide { min-width: 420px; }\n.hb-table th, .hb-table td {\n  height: 36px;\n  padding: 8px 12px;\n  border: 0;\n  border-bottom: 1px solid var(--hb-line);\n  background: none;\n  text-align: left;\n  vertical-align: middle;\n  white-space: nowrap;\n}\n/* The header stays in view as the rows scroll; it is painted like the card so rows don't show through. */\n.hb-table th {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  height: 34px;\n  padding: 0;\n  border-bottom-color: var(--hb-line-strong);\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface);\n}\n.hb-table th button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  height: 34px;\n  padding: 0 12px;\n  border: 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: 11.5px;\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.hb-table th.hb-num button { justify-content: flex-end; }\n.hb-table .hb-first, .hb-table th.hb-first button { padding-left: 16px; }\n.hb-table td:last-child, .hb-table th:last-child button { padding-right: 16px; }\n.hb-table tbody tr:last-child td { border-bottom: 0; }\n.hb-table td.hb-first { font-weight: 600; }\n.hb-table td.hb-num { text-align: right; }\n.hb-table td.hb-wrap { min-width: 180px; white-space: normal; }\n/* Sorting: a faint \u2195 on the header under the pointer, \u2191 or \u2193 on the sorted one. */\n.hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }\n.hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }\n.hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }\n/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */\n.hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }\n.hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }\n.hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: 11px; line-height: 16px; letter-spacing: 0; text-transform: none; }\n.hb-table th .hb-chip { margin-left: 4px; }\n/* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */\n.hb-table td.hb-up { color: var(--hb-good); }\n.hb-table td.hb-down { color: var(--hb-warn); }\n.hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }\n.hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }\n.hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }\n.hb-table td.hb-table-empty { color: var(--hb-muted); font-weight: 400; text-align: center; }\n@media (prefers-reduced-motion: reduce) { .hb-sort { transition: none; } }\n.hb-section .hb-table-card { background: none; border: 0; }\n/* Structured tables: typed columns, local filter, pages, aggregates and source chips. */\n.hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: 13px; }\n.hb-table-structured th, .hb-table-structured td { padding: 7px 10px; border-bottom: 1px solid var(--hb-line); text-align: left; vertical-align: top; }\n.hb-table-structured th { color: var(--hb-ink-2); font-size: 11.5px; font-weight: 700; }\n.hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-structured .hb-align-center { text-align: center; }\n.hb-table-structured tfoot td { color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }\n.hb-table-aggregate-label { color: var(--hb-muted); font-size: 11px; font-weight: 400; }\n.hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }\n.hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }\n.hb-table-source-hint { margin-left: 4px; color: var(--hb-muted); }\n.hb-table-bar { display: flex; align-items: center; gap: 6px; min-width: 90px; }\n.hb-table-bar-fill { display: block; flex: 1 1 auto; height: 6px; border-radius: 999px; background: var(--hb-accent); }\n.hb-table-bar-value { flex: none; font-variant-numeric: tabular-nums; }\n.hb-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }\n/* The filter input carries the installed class name (marker parity); its look is the tools row's own. */\n.hb-table-filter { font: inherit; }\n.hb-table-tools input { min-width: 140px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; font-size: 12px; }\n.hb-table-tools input:focus-visible, .hb-table-pages button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-pages { display: flex; align-items: center; gap: 8px; color: var(--hb-muted); font-size: 11.5px; }\n.hb-table-pages button { min-width: 26px; min-height: 26px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); cursor: pointer; }\n.hb-table-pages button:disabled { opacity: 0.4; cursor: default; }\n/* The interactive card hugs its table. Both rows below it fill the card without contributing a width of their\n   own, so the search field, the send pill and the page buttons wrap INSIDE the hug: opting in costs the tick\n   column, never the width of a control, and a narrow card grows taller instead of wider. Scoped to the card\n   that asked for ticks, so a plain structured table keeps #41's geometry exactly. */\n.hb-table-interactive .hb-table-tools { width: 0; min-width: 100%; }\n.hb-table-interactive .hb-table-tools input { flex: 1 1 140px; min-width: 0; }\n/* The tick column: one checkbox, vertically centred, with the full row still clickable through its label-free cell. */\n.hb-table-structured .hb-pick { width: 1%; padding-right: 0; vertical-align: middle; }\n.hb-table-structured .hb-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--hb-accent); }\n.hb-table-structured .hb-pick input:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-send { flex: none; }\n/* The word after a tap WRAPS: a card hugging a narrow table grows taller rather than ever cutting the recovery\n   instructions off, and it costs no width because it is pinned to the card it was given. The region is always\n   there (and always announced); empty, it takes no space at all. */\n.hb-table-status { width: 0; min-width: 100%; color: var(--hb-ink-2); font-size: 12px; line-height: 17px;\n  white-space: normal; overflow-wrap: anywhere; }\n.hb-table-status:not(:empty) { padding: 4px 16px 10px; }\n";
 
 // src/blocks/list/list.css
 var list_default = "/* List */\n.hb-list { padding: 4px 0; overflow: hidden; }\n.hb-list-heading { padding: 8px 16px 2px; font-size: 13px; font-weight: 700; color: var(--hb-muted); }\n.hb-list-row {\n  display: flex;\n  align-items: center;\n  gap: 12px;\n  padding: 10px 16px;\n  border-top: 1px solid var(--hb-line);\n  color: inherit;\n  text-decoration: none;\n}\n.hb-list > .hb-list-row:first-child, .hb-list-heading + .hb-list-row { border-top: 0; }\n.hb-list-link { cursor: pointer; transition: background 0.15s; }\n.hb-list-link:hover { background: var(--hb-well); }\n.hb-list-rank {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 28px;\n  height: 28px;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font-size: 13px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n}\n.hb-list-photo { flex: none; width: 44px; height: 44px; border-radius: 12px; object-fit: cover; background: var(--hb-well); }\n.hb-list-icon {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border-radius: 12px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n}\n.hb-list-initial {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border-radius: 999px;\n  color: #fff;\n  font-size: 15px;\n  font-weight: 700;\n}\n.hb-list-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }\n.hb-list-title { font-size: 14.5px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }\n.hb-list-subtitle {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  margin-top: 1px;\n  font-size: 13px;\n  line-height: 18px;\n  color: var(--hb-muted);\n}\n.hb-list-value { flex: none; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }\n/* The bar and the value share one right-hand block, so every track starts at the same x. In a list with bars the value\n   column has a fixed width; a list without bars keeps the value at its natural width, as before. */\n.hb-list-tail { flex: none; display: flex; align-items: center; gap: 8px; }\n.hb-list-bars .hb-list-value { width: 6.5rem; text-align: right; overflow: hidden; text-overflow: ellipsis; }\n.hb-list-bar { flex: none; width: 64px; height: 6px; border-radius: 999px; background: var(--hb-accent-soft); overflow: hidden; }\n.hb-list-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--hb-accent); }\n.hb-list-chevron { flex: none; color: var(--hb-muted); }\n.hb-section .hb-list { padding: 0; }\n\n/* List rows that send a message when tapped */\n.hb-list-button {\n  width: 100%;\n  margin: 0;\n  border: 0;\n  border-top: 1px solid var(--hb-line);\n  background: none;\n  font: inherit;\n  text-align: left;\n}\n.hb-list-button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }\n";
@@ -13388,14 +14991,115 @@ var layers_default = `/* Layers: the stack on a canvas beside the slab's note, B
 // src/blocks/progress/progress.css
 var progress_default = "/* Progress: a track toward a goal, with checkpoints, threshold bands and segments */\n.hb-progress {\n  /* The card, its icon, the fill and the ring take the tone of the value: good by default, warn or bad from a band. */\n  --hb-tone: var(--hb-good);\n  background: color-mix(in srgb, var(--hb-tone) 9%, transparent);\n  border-color: color-mix(in srgb, var(--hb-tone) 22%, transparent);\n}\n.hb-progress-tone-warn { --hb-tone: var(--hb-warn); }\n.hb-progress-tone-bad { --hb-tone: var(--hb-bad); }\n.hb-progress-head { display: flex; align-items: center; gap: 8px; }\n.hb-progress-head .hb-card-title { min-width: 0; }\n.hb-progress-icon { display: flex; color: var(--hb-tone); }\n.hb-progress-amount {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  margin-left: auto;\n  font-size: 14px;\n  font-weight: 600;\n  color: var(--hb-ink-2);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-progress-amount svg { color: var(--hb-tone); }\n.hb-progress-pct {\n  margin-left: 10px;\n  font-size: 13px;\n  font-weight: 650;\n  color: var(--hb-tone);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-progress-track {\n  display: block;\n  height: 8px;\n  margin: 16px 0 4px;\n  overflow: hidden;\n  border-radius: 999px;\n  background: color-mix(in srgb, var(--hb-tone) 20%, transparent);\n}\n.hb-progress-fill { transform-origin: left; animation: hb-grow 0.9s var(--hb-ease-out); }\n.hb-progress-fill { display: block; height: 100%; border-radius: 999px; background: var(--hb-tone); }\n.hb-progress-nodes { position: relative; height: 24px; margin-top: 16px; }\n.hb-progress-track-steps { position: absolute; top: 8px; margin: 0; }\n.hb-progress-fill-steps { position: absolute; top: 8px; height: 8px; }\n\n/* A marked track: the ticks and their labels are placed over and under the bar, so the wrapper holds the positions. */\n.hb-progress-line { position: relative; margin: 16px 0 4px; }\n.hb-progress-line .hb-progress-track { position: relative; margin: 0; }\n.hb-progress-track-zoned { position: relative; }\n.hb-progress-band { position: absolute; top: 0; bottom: 0; }\n.hb-progress-band-good { background: color-mix(in srgb, var(--hb-good) 34%, transparent); }\n.hb-progress-band-warn { background: color-mix(in srgb, var(--hb-warn) 34%, transparent); }\n.hb-progress-band-bad { background: color-mix(in srgb, var(--hb-bad) 34%, transparent); }\n.hb-progress-mark {\n  position: absolute;\n  top: -3px;\n  width: 2px;\n  height: 14px;\n  margin-left: -1px;\n  border-radius: 1px;\n  background: var(--hb-ink-2);\n  opacity: 0.55;\n  pointer-events: none;\n}\n.hb-progress-mark-labels { position: relative; height: 15px; margin-top: 6px; }\n.hb-progress-mark-labels span {\n  position: absolute;\n  transform: translateX(-50%);\n  max-width: 45%;\n  overflow: hidden;\n  font-size: 11px;\n  line-height: 15px;\n  font-weight: 500;\n  color: var(--hb-muted);\n  white-space: nowrap;\n  text-overflow: ellipsis;\n}\n\n/* Parts of one track: each starts where the last ended, cut apart by a hairline of the panel behind them. The track\n   under them stays neutral, so the part that is still empty never reads as another green stage. */\n.hb-progress-track-parts { background: var(--hb-well); }\n.hb-progress-seg { position: absolute; top: 0; bottom: 0; }\n.hb-progress-seg + .hb-progress-seg { border-left: 2px solid var(--hb-surface); }\n.hb-progress-seg-good { background: var(--hb-good); }\n.hb-progress-seg-warn { background: var(--hb-warn); }\n.hb-progress-seg-bad { background: var(--hb-bad); }\n.hb-progress-dot-good { background: var(--hb-good); }\n.hb-progress-dot-warn { background: var(--hb-warn); }\n.hb-progress-dot-bad { background: var(--hb-bad); }\n\n/* Ring and gauge: one stroked path, the toned part drawn over the track, the figure in the middle. */\n.hb-progress-ring { position: relative; width: 132px; margin: 10px auto 2px; }\n.hb-progress-ring svg { display: block; width: 100%; height: auto; overflow: visible; }\n.hb-progress-ring-track {\n  fill: none;\n  stroke: color-mix(in srgb, var(--hb-tone) 20%, transparent);\n  stroke-width: 10;\n  stroke-linecap: round;\n}\n.hb-progress-ring-fill { fill: none; stroke: var(--hb-tone); stroke-width: 10; }\n.hb-progress-ring-good { stroke: var(--hb-good); }\n.hb-progress-ring-warn { stroke: var(--hb-warn); }\n.hb-progress-ring-bad { stroke: var(--hb-bad); }\n/* A tick across the ring, in the same ink as the bar's mark, so it reads on a pale and on a dark card. */\n.hb-progress-ring-mark { stroke: var(--hb-ink-2); stroke-width: 3; stroke-linecap: round; opacity: 0.55; }\n.hb-progress-ring-pct {\n  position: absolute;\n  inset: 0;\n  display: grid;\n  place-items: center;\n  font-size: 20px;\n  font-weight: 700;\n  letter-spacing: -0.01em;\n  color: var(--hb-ink);\n  font-variant-numeric: tabular-nums;\n}\n.hb-progress-ring-dash .hb-progress-ring-pct { padding-bottom: 12px; }\n\n@media (prefers-reduced-motion: reduce) {\n  .hb-progress-fill { animation: none; }\n}\n";
 
+// src/blocks/phases/phases.css
+var phases_default = `/* Phases: a path of step nodes, joined by connectors, each node wearing its state's mark and word.
+   Wide: one row, the "You are here" marker in a reserved slot above its node (absolute, so the node row
+   stays level). Below 560px the path folds into a list, same order; the marker rides above its row. */
+.hb-phases { container-type: inline-size; }
+.hb-phase-path { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: row; align-items: stretch; }
+.hb-phase {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding-top: 30px;
+}
+.hb-phase-here {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 26px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  overflow-wrap: anywhere;
+  color: var(--hb-accent-ink);
+}
+.hb-phase-node {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1.5px solid var(--hb-line);
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+}
+/* Connectors run node-edge to node-edge; each li owns its halves, so neighbours meet at the cell edge. */
+.hb-phase-line { position: absolute; top: 43px; height: 2px; background: var(--hb-line); }
+.hb-phase-line-before { left: 0; width: calc(50% - 15px); }
+.hb-phase-line-after { left: calc(50% + 15px); width: calc(50% - 15px); }
+.hb-phase-body { min-width: 0; padding-top: 6px; }
+.hb-phase-word { font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; }
+.hb-phase-label { margin-top: 1px; font-size: 13px; line-height: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.hb-phase-date { margin-top: 2px; font-size: 11px; color: var(--hb-muted); overflow-wrap: anywhere; }
+.hb-phase-note {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: var(--hb-ink-2);
+  overflow-wrap: anywhere;
+}
+/* The state reads by mark AND word; colour only backs them up (semantic tokens, never alone). */
+.hb-phase-done .hb-phase-node { color: var(--hb-good); border-color: color-mix(in srgb, var(--hb-good) 40%, transparent); background: color-mix(in srgb, var(--hb-good) 12%, transparent); }
+.hb-phase-done .hb-phase-word { color: var(--hb-good); }
+.hb-phase-doing .hb-phase-node { color: var(--hb-accent-ink); border-color: var(--hb-accent); background: var(--hb-accent-soft); }
+.hb-phase-doing .hb-phase-word { color: var(--hb-accent-ink); }
+.hb-phase-next .hb-phase-node { color: var(--hb-muted); }
+.hb-phase-next .hb-phase-word { color: var(--hb-muted); }
+.hb-phase-waiting .hb-phase-node { color: var(--hb-warn); border-color: color-mix(in srgb, var(--hb-warn) 45%, transparent); background: color-mix(in srgb, var(--hb-warn) 12%, transparent); }
+.hb-phase-waiting .hb-phase-word { color: var(--hb-warn); }
+.hb-phase-blocked .hb-phase-node { color: var(--hb-bad); border-color: color-mix(in srgb, var(--hb-bad) 45%, transparent); background: color-mix(in srgb, var(--hb-bad) 12%, transparent); }
+.hb-phase-blocked .hb-phase-word { color: var(--hb-bad); }
+/* The fold is asked in the block's own box: below 560px the path becomes a list. A container query reads the
+   container's CONTENT box, and the card pads 16px each side plus a 1px border each, so the rule subtracts
+   34 \u2014 a block laid out exactly 560px wide is the last one that still rides the row (measured in
+   tests/test_phases_chrome.py: 560 horizontal, 559 folded). */
+@container (width < calc(560px - 34px)) {
+  .hb-phase-path { flex-direction: column; }
+  .hb-phase {
+    flex-direction: row;
+    align-items: stretch;
+    text-align: left;
+    padding-top: 30px;
+    column-gap: 10px;
+    row-gap: 0;
+  }
+  .hb-phase-here { justify-content: flex-start; }
+  .hb-phase-node { align-self: flex-start; }
+  .hb-phase-body { flex: 1 1 auto; padding-top: 0; padding-bottom: 14px; }
+  .hb-phase-line-before { display: none; }
+  .hb-phase-line-after {
+    top: 58px;
+    left: 13px;
+    width: 2px;
+    height: auto;
+    bottom: -30px;
+  }
+  .hb-phase:last-child .hb-phase-line-after { display: none; }
+  .hb-phase:last-child .hb-phase-body { padding-bottom: 0; }
+}
+`;
+
 // src/blocks/streak/streak.css
 var streak_default = "/* Streak */\n.hb-streak { padding: 0; overflow: hidden; }\n.hb-streak-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; }\n.hb-streak-label {\n  font-size: 12px;\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--hb-accent-ink);\n}\n.hb-streak-count {\n  font-size: 32px;\n  line-height: 38px;\n  font-weight: 800;\n  letter-spacing: -0.03em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-streak-count span { text-transform: capitalize; }\n.hb-streak-medal {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 56px;\n  height: 56px;\n  margin-left: auto;\n  border-radius: 999px;\n  color: #fff;\n  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--hb-chart-2) 45%, #fff), var(--hb-chart-2) 55%,\n    color-mix(in srgb, var(--hb-chart-2) 75%, #000));\n  box-shadow: 0 8px 20px -8px color-mix(in srgb, var(--hb-chart-2) 70%, transparent);\n}\n.hb-streak-week { display: grid; padding: 12px 8px; border-top: 1px solid var(--hb-line); }\n.hb-streak-day { display: flex; flex-direction: column; align-items: center; gap: 6px; }\n.hb-streak-day-label { font-size: 12.5px; color: var(--hb-muted); }\n.hb-streak-done {\n  display: grid;\n  place-items: center;\n  width: 32px;\n  height: 32px;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n}\n.hb-streak-date {\n  display: grid;\n  place-items: center;\n  width: 32px;\n  height: 32px;\n  font-size: 16px;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-streak-dot { width: 4px; height: 4px; border-radius: 999px; }\n.hb-streak-today .hb-streak-day-label, .hb-streak-today .hb-streak-date { font-weight: 700; color: var(--hb-ink); }\n.hb-streak-today .hb-streak-dot { background: var(--hb-ink-2); }\n";
 
 // src/blocks/actions/actions.css
-var actions_default = "/* A row of pill buttons (the pills themselves are in styles/shared.css). */\n.hb-actions { display: flex; flex-wrap: wrap; gap: 8px; }\n";
+var actions_default = "/* A row of pill buttons (the pills themselves are in styles/shared.css). */\n.hb-actions { display: flex; flex-wrap: wrap; gap: 8px; }\n.hb-actions .hb-note { align-self: center; font-size: 12px; opacity: 0.75; }\n";
 
 // src/blocks/tiles/tiles.css
-var tiles_default = "/* Tiles: cover cards. Every card keeps the cover shape \u2014 its height comes from its aspect-ratio, never from the\n   text, so rows stay even however long a reason is. The reason reads in up to three lines (the reader cuts it to\n   about 120 characters between words), in full white with a shadow, and the photo stays bright: only the caption\n   block darkens behind the text, there is no overlay over the whole card. */\n.hb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }\n.hb-tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1.05;\n  margin: 0;\n  padding: 0;\n  overflow: hidden;\n  border: 0;\n  border-radius: 20px;\n  color: #fff;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: transform 0.15s var(--hb-ease-out);\n}\n.hb-tile:hover { transform: translateY(-1px); }\n.hb-tile:active { transform: scale(0.98); }\n.hb-tile:disabled { cursor: default; transform: none; }\n.hb-tile-static { cursor: default; }\n.hb-tile-static:hover,\n.hb-tile-static:active { transform: none; }\n.hb-tile:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\n.hb-tile-icon {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.22);\n  backdrop-filter: blur(8px);\n}\n/* The scrim is localized: it is the caption block's own background, so it fades in over the text and nowhere\n   else \u2014 the photo above the caption keeps its full brightness. It is already dark by the title (the top third of\n   the fade does most of the work), so a title over snow or sky reads as well as the lines under it. */\n.hb-tile-text {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 30px 12px 12px 14px;\n  background: linear-gradient(180deg, rgba(12, 8, 24, 0) 0%, rgba(12, 8, 24, 0.46) 34%, rgba(12, 8, 24, 0.72) 100%);\n}\n.hb-tile-title { font-size: 15.5px; line-height: 20px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }\n.hb-tile-subtitle {\n  display: -webkit-box;\n  -webkit-line-clamp: 3;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 12.5px;\n  line-height: 16px;\n  color: #fff;\n  text-shadow: 0 1px 2px rgba(12, 8, 24, 0.55);\n}\n@media (prefers-reduced-motion: reduce) {\n  .hb-tile { transition: none; }\n}\n";
+var tiles_default = "/* Tiles: cover cards. Every card keeps the cover shape \u2014 its height comes from its aspect-ratio, never from the\n   text, so rows stay even however long a reason is. The reason reads in up to three lines (the reader cuts it to\n   about 120 characters between words), in full white with a shadow. The installed full-bleed scrim (live parity:\n   the bottom-weighted fade over the whole photo) sits under the caption, whose own localized darkening keeps the\n   at-a-glance reason legible. */\n.hb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }\n.hb-tile {\n  position: relative;\n  display: block;\n  aspect-ratio: 1 / 1.05;\n  margin: 0;\n  padding: 0;\n  overflow: hidden;\n  border: 0;\n  border-radius: 20px;\n  color: #fff;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  transition: transform 0.15s var(--hb-ease-out);\n}\n.hb-tile:hover { transform: translateY(-1px); }\n.hb-tile:active { transform: scale(0.98); }\n.hb-tile:disabled { cursor: default; transform: none; }\n.hb-tile-static { cursor: default; }\n.hb-tile-static:hover,\n.hb-tile-static:active { transform: none; }\n.hb-tile:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }\n/* The installed scrim, verbatim (live parity): a bottom-weighted full-bleed fade \u2014 clear over the photo's top,\n   deep under the caption \u2014 exactly the rule the live bundle carried. */\n.hb-tile-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, rgba(12, 8, 24, 0.5) 65%, rgba(12, 8, 24, 0.88) 100%); }\n.hb-tile-icon {\n  position: absolute;\n  top: 12px;\n  left: 12px;\n  display: grid;\n  place-items: center;\n  width: 36px;\n  height: 36px;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 12px;\n  background: rgba(255, 255, 255, 0.22);\n  backdrop-filter: blur(8px);\n}\n/* The scrim pair: the installed full-bleed fade (.hb-tile-shade, live parity) sits over the photo, and the\n   caption block darkens behind the text on top of it \u2014 so a three-line reason reads at a glance even on a\n   bright sky, and the title is already covered by the shade's lower half. */\n.hb-tile-text {\n  position: absolute;\n  left: 0;\n  right: 0;\n  bottom: 0;\n  display: flex;\n  flex-direction: column;\n  gap: 3px;\n  padding: 30px 12px 12px 14px;\n  background: linear-gradient(180deg, rgba(12, 8, 24, 0) 0%, rgba(12, 8, 24, 0.46) 34%, rgba(12, 8, 24, 0.72) 100%);\n}\n.hb-tile-title { font-size: 15.5px; line-height: 20px; font-weight: 700; letter-spacing: -0.01em; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }\n.hb-tile-subtitle {\n  display: -webkit-box;\n  -webkit-line-clamp: 3;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 12.5px;\n  line-height: 16px;\n  color: #fff;\n  text-shadow: 0 1px 2px rgba(12, 8, 24, 0.55);\n}\n@media (prefers-reduced-motion: reduce) {\n  .hb-tile { transition: none; }\n}\n";
 
 // src/blocks/checklist/checklist.css
 var checklist_default = '/* Checklist */\n.hb-checklist { display: flex; flex-direction: column; }\n.hb-checklist-head { display: flex; align-items: baseline; gap: 8px; }\n.hb-checklist-head .hb-card-title { flex: 1; min-width: 0; }\n.hb-checklist-count {\n  margin-left: auto;\n  font-size: 12.5px;\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-checklist-count-done { color: var(--hb-good); }\n.hb-checklist-track { display: block; height: 6px; margin: 8px 0 4px; overflow: hidden; border-radius: 999px; background: var(--hb-well); }\n.hb-checklist-fill { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--hb-good); transform-origin: left; transition: transform 0.3s var(--hb-ease-out); }\n.hb-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }\n.hb-checklist-compact { display: flex; gap: 4px; margin: 8px 0 4px; }\n.hb-check-seg {\n  flex: 1 1 0; min-width: 8px; height: 18px; padding: 0; border: 1px solid var(--hb-line-strong);\n  border-radius: 5px; background: var(--hb-well); cursor: pointer; transition: background 0.15s, border-color 0.15s;\n}\n.hb-check-seg.hb-check-active { border-color: var(--hb-accent); background: var(--hb-accent-soft); }\n.hb-check-seg.hb-check-blocked { border-color: var(--hb-warn); background: color-mix(in srgb, var(--hb-warn) 22%, transparent); }\n.hb-check-seg.hb-check-skipped { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-seg.hb-check-on { border-color: var(--hb-good); background: var(--hb-good); }\n.hb-check-seg.hb-check-pointer { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-check-seg:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-checklist-group-label { padding: 10px 0 2px; font-size: 12px; font-weight: 700; color: var(--hb-muted); }\n.hb-check {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  margin: 0;\n  padding: 7px 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n.hb-check:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 8px; }\n.hb-check-mark {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 22px;\n  height: 22px;\n  margin-top: 0.5px;\n  border: 2px solid var(--hb-line-strong);\n  border-radius: 999px;\n  color: var(--hb-muted);\n  font-size: 11px;\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  transition: background 0.15s, border-color 0.15s;\n}\n/* The state is a shape on the same 22px mark, so no icon has to carry it: a dot for the item being worked on, a bar\n   for one that cannot move, a dashed ring for one dropped on purpose. */\n.hb-check-mark::after { content: ""; display: block; border-radius: 999px; }\n.hb-check-active .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-active .hb-check-mark::after { width: 8px; height: 8px; background: var(--hb-accent); }\n.hb-check-blocked .hb-check-mark { border-color: var(--hb-warn); }\n.hb-check-blocked .hb-check-mark::after { width: 10px; height: 2px; background: var(--hb-warn); }\n.hb-check-skipped .hb-check-mark { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-pointer .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-on .hb-check-mark { border-color: var(--hb-good); background: var(--hb-good); color: var(--hb-surface); }\n.hb-check-text { flex: 1; min-width: 0; font-size: 14.5px; line-height: 21px; transition: color 0.15s; }\n.hb-check-line { display: flex; align-items: baseline; gap: 8px; }\n.hb-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.hb-check-state { flex: none; font-size: 11.5px; font-weight: 600; color: var(--hb-muted); white-space: nowrap; }\n.hb-check-blocked .hb-check-state { color: var(--hb-warn); }\n.hb-check-owner { flex: none; font-size: 11.5px; color: var(--hb-muted); white-space: nowrap; }\n.hb-check-note { display: block; margin-top: 2px; font-size: 12px; line-height: 18px; color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-check-source { display: block; margin-top: 1px; font-size: 11px; color: var(--hb-muted); }\n.hb-check-on .hb-check-text { color: var(--hb-muted); }\n.hb-check-on .hb-check-label { text-decoration: line-through; text-decoration-thickness: 1px; }\n@media (prefers-reduced-motion: reduce) {\n  .hb-checklist-fill, .hb-check-mark, .hb-check-text, .hb-check-seg { transition: none; }\n}\n';
@@ -13570,6 +15274,7 @@ var STYLE_PARTS = [
   steps_default,
   layers_default,
   progress_default,
+  phases_default,
   streak_default,
   actions_default,
   tiles_default,
@@ -13589,7 +15294,7 @@ var STYLE_PARTS = [
 var styles_default = STYLE_PARTS.join("\n");
 
 // src/plugin.tsx
-import { jsx as jsx73 } from "react/jsx-runtime";
+import { jsx as jsx75 } from "react/jsx-runtime";
 var ID4 = "hermes-genui";
 var STYLE_ID = "hermes-genui-css";
 function injectStyles() {
@@ -13608,20 +15313,33 @@ var plugin_default = {
     injectStyles();
     const load = (blockId) => ctx.rest(`/blocks/${blockId}`);
     const rest = (path, init) => ctx.rest(path, init);
+    const projectHomes = projectHomeActions(host, rest);
     const sendIn = (sessionId) => (text, opts) => composerActions(host?.composer, sessionId).send(text, opts);
     const fillIn = (sessionId) => (text) => composerActions(host?.composer, sessionId).fill(text);
+    const sendOutside = (text, opts) => opts?.projectId ? projectHomes.send(text, opts) : newChatActions(host).send(text);
+    const fillOutside = (text) => newChatActions(host).fill(text);
+    const openChat = (target) => projectHomes.open(target);
     ctx.register({
       id: "hermes-genui-tag",
       area: TRANSCRIPT_DIRECTIVE_AREA,
       data: {
         name: "blocks",
-        render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx73(
-          BlockActions.Provider,
-          {
-            value: { send: sendIn(sessionId), fill: fillIn(sessionId), rest, blockId: attrs?.id, sessionScope: sessionId },
-            children: /* @__PURE__ */ jsx73(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load })
-          }
-        )
+        render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx75(BlockActions.Provider, { value: {
+          send: sendIn(sessionId),
+          fill: fillIn(sessionId),
+          open: openChat,
+          outside: { send: sendOutside, fill: fillOutside },
+          rest,
+          blockId: attrs?.id,
+          sessionScope: sessionId
+        }, children: /* @__PURE__ */ jsx75(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load }) })
+      }
+    });
+    ctx.register({
+      id: "hermes-genui-shelf",
+      area: CHAT_EMPTY_AREA,
+      data: {
+        render: () => /* @__PURE__ */ jsx75(BlockActions.Provider, { value: { send: sendIn(), fill: fillIn(), rest }, children: /* @__PURE__ */ jsx75(LibraryEntry, {}) })
       }
     });
     const open = (text) => openAndFill(text, host ?? {});

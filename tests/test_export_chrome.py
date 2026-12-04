@@ -640,7 +640,11 @@ def hover_js(cdp: CDP, expr: str) -> None:
 
 
 def rest_calls(cdp: CDP) -> list:
-    return json.loads(cdp.js("JSON.stringify(window.__rest)"))
+    # Live parity: the installed host chrome (Library, restored on this branch) reads GET /library
+    # once at mount to know its pressed state — host chrome state, not block data. Its request
+    # budget is owned and pinned by test_library_chrome.py's __net witness, exactly as the
+    # installed-era copy of this file documented. The budgets asserted here are about the BOARD door.
+    return [r for r in json.loads(cdp.js("JSON.stringify(window.__rest)")) if not str(r).startswith("/library")]
 
 
 DIAG = (
@@ -1003,16 +1007,21 @@ def bars_in_png(data: bytes, m: dict) -> dict:
 
 
 class TestExportFullScreen:
-    def test_full_screen_draws_no_export_controls_and_they_return_inline(self):
+    def test_full_screen_keeps_the_controls_and_moves_them_into_the_dialog(self):
+        # Live parity (installed): full screen does NOT hide export — the menu moves beside the
+        # dialog's close control (.hb-export-dialog) and returns to the corners on Escape.
         js = bundle()
         with chrome_export_page(BOARD, js) as (cdp, _downloads):
             assert wait_js(cdp, "document.querySelectorAll('.hb-export-btn').length > 0")
             click_until(cdp, "document.querySelector('.hb-expand').getBoundingClientRect()",
                         "!!document.querySelector('.hb-board-overlay')", scroll=".hb-expand")
-            assert cdp.js("document.querySelectorAll('.hb-export-btn, .hb-export').length") == 0
+            assert cdp.js("!!document.querySelector('.hb-board-overlay .hb-export.hb-export-dialog')"), \
+                "the installed chrome puts the menu inside the dialog"
+            assert cdp.js("document.querySelectorAll('.hb-export-btn').length") > 0
             cdp.key("Escape", "Escape", 27)
             assert wait_js(cdp, "!document.querySelector('.hb-board-overlay')")
             assert wait_js(cdp, "document.querySelectorAll('.hb-export-btn').length > 0")
+            assert not cdp.js("!!document.querySelector('.hb-export-dialog')")
 
 
 class TestPngSnapshotTiming:
@@ -1701,8 +1710,9 @@ STACK_JS = """(() => {
   const expand = document.querySelector('.hb-expand');
   const menu = document.querySelector('.hb-tag > .hb-export');
   const corners = [...document.querySelectorAll('.hb-export-btn')].map(r);
-  const blocks = [...document.querySelectorAll('.hb-blocks > .hb-slot > *')]
-    .filter((e) => e.matches('.hb-table-card, figure.hb-chart')).map(r);
+  // The stack fixture is three top-level exportable blocks; the installed Round-4 roots stand between the
+  // slots and the cards, so the block boxes are found by class, in draw order, exactly where corners pair.
+  const blocks = [...document.querySelectorAll('.hb-blocks .hb-table-card, .hb-blocks figure.hb-chart')].map(r);
   const pop = document.querySelector('.hb-export-menu');
   return JSON.stringify({ expand: r(expand), menu: r(menu), corners, blocks,
     pop: pop ? r(pop) : null, tag: r(tag),

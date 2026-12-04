@@ -29,6 +29,8 @@ flow: Boxes joined by arrows, holding chips of what's in them. Use for: Explaine
 Example: {"type":"flow","id":"tf","nodes":[{"id":"tok","label":"Tokens","holds":["The","cat"]},{"id":"attn","label":"Attention"},{"id":"out","label":"Next word"}],"groups":[{"label":"Repeated","nodes":["attn"],"count":6}]}
 steps: A walkthrough with Back / Next. Use for: After a flow: each step lights its node and changes the stage. Fields: title. for: a flow id. items 2-12: [{title, text ≤600, node, image, holds: {node id: chips}, send: true (packet from the last lit node), tick: 1-20 (rerun its group)}].
 Example: {"type":"steps","for":"tf","items":[{"title":"Split","text":"Into **tokens**.","node":"tok"},{"title":"Mix","node":"attn","send":true,"holds":{"attn":["mixed"]}}]}
+phases: A project's steps as a path, with a you-are-here mark. Use for: a project's steps as a path: what's done, what's happening, what's next Fields: title (optional ≤80). steps 2-16: [{label ≤40, state: done|doing|next|waiting|blocked, note ≤140 (optional), date ≤20 (optional)}]. here (optional): a step's label or its 0-based number, the 'you are here' marker; unset marks the first doing step.
+Example: {"type":"phases","title":"Website rebuild","steps":[{"label":"Audit","state":"done","date":"2026-11-03"},{"label":"Build","state":"doing","note":"Forms ported, CMS left"},{"label":"Content","state":"next"},{"label":"Launch","state":"waiting","note":"Awaiting DNS owner"}],"here":"Build"}
 layers: Slabs in light 3D, bottom first; Next pulls one out with its note. Use for: A stack of layers or levels (network, model, atmosphere). Fields: title. caption. layers 2-12: [{id, label ≤24, tone: blue | amber | green | violet | accent | grey, note ≤280}].
 Example: {"type":"layers","title":"Network stack","layers":[{"id":"ip","label":"Internet","tone":"blue","note":"Routes packets."},{"id":"app","label":"Application","tone":"green"}]}
 actions: Up to 3 buttons that send a message. Use for: An obvious next step. Fields: items: [{label, run: the message}].
@@ -67,7 +69,7 @@ grid: 2-6 small blocks in two columns. Use for: Stats, photos or bars. Fields: c
 Example: {"type":"grid","children":[{"type":"bar","label":"Food","value":7200,"max":8000,"unit":"₹"},{"type":"bar","label":"Packed","value":6,"max":9}]}
 columns: 2-3 big blocks side by side; they stack when narrow. Use for: Dashboards: a chart beside a table. Fields: children: 2-3 blocks (no section or columns).
 Example: {"type":"columns","children":[{"type":"chart","kind":"bar","title":"Revenue, $B","x":["Q1","Q2"],"series":[{"name":"Revenue","data":[90.2,102.3]}]},{"type":"table","columns":["Quarter","Margin"],"rows":[["Q2","34%"]]}]}
-tabs: 2-6 labelled tabs. Top level only. Use for: A view per profile, stock or scenario. Fields: tabs: [{label (≤30 chars), children: any blocks but tabs}].
+tabs: 2-6 labelled tabs, or a rail of 2-20 panes. Top level only. Use for: A view per profile, stock or scenario; style rail for more than 6 views, e.g. a portfolio with one pane per project. Fields: tabs: [{label (≤30 chars), children: any blocks but tabs}]. style: "rail" (optional).
 Example: {"type":"tabs","tabs":[{"label":"Rent","children":[{"type":"stat","label":"Monthly","value":45000,"unit":"₹"}]},{"label":"Buy","children":[{"type":"stat","label":"EMI","value":52000,"unit":"₹"}]}]}
 include: A tool's board (market_history, find_photos), placed by its id. Use for: Dashboards around a tool's board. Fields: id from the tool's tag.
 Example: {"type":"include","id":"7f3a09bc"}

@@ -168,7 +168,7 @@ export function StructuredTable({ caption, columns, rows, filterable, page, aggr
       </table>
       {(searching || pages > 1 || interactive) && (
         <div className="hb-table-tools">
-          {searching && <input type="search" value={query} placeholder="Filter rows" aria-label="Filter rows"
+          {searching && <input type="search" className="hb-table-filter" value={query} placeholder="Filter rows" aria-label="Filter rows"
             onChange={(e) => { setQuery(e.target.value); setAt(1); }} />}
           {interactive && (
             <button
@@ -197,7 +197,7 @@ export function StructuredTable({ caption, columns, rows, filterable, page, aggr
         </div>
       )}
       {interactive && (
-        <div className="hb-table-status" role="status" aria-live="polite">
+        <div className="hb-table-status hb-table-sent" role="status" aria-live="polite">
           {answer && answer.text === message ? SENT_WORDS[answer.where] : ""}
         </div>
       )}

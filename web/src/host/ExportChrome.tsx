@@ -30,7 +30,7 @@ import type { ChartSpec } from "../blocks/chart/chartData";
 import type { TableBlock } from "../blocks/table/read";
 import { chartFileBase, chartPng, fileBase, jsonFile, markdownFile, saveBlob, tableCsvBlob } from "../lib/export";
 import { BlockActions } from "./actions";
-import { getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
+import { drawnBlock, getSlotStatus, setSlotStatus, settleSlots, type SlotDraw } from "../core/slotDraw";
 
 /** One exportable block as the walk found it: its data, its drawn element, and where its corner sits (host px). */
 type Candidate = { block: Block; root: HTMLElement; kind: "chart" | "table"; name: string; left: number; top: number };
@@ -44,8 +44,9 @@ export type ExportBind = {
 
 export type ExportChrome = {
   bind: ExportBind;                 // pointer/focus lighting, on the tag as before
-  menu: ReactNode;                  // the board menu: the tag's own corner control
-  layer: ReactNode;                 // the per-block corner layer: a child of the tag, never of .hb-blocks
+  menu: ReactNode;                  // the board menu: the tag's chrome row at rest
+  dialogMenu: ReactNode;            // …and the dialog's corner while expanded (only one of the two is drawn)
+  layer: ReactNode;                 // the per-block corner layer: a child of the board host, never of .hb-blocks
 };
 
 /** The walk's container kinds, in the shape the READER guarantees (layout/read.ts flattens what it cannot draw). */
@@ -95,8 +96,13 @@ export function useExportChrome(args: {
   blocks: Block[]; stored: unknown;
   boardId: string | undefined; drawnVersion: number | null;
   getBoard: () => HTMLElement | null; getHost: () => HTMLElement | null;
+  /** Live parity (installed bundle): the export pair stays with the board inside the expanded dialog — the
+   *  menu moves to the dialog's own corner beside the close control, and the corner layer rides inside the
+   *  dialog host (BlockTag passes getHost switching to the dialog box). Only one of menu/dialogMenu is ever
+   *  drawn; the focus trap finds the controls because they are inside the dialog element itself. */
+  expanded?: boolean;
 }): ExportChrome {
-  const { blocks, stored, boardId, drawnVersion, getBoard, getHost } = args;
+  const { blocks, stored, boardId, drawnVersion, getBoard, getHost, expanded = false } = args;
   const actions = useContext(BlockActions);
   const [found, setFound] = useState<Candidate[]>([]);
   const foundRef = useRef<Candidate[]>([]);          // the last pairing, so a re-scan that changes nothing changes nothing
@@ -160,9 +166,12 @@ export function useExportChrome(args: {
     // The three slotless lists — top level, section bodies, tab panels — expose one identity slot per child:
     // pair each block with the element its slot holds (skipped when nothing drew; the whole list stays
     // provisional while any slot is still loading). This is the cell mechanism, extended — see core/drawSlot.tsx.
+    // Live parity (Round-4 placement): the slot holds the block's stable .hb-place root — the corner belongs
+    // to the CARD the root names, not to a bare root that generates no box (the installed scan had exactly
+    // this unwrap; it also reaches inside a PLACED container, whose :scope children live under its wrapper).
     const inspectSlot = (node: Element): SlotDraw<Element> => {
       if (getSlotStatus(node)?.state === "loading") return { state: "loading" };
-      const child = node.firstElementChild;
+      const child = drawnBlock(node);
       const result: SlotDraw<Element> = child ? { state: "ready", value: child } : { state: "skipped" };
       setSlotStatus(node, result.state, "renderer");
       return result;
@@ -211,7 +220,7 @@ export function useExportChrome(args: {
         }
         const cellClass = block.type === "grid" ? ".hb-grid-cell" : block.type === "row" ? ".hb-row-cell" : ".hb-column";
         const cells = [...root.querySelectorAll(`:scope > ${cellClass}`)];
-        walk(container.children ?? [], drawn(cells.map((c) => c.firstElementChild)));   // nulls KEPT: index = slot
+        walk(container.children ?? [], drawn(cells.map((c) => drawnBlock(c))));   // nulls KEPT: index = slot
       });
     };
     walk(blocks, slots(board));
@@ -381,7 +390,7 @@ export function useExportChrome(args: {
   };
 
   const menu = (
-    <button ref={menuButtonRef} type="button" className="hb-export"
+    <button ref={menuButtonRef} type="button" className={expanded ? "hb-export hb-export-dialog" : "hb-export"}
       aria-label="Export board" aria-haspopup="menu"
       aria-expanded={open} onClick={() => { menuEpoch.current += 1; setOpen((o) => !o); setFailed(null); }}>
       <IconDownload />
@@ -428,7 +437,7 @@ export function useExportChrome(args: {
       {popover}
     </>
   );
-  return { bind, menu: whole, layer };
+  return { bind, menu: expanded ? null : whole, dialogMenu: expanded ? whole : null, layer };
 }
 
 /** One quiet glyph for every export control: the arrow into the tray. */

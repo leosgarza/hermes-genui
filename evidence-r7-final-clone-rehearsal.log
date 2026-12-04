@@ -1,0 +1,29 @@
+=== rehearsal against fake $HOME copies of the real live dirs (source: /Users/leocadiogarza) ===
+inventory written: /tmp/genui-rehearse.omwfQN/A-plugins.inv (571 entries: 477 files, 93 dirs, 1 symlinks)
+inventory written: /tmp/genui-rehearse.omwfQN/A-desktop.inv (2 entries: 2 files, 0 dirs, 0 symlinks)
+PASS: A good install: trees swapped by rename; baseline moved complete (symlink+mode proven) and inventoried; journal closed
+PASS: B host freshness: the installed host's own comparison leaves the tree untouched; stale control republishes; repo kept
+PASS: C tampered STAGE: refused before ANY write; both trees byte-unchanged; no backup, no staging
+PASS: D collision: backup names AND staging siblings are claimed fresh; pre-existing dirs untouched
+inventory written: /tmp/genui-rehearse.omwfQN/E-plugins.inv (571 entries: 477 files, 93 dirs, 1 symlinks)
+inventory written: /tmp/genui-rehearse.omwfQN/E-desktop.inv (2 entries: 2 files, 0 dirs, 0 symlinks)
+PASS: E rollback: post-install ADDED file, MODIFIED installed file and CHMOD all kept byte-exact in the printed moved-aside dir; targets restored pristine (inventory-verified)
+PASS: F absence: recorded absent in the journal; rollback restores ABSENCE by moving the installed trees into the kept rolledback dir — zero deletes
+PASS: G-extra (ADDED): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G-deleted (REMOVED): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G-type (TYPE): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G-mode (MODE): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G-noinv (INVENTORY): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G-nostate (STATE): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G-v1 (v2): refused before any change; trees byte-unchanged; no rolledback dir claimed
+PASS: G: extra/deleted/type/mode drift in a baseline, missing INVENTORY, missing STATE, a v1 journal and an inconsistent absent-record ALL refuse before any change — zero tree moves, zero rolledback dirs across the whole sequence
+PASS: H-plugin-swapin: install failed by injection, the auto-revert restored both trees byte-exact, UNDO journaled
+PASS: H1-rollback: on the reverted backup rollback refuses 'nothing left to restore', trees byte-unchanged
+PASS: H-desktop-swapin: install failed by injection, the auto-revert restored both trees byte-exact, UNDO journaled
+PASS: H-journal-state: install failed by injection, the auto-revert restored both trees byte-exact, UNDO journaled
+PASS: H4 absent-baseline seam: both targets back to ABSENT by renames, UNDO journaled, candidate payload kept byte-exact (never deleted)
+inventory written: /tmp/genui-rehearse.omwfQN/I/.hermes/backups/genui-live-CRASH/INVENTORY.plugins-hermes-genui (571 entries: 477 files, 93 dirs, 1 symlinks)
+PASS: I crash recovery: rollback renames the baseline back from the torn journal and leaves the never-displaced tree alone
+PASS: J double rollback: the spent backup refuses 'nothing left to restore' without moving anything
+PASS: K: no rm/rmdir/unlink/-delete and no launchctl/killall/osascript/systemctl in executable lines of either shipped script
+=== rehearsal complete: A B C D E F G H I J K all passed ===

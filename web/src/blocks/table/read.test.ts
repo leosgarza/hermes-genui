@@ -90,11 +90,18 @@ describe("structured table reader", () => {
     for (const word of [false, "true", 1, "yes", null]) expect(read({ interactive: word }).interactive).toBe(false);
     expect(read({}).interactive).toBe(false);
   });
-  it("keeps the word off the legacy form: a legacy table is not made structured by it", () => {
+  it("routes the interactive word to the work surface even on plain columns (live parity)", () => {
+    // The installed bundle draws this shape with a filter row and ticks; four boards in the live store hold
+    // it. The word now selects the structured form, and the plain labels become columns with derived ids.
     const legacy = readBlocksNoted([{ type: "table", interactive: true, columns: ["A"], rows: [["x"]] }]).blocks[0] as any;
-    expect(legacy.structured).toBeUndefined();
-    expect(legacy.interactive).toBeUndefined();
-    expect(legacy.rows).toEqual([["x"]]);
+    expect(legacy.structured).toBe(true);
+    expect(legacy.interactive).toBe(true);
+    expect(legacy.columns.map((c: any) => c.id)).toEqual(["c0"]);
+    expect(legacy.rows[0].cells.c0.text).toBe("x");
+    // a table WITHOUT the word still reads exactly as #41 reads it: plain rows, no structure asked
+    const plainTable = readBlocksNoted([{ type: "table", columns: ["A"], rows: [["x"]] }]).blocks[0] as any;
+    expect(plainTable.structured).toBeUndefined();
+    expect(plainTable.rows).toEqual([["x"]]);
   });
   it("finds a row's cells by the column id as it was written, not only by the normalized one", () => {
     const read = (columns: unknown[], rows: unknown[]) =>
@@ -129,18 +136,20 @@ describe("structured table reader", () => {
     expect(empty.blocks).toEqual([]);
     expect(empty.dropped.map((d) => d.why)).toEqual(["table needs at least one row"]);
   });
-  it("refuses interactive on bare column names, the way the Python check does", () => {
-    const bare = (extra: Record<string, unknown>) => readBlocksNoted([{ type: "table", filterable: true, ...extra }]);
-    const refused = bare({ interactive: true, columns: ["A", "B"], rows: [["1", "2"]] });
-    expect(refused.blocks).toEqual([]);
-    expect(refused.dropped.map((d) => d.why)).toEqual([
-      "interactive needs a column object with an id for every column"]);
-    // without the word the same table reads exactly as #41 reads it
-    const kept = bare({ columns: ["A", "B"], rows: [["1", "2"]] }).blocks[0] as any;
-    expect(kept.structured).toBe(true);
-    expect(kept.columns.map((c: any) => c.label)).toEqual(["A", "B"]);
-    expect(kept.interactive).toBe(false);
-    // a column object with no id is refused for the word too, the checker refuses it as well
+  it("accepts the installed plain-column interactive shape (live parity); broken columns are still refused", () => {
+    const bare = (extra: Record<string, unknown>) => readBlocksNoted([{ type: "table", ...extra }]);
+    // An installed board's shape: plain string columns, rows as cell lists, and the interactive word. The
+    // reader derives positional ids (readStructuredColumns' c0..cN rule) — the tick, the row key and the
+    // message all carry those ids, which is what the newer contract asked typed columns FOR.
+    const legacy = bare({ interactive: true, columns: ["A", "B"], rows: [["1", "2"]] }).blocks[0] as any;
+    expect(legacy.structured).toBe(true);
+    expect(legacy.interactive).toBe(true);
+    expect(legacy.columns.map((c: any) => c.id)).toEqual(["c0", "c1"]);
+    expect(legacy.columns.map((c: any) => c.label)).toEqual(["A", "B"]);
+    // an empty or unreadable column name is NOT the installed shape: it stays refused, the way the
+    // Python check refuses it for fresh writes
+    expect(bare({ interactive: true, columns: ["A", ""], rows: [["1", "2"]] }).blocks).toEqual([]);
+    // a column object with no id stays refused for the word too, the checker refuses it as well
     expect(bare({ interactive: true, columns: [{ label: "A" }], rows: [{ A: "x" }] }).blocks).toEqual([]);
   });
   it("refuses a repeated column id for interactive, the way the Python check does", () => {

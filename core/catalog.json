@@ -449,6 +449,38 @@
    }
   },
   {
+   "kind": "phases",
+   "for": "A project's steps as a path, with a you-are-here mark.",
+   "use_when": "a project's steps as a path: what's done, what's happening, what's next",
+   "fields": "title (optional ≤80). steps 2-16: [{label ≤40, state: done|doing|next|waiting|blocked, note ≤140 (optional), date ≤20 (optional)}]. here (optional): a step's label or its 0-based number, the 'you are here' marker; unset marks the first doing step.",
+   "example": {
+    "type": "phases",
+    "title": "Website rebuild",
+    "steps": [
+     {
+      "label": "Audit",
+      "state": "done",
+      "date": "2026-11-03"
+     },
+     {
+      "label": "Build",
+      "state": "doing",
+      "note": "Forms ported, CMS left"
+     },
+     {
+      "label": "Content",
+      "state": "next"
+     },
+     {
+      "label": "Launch",
+      "state": "waiting",
+      "note": "Awaiting DNS owner"
+     }
+    ],
+    "here": "Build"
+   }
+  },
+  {
    "kind": "layers",
    "for": "Slabs in light 3D, bottom first; Next pulls one out with its note.",
    "use_when": "A stack of layers or levels (network, model, atmosphere).",
@@ -1008,9 +1040,9 @@
   {
    "kind": "tabs",
    "group": "container",
-   "for": "2-6 labelled tabs. Top level only.",
-   "use_when": "A view per profile, stock or scenario.",
-   "fields": "tabs: [{label (≤30 chars), children: any blocks but tabs}].",
+   "for": "2-6 labelled tabs, or a rail of 2-20 panes. Top level only.",
+   "use_when": "A view per profile, stock or scenario; style rail for more than 6 views, e.g. a portfolio with one pane per project.",
+   "fields": "tabs: [{label (≤30 chars), children: any blocks but tabs}]. style: \"rail\" (optional).",
    "example": {
     "type": "tabs",
     "tabs": [

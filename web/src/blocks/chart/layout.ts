@@ -68,6 +68,14 @@ const unitOf = (spec: ChartSpec, s: ChartSeries) => s.unit ?? spec.unit;
  *   5 bars at 600px → 96px slots centred, values on top;  53 weekly points → about every 7th x label;
  *   two lines from 0% to 18.5% and -4.2% → gridlines at -10%, 0%, 10%, 20%
  */
+/** The x labels as numbers, when every one of them is: a scatter with numeric labels places its dots by
+ *  VALUE, so a repeated x draws its points at one pixel (and the cluster cycle exists for exactly that). */
+function numericX(x: (string | number)[]): number[] | null {
+  if (!x.length || x.some((v) => String(v).trim() === "")) return null;
+  const vals = x.map((v) => (typeof v === "number" ? v : Number(String(v).trim())));
+  return vals.some((v) => !Number.isFinite(v)) ? null : vals;
+}
+
 export function xyLayout(spec: ChartSpec, width: number, scales: { left: Scale; right: Scale | null }): XYLayout {
   const n = spec.x.length;
   const slotted = spec.type === "bar" || spec.type === "stacked" || spec.type === "combo"
@@ -86,11 +94,16 @@ export function xyLayout(spec: ChartSpec, width: number, scales: { left: Scale; 
   const right = width - (endRoom || (slotted ? 4 : SIDE));
   const plotWidth = right - left;
 
+  const xValues = spec.type === "scatter" ? numericX(spec.x) : null;  // a scatter on numbers places dots by value
+  const xLo = xValues ? Math.min(...xValues) : 0;
+  const xHi = xValues ? Math.max(...xValues) : 1;
   const perSlot = spec.type === "bar" ? spec.series.length : 1;
   const columns = columnLayout(plotWidth, n, perSlot);
   const xAt = (i: number) => slotted
     ? left + columns.start + columns.slot * (i + 0.5)
-    : left + (n === 1 ? plotWidth / 2 : (plotWidth * i) / (n - 1));
+    : xValues
+      ? left + (n === 1 || xHi === xLo ? plotWidth / 2 : (plotWidth * (xValues[i] - xLo)) / (xHi - xLo))
+      : left + (n === 1 ? plotWidth / 2 : (plotWidth * i) / (n - 1));
   const step = slotted ? columns.slot : n > 1 ? plotWidth / (n - 1) : 0;
 
   const valueLabels = (spec.type === "bar" || spec.type === "histogram") && n * perSlot <= MAX_VALUE_LABELS

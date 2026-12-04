@@ -2,6 +2,93 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org).
 
+## Fork additions (leosgarza)
+
+Everything below is this fork's own record, kept on top of upstream's 0.4.0. Much of it was offered upstream
+and now ships inside 0.4.0 (placement, the block guide, the interactive table, the smaller-model fixes); the
+fork's fuller detail stays here. What is NOT upstream: a board's buttons working outside a chat.
+
+### A board's buttons work outside a chat
+
+- **A board shown outside a chat (a page such as Mission Control) now acts.** Its buttons, "Go deeper", "What's
+  next?", tasks, follow-ups and suggestions used to do nothing there, because they only know the composer of an open
+  chat. Now a tap opens a new chat and drafts the message in it ("In the composer — press Send."); nothing is sent
+  from there. A command or file message is drafted only ("Blocked from sending"). A host without the new-chat API
+  says "No chat here.". Inside a chat the buttons behave exactly as before.
+
+### A board can say where its blocks sit
+
+- **`align`: left | center | right — per block, and as a board default.** `show_blocks` takes `align` and
+  `text_align` beside `blocks`; any block can also ask for its own place. A block that didn't ask takes the
+  board's word; a board that said nothing draws exactly as it did before, byte for byte. A placed block is
+  drawn inside a `.hb-place` box whose auto margin shares out only the space the block left over, so a capped
+  card keeps its cap centered, a hugging table keeps hugging, and a full-width line does not move.
+- **One block's ask belongs to that block.** "Center the verdict" centers the verdict: the menu and the two
+  board words say in plain terms that the call's `align`/`text_align` move the whole board, and a single ask is
+  that block's own word. A block's `align` never becomes a board word — pinned through store, tool and drawing.
+- **`text_align` moves the words, not the box:** inside heading, text, stat and callout only — a drawing that
+  owns a layout (a chart, a table, photos, any container) is never re-typed by the board. The word reads words,
+  never sits cards.
+- **Charts center like everything else.** `.hb-chart` resets its root margin (the host's prose styles give a
+  figure one), and at equal class specificity that reset vetoed the placement ask purely on load order — a
+  chart asked to center sat flush left while a calculator centered fine. The placement rule compounds its two
+  classes, so the ask outranks every block root reset; real Chrome measures the centered chart at symmetric
+  margins (190/190 on the 1100px column).
+- **A placed kpis row moves its cards.** The row is one grid whose auto-fill tracks eat the whole column, so an
+  auto margin on it had no visible effect; under a placement class the empty tracks collapse and the used ones
+  gather center or end at the right, while the box keeps filling its column and the unplaced row parks its cards
+  flush left exactly as shipped.
+- **Nested blocks are placed inside their cells** by the same cascade — row, grid, columns, section, tabs — and
+  a placed block in a cell fills exactly like its unplaced twin (pinned by Chrome twins in
+  `tests/test_layout_alignment.py`). Includes and kept pages take a board's blocks; its words stay with it.
+- The placement words ride the same stored envelope as the living words (a version, links); the text-only half
+  ignores both: on Telegram and the CLI the same boards read the same.
+
+### The block guide stops growing (#42)
+
+- **The model reads a short menu instead of every block's fields.** The `show_blocks` description is now one line per
+  block on what it's for (about 2,500 characters, from about 14,000). A new tool, `block_guide`, returns the fields
+  and example of the blocks the model is about to draw. A new block adds one menu line; a new field costs only its
+  own block, when that block is drawn.
+- **Measured on the eval prompts** (boards that reached the reply, of 34): Gemma 4 31B 17 → 28, Qwen3.6 35B 32 →
+  30–31 (within run-to-run noise), DeepSeek V4.1 Flash 34 → 34, with about half the prompt tokens on every model.
+- **Helps smaller models finish:** a drawn board's answer says not to draw it again, `block_guide` ends with the next
+  step and lists the allowed icons, and a reply that lost its board's tag gets it back.
+- `HERMES_GENUI_GUIDE=full` brings back the full guide in the description, as a fallback.
+
+### Tick rows, then send them: an interactive table
+
+- **`interactive: true` on a structured table turns it into a work surface.** The table keeps the search row it
+  already has (one filter system, not a second one), gains a tick on each row, and gains one button whose label is
+  the state: "Select" while nothing is ticked, "Send" once something is. A tap sends the
+  ticked rows into the chat as one message, in table order, with the column labels named once so the chat knows
+  what each value means.
+- **A tick belongs to the row's data, not to a seat.** It rides filtering and paging, survives a refresh that
+  keeps the data, and is discarded when the data goes, so a tick can never re-arm a send for a row the reader no
+  longer holds. Identical rows tick together: the same data is one selection.
+- **The word after a tap is the host's own, and waits for it.** "Sent to chat.", "In the composer. Press Send.",
+  "In the composer. Blocked from sending.", "Send failed. Nothing was kept.", "No chat here." A pick that starts
+  like a command or carries an `@`-reference is never auto-submitted; it lands in the composer for review. Ticks
+  stay put after a failure, so the tap can be retried, and only the last tap may write the word.
+- **Opting in costs the tick column, not the width of a control.** Measured in real Chrome
+  (`tests/test_table_pick_width.py`): the grid and its rows measure the same as in a card with no controls, the
+  interactive card is its table plus the tick column to half a pixel, and the card measures the same in silence
+  and with its longest answer on it. The answer wraps, so a narrow card grows taller instead of clipping it.
+- The word is documented in the table's catalog fields and in the table example, and it belongs to the structured
+  form: a table with plain column names draws as the plain table it is, and the word is dropped there.
+
+### Fixes
+
+- **Gemma and other small models draw instead of writing a made-up tag.** The drawing rule used to show the tag's
+  shape (`::blocks{id="…"}`), and Gemma 4 copied it into its reply without calling `show_blocks`, so nothing was
+  drawn. The rule now only says to call the tool and paste the tag it returns. On the eval prompts, Gemma 4 12B went
+  from 11 to 20 of 34 passed, and from 20 made-up tags to none.
+- **One broken block no longer blanks the whole board.** Each block draws inside its own error boundary: a block that
+  throws becomes a one-line note ("This part couldn't be drawn."), the rest of the board still draws, and the block
+  and error are logged to the console so the case can be turned into a test.
+- **A refused board says how to fix it.** A block with no `"type"` is told so, with the block its fields point to
+  (`e.g. {"type": "timeline", ...}`); a chart kind used as a type (`"pie"`) points to the chart; and every refusal
+  comes with the refused blocks' fields and example, so a model can fix them in the same turn.
 ## 0.4.0 — boards you keep working on
 
 The biggest release so far, and most of it was built by contributors. Thank you, all of you (see the end).

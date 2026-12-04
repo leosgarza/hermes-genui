@@ -1,7 +1,8 @@
 /* Tiles: cover cards. Every card keeps the cover shape — its height comes from its aspect-ratio, never from the
    text, so rows stay even however long a reason is. The reason reads in up to three lines (the reader cuts it to
-   about 120 characters between words), in full white with a shadow, and the photo stays bright: only the caption
-   block darkens behind the text, there is no overlay over the whole card. */
+   about 120 characters between words), in full white with a shadow. The installed full-bleed scrim (live parity:
+   the bottom-weighted fade over the whole photo) sits under the caption, whose own localized darkening keeps the
+   at-a-glance reason legible. */
 .hb-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .hb-tile {
   position: relative;
@@ -26,6 +27,9 @@
 .hb-tile-static:active { transform: none; }
 .hb-tile:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
 .hb-tile img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* The installed scrim, verbatim (live parity): a bottom-weighted full-bleed fade — clear over the photo's top,
+   deep under the caption — exactly the rule the live bundle carried. */
+.hb-tile-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0) 30%, rgba(12, 8, 24, 0.5) 65%, rgba(12, 8, 24, 0.88) 100%); }
 .hb-tile-icon {
   position: absolute;
   top: 12px;
@@ -39,9 +43,9 @@
   background: rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(8px);
 }
-/* The scrim is localized: it is the caption block's own background, so it fades in over the text and nowhere
-   else — the photo above the caption keeps its full brightness. It is already dark by the title (the top third of
-   the fade does most of the work), so a title over snow or sky reads as well as the lines under it. */
+/* The scrim pair: the installed full-bleed fade (.hb-tile-shade, live parity) sits over the photo, and the
+   caption block darkens behind the text on top of it — so a three-line reason reads at a glance even on a
+   bright sky, and the title is already covered by the shade's lower half. */
 .hb-tile-text {
   position: absolute;
   left: 0;

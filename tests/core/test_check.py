@@ -545,6 +545,83 @@ def test_tabs_sit_at_the_top_level_only():
         "0.tabs.0.children.0: tabs go at the top level only"]
 
 
+# --- the project rail: style "rail" turns a tabs block into 2-20 vertical panes ---------------------
+
+def rail_of(*tabs: dict) -> dict:
+    return {"type": "tabs", "style": "rail", "tabs": list(tabs)}
+
+
+def pane(i: int, *children: dict) -> dict:
+    return {"label": f"P{i}", "children": list(children) or [TEXT]}
+
+
+def test_a_rail_holds_two_to_twenty_panes():
+    assert check_blocks([rail_of(pane(0), pane(1))]) == []
+    assert check_blocks([rail_of(*[pane(i) for i in range(20)])]) == []
+    assert check_blocks([rail_of(pane(0))]) == ["0: tabs needs 2-20 tabs"]
+    assert check_blocks([rail_of(*[pane(i) for i in range(21)])]) == ["0: tabs needs 2-20 tabs"]
+    assert check_blocks([{"type": "tabs", "style": "rail"}]) == ["0: tabs needs 2-20 tabs"]
+
+
+def test_plain_tabs_still_hold_two_to_six_even_beside_a_rail():
+    one, two = pane(0), pane(1)
+    assert check_blocks([tabs_of(*[pane(i) for i in range(7)])]) == ["0: tabs needs 2-6 tabs"]
+    inner = {"type": "tabs", "style": "waterfall", "tabs": [one, two]}
+    assert check_blocks([tabs_of(one, {"label": "Nest", "children": [inner]})]) == [
+        "0.tabs.1.children.0: tabs go at the top level only"]
+
+
+def test_an_unknown_style_draws_as_plain_tabs():
+    # Only the exact word "rail" opens the rail; anything else is ignored, and the plain 2-6 rule stands.
+    seven = [pane(i) for i in range(7)]
+    assert check_blocks([{"type": "tabs", "style": "waterfall", "tabs": seven}]) == ["0: tabs needs 2-6 tabs"]
+    assert check_blocks([{"type": "tabs", "style": 2, "tabs": seven}]) == ["0: tabs needs 2-6 tabs"]
+    assert check_blocks([{"type": "tabs", "style": "RAIL", "tabs": seven}]) == ["0: tabs needs 2-6 tabs"]
+
+
+def test_a_rail_keeps_every_tab_label_and_children_rule():
+    bad = [{"children": [TEXT]}, {"label": "x" * 31, "children": [TEXT]}, {"label": "Empty", "children": []},
+           {"label": "Bad", "children": [{"type": "text"}]}, {"label": "Badge", "children": [TEXT], "badge": 1000}]
+    assert check_blocks([rail_of(pane(0), *bad)]) == [
+        "0.tabs.1: tab needs a label",
+        "0.tabs.2: a tab's label is at most 30 characters",
+        "0.tabs.3: tab needs children",
+        "0.tabs.4.children.0: text needs text",
+        "0.tabs.5: a tab's badge is a whole number from 1 to 999",
+    ]
+
+
+def test_a_rail_sits_at_the_top_level_and_holds_no_tabs_inside():
+    rail = rail_of(pane(0), pane(1))
+    assert check_blocks([{"type": "section", "title": "S", "children": [rail]}]) == [
+        "0.children.0: tabs go at the top level only"]
+    assert check_blocks([tabs_of({"label": "A", "children": [rail]}, pane(1))]) == [
+        "0.tabs.0.children.0: tabs go at the top level only"]
+    assert check_blocks([rail_of(pane(0, rail), pane(1))]) == ["0.tabs.0.children.0: tabs go at the top level only"]
+
+
+def test_nested_blocks_never_counted_the_rail_board_validates_whole():
+    # A rail is ONE top-level block: 16 panes × 4 blocks inside it stays well clear of the 40 cap,
+    # with the plain blocks beside it still counted at the top level only.
+    sixteen = rail_of(*[pane(i, TEXT, TEXT, TEXT, TEXT) for i in range(16)])
+    assert check_blocks([sixteen]) == []
+    assert check_blocks([*([TEXT] * 39), sixteen]) == []
+    assert check_blocks([*([TEXT] * 40), sixteen]) == ["blocks: too many blocks (max 40)"]
+    assert check_blocks([TEXT] * 41) == ["blocks: too many blocks (max 40)"]
+
+
+def test_a_rail_pane_still_respects_the_nesting_limit():
+    def rows(n: int) -> dict:
+        block = TEXT
+        for _ in range(n):
+            block = {"type": "row", "children": [block]}
+        return block
+    deep = rail_of(pane(0, rows(7)), pane(1))   # rail (1) + row chain 7 = depth 8: fits
+    assert check_blocks([deep]) == []
+    too = rail_of(pane(0, rows(8)), pane(1))    # 9 deep: the same walk that guards tabs guards rails
+    assert "nested too deep (max 8)" in check.too_deep([too])
+
+
 EMI_CHART = {"kind": "line", "x": {"name": "y", "from": 0, "to": "n", "step": 1},
              "series": [{"name": "Balance", "formula": "balance(p, r, n, y)"}]}
 

@@ -1,0 +1,49 @@
+# evidence-r11 — capture + suite logs for t_69f43199 ROUND 4 (review-comment-2373 correction)
+
+## genui_capture before/after pair (capture_pair.py UNMODIFIED from round 1, two full passes)
+
+Driver: ONE mounted real page over the REAL door (dashboard/plugin_api.py in-process, tmp store,
+board b10c0001); frame 1 extracted from the live DOM at v1; then core/store.py update() ran
+mid-session (no reopen) and a window focus stepped the swap; frame 2 = the SAME page's DOM,
+byte-verbatim, after the in-place update. genui_capture.render() imported UNMODIFIED from
+~/.hermes/skills/software-development/hermes-genui-enhancement/scripts/genui_capture.py; host CSS
+(blockTag.css + checklist.css, shipped relative order) spliced because the tool's fixed CSS list
+predates host chrome; HB_CHROME = wrapper adding --force-prefers-reduced-motion (harness fact;
+settles strokes, no product bytes involved).
+
+pass1/before-v1.png         a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1
+pass2/before-v1.png         a0875a88523fcbb03b28bedadbc2e8fbde859a2b6221fa884e0e4ff799ce34d1  (identical)
+pass1/after-v2-inplace.png  a92f4e02832fda7e8fb94d11efd515a8c56069fa874dbd4ec44176c34f00836c
+pass2/after-v2-inplace.png  a92f4e02832fda7e8fb94d11efd515a8c56069fa874dbd4ec44176c34f00836c  (identical)
+
+DISCLOSED — the after frame differs from the round-1/2/3 freeze pair (bc03392b…) by EXACTLY ONE
+pixel region: the live row's date cell, 2026-11-29 → 2026-11-30. The capture ran at 00:02 UTC
+(19:02 EST); store.update() stamps the real wall clock, so the board's stored date legitimately
+rolled over. Verified by pixel diff against the round-3 witness: masking that date cell leaves
+ZERO residual difference (ImageChops bbox None after masking). before-v1 is byte-identical to
+rounds 1–3. Round 4 removed requests during an outage and changes nothing visible — the frames
+say so.
+
+Harness note: the external volume suffered transient blips during this session; two early capture
+attempts died at page boot (volume unavailable) and left a stale debug Chrome behind — killed.
+The rows above come from two clean, byte-equal passes after that.
+
+Both frames vision-checked: before = v1 board (heading, KPIs 12/3, checklist 0 of 2), no live
+row, no word; after = builder note on top, KPIs 14/1, same checklist, live row
+`↻ v2 · 2026-11-30 · #b10c0001 · v1 ↩`, "updated just now" present inside its 3 s — the same
+mounted board, updated in place, no reopen.
+
+## Gates on the frozen round-4 tree (see freeze logs)
+
+- Focused refresh suite: 22/22 (the round-2 backoff test REWRITTEN to comment 2373's timing
+  contract; RED on 211ecc7 at `expected 4 to be 3`, GREEN on this tree; 7 isolated GREEN runs).
+- Full vitest: 1192/1192 across 21 consecutive clean full runs (one earlier full run showed a
+  single unnamed failure that never reproduced, disclosed in OUTCOME).
+- tsc --noEmit: clean.
+- Real Chrome (tests/test_open_board_refresh_chrome.py): 3/3 in 136.00 s.
+- Bundle: esbuild ×3 byte-identical 09d9e809edc9bbd07a66dce5dd03d387baf33bc347cbba9a3467eab24b6518cf;
+  bundle delta vs round-3 bytes = exactly the one sentinel line (comments stripped by esbuild).
+- Full Python: 1656 passed / 0 failed / 0 errors / 2 skipped in 218.4 s, exit 0.
+- Inventory (audit/inventory.py): all four missing_live_* lists EMPTY — zero live markers
+  missing; exit 1 reflects only the 42 pre-existing disposition-drift lines (same count as the
+  round-3 freeze log).

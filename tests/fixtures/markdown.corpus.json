@@ -445,7 +445,7 @@
     ]
    }
   ],
-  "expected": ""
+  "expected": "**Chart**: Samples 3 points, y 10 → 14\n\n**Chart**: 5 values, 3 → 70, median 40"
  },
  {
   "name": "chart bar hbar words",
@@ -495,7 +495,7 @@
     ]
    }
   ],
-  "expected": "**Picks**\n![One](https://a.org/1.jpg) [Wikimedia]\nMade"
+  "expected": "**Picks**\n![One](https://a.org/1.jpg) [Wikimedia]\nMade (generated image)\nGenerated image"
  },
  {
   "name": "include",
@@ -1286,7 +1286,7 @@
     ]
    }
   ],
-  "expected": "**Price against mileage** (₹L): 3 points; mileage 9 to 62, price 1.2 to 24.6; highest 24.6 at 62 (Fortuner)"
+  "expected": "**Price against mileage** (₹L): 3 points; mileage 9 to 62, price 1.2 to 24.6; highest 24.6 at 62 (Fortuner)\n\n**Chart**: Samples 3 points, y 10 → 14"
  },
  {
   "name": "chart waterfall bridge",

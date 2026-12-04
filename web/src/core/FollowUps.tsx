@@ -12,6 +12,7 @@
 import { useContext, useRef, useState } from "react";
 import { BlockActions, SENT_WORDS, type SendResult } from "../host/actions";
 import type { FollowUp } from "./readBlocks";
+import type { Align } from "./fields";
 import { Icon } from "../lib/Icon";
 
 // Which tap a host answer belongs to: only the LAST tap may put a word on the strip — and the moment a new
@@ -19,13 +20,18 @@ import { Icon } from "../lib/Icon";
 // the last tap's leftover success (a word is only ever said about the tap it answers).
 const PENDING_WORD = "Pending…";
 
-export function FollowUps({ items }: { items: FollowUp[] }) {
+export function FollowUps({ items, place }: { items: FollowUp[]; place?: Align }) {
   const { send } = useContext(BlockActions);
   const [said, setSaid] = useState<SendResult | "pending" | null>(null);
   // Which tap a host answer belongs to: only the LAST tap may put a word on the strip.
   const taps = useRef(0);
+  // The board's placement says where the strip sits too (live parity, enhancement #5/#7 pair): a centered board's
+  // follow-ups center, a right board's right; an unsaid board keeps the plain left row it always drew.
+  const cls = ["hb-followups"];
+  if (place === "center") cls.push("hb-followups-center");
+  if (place === "right") cls.push("hb-followups-right");
   return (
-    <div className="hb-followups">
+    <div className={cls.join(" ")}>
       {items.map((f, i) => (
         <button
           key={i}

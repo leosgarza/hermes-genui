@@ -3,9 +3,12 @@
 .hb-row { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
 .hb-row-cell { flex: 1 1 140px; min-width: 0; display: flex; flex-direction: column; }
 .hb-row-cell > * { flex: 1; }
-/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the same
-   height it would have sitting there directly. */
-.hb-row-cell > .hb-place > * { height: 100%; }
+/* A block placed inside a row cell: the wrapper takes the flex:1 above and the block fills it, ending at the
+   same height it would have sitting there directly. A bare Round-4 root is NOT a box: the block it names is the
+   cell's flex child, so the flex:1 rule above never reaches it — pass the property through instead, and leave
+   the height rule to the placed wrappers it was written for (installed rule, live parity). */
+.hb-row-cell > .hb-place:not(.hb-bare) > * { height: 100%; }
+.hb-row-cell > .hb-bare > * { flex: 1; }
 /* Grid: each cell keeps its block's own height, top-aligned in its row. */
 .hb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; align-items: start; }
 .hb-grid-cell { min-width: 0; display: flex; flex-direction: column; }
@@ -63,6 +66,54 @@
   font-variant-numeric: tabular-nums; vertical-align: 1px; }
 .hb-tab-on .hb-tab-badge { background: var(--hb-accent); color: var(--hb-on-accent); }
 .hb-tab-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+/* Rail (tabs with style "rail"): the bar is a vertical, scrollable pane list and the panel sits beside it.
+   The host carries the inline-size container so the grid can flip itself below ~560px without touching the
+   viewport; a narrow board gets a horizontally scrollable strip above the panel — no label is ever clipped. */
+.hb-rail { container-type: inline-size; min-width: 0; }
+.hb-tabs-rail {
+  display: grid;
+  grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+.hb-tabs-rail .hb-tab-bar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(65vh, 560px);
+  border-bottom: 0;
+  border-right: 1px solid var(--hb-line);
+  padding-right: 5px;
+  scrollbar-width: thin;
+}
+.hb-tabs-rail .hb-tab {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  border-bottom: 0;
+  border-radius: 8px;
+  margin-bottom: 0;
+}
+.hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: var(--hb-well); box-shadow: inset 2px 0 0 var(--hb-accent); }
+@container (max-width: 560px) {
+  .hb-tabs-rail { grid-template-columns: minmax(0, 1fr); }
+  .hb-tabs-rail .hb-tab-bar {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+    max-height: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--hb-line);
+    padding-right: 0;
+    scrollbar-width: none;
+  }
+  .hb-tabs-rail .hb-tab { white-space: nowrap; }
+  .hb-tabs-rail .hb-tab-on, .hb-tabs-rail .hb-tab-on:hover { background: none; box-shadow: none; border-bottom: 2px solid var(--hb-accent); border-radius: 8px 8px 0 0; }
+}
 
 /* Columns: dashboards side by side, each block at its own height (a short card beside a tall one stays short). */
 .hb-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 10px; align-items: start; }

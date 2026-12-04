@@ -71,3 +71,25 @@ def test_the_about_line_tells_the_model_its_blocks_can_ask_for_their_place():
     # (describe()'s opening), rather than repeated in all 39 field lists.
     assert "align: left | center | right" in CATALOG["about"]
     assert "text_align" in CATALOG["about"]
+
+
+def test_the_tabs_entry_offers_the_rail_in_the_menu_and_the_guide():
+    tabs = next(entry for entry in CATALOG["blocks"] if entry["kind"] == "tabs")
+    assert 'style: "rail"' in tabs["fields"]
+    assert "more than 6 views" in tabs["use_when"]
+    assert "rail" in menu_line_for_tabs()
+
+
+def menu_line_for_tabs() -> str:
+    text = importlib.import_module("hermes_genui.core.catalog_text").menu()
+    return next(line for line in text.splitlines() if "tabs:" in line)
+
+
+def test_the_phases_entry_teaches_the_five_states_and_the_marker():
+    phases = next(entry for entry in CATALOG["blocks"] if entry["kind"] == "phases")
+    assert phases["use_when"] == "a project's steps as a path: what's done, what's happening, what's next"
+    for words in ("2-16", "done|doing|next|waiting|blocked", "label ≤40", "note ≤140", "date ≤20", "here"):
+        assert words in phases["fields"], words
+    text = importlib.import_module("hermes_genui.core.catalog_text").menu()
+    line = next((ln for ln in text.splitlines() if ln.startswith("- phases:")), "")
+    assert "path" in line
