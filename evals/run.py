@@ -27,6 +27,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import discovery  # noqa: E402  (optional clarify scoring; only used with --clarify)
+
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = ROOT / "evals" / "prompts" / "blocks.toml"
 RESULTS = ROOT / "evals" / "results"
@@ -121,11 +124,11 @@ def score(case: dict, boards: list[list]) -> tuple[bool, str]:
     return True, ""
 
 
-def post(base_url: str, api_key: str, body: dict, timeout: float) -> dict:
+def post(base_url: str, api_key: str, body: dict, timeout: float, headers: dict | None = None) -> dict:
     request = urllib.request.Request(
         base_url.rstrip("/") + "/chat/completions",
         data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key or 'none'}"},
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key or 'none'}", **(headers or {})},
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
@@ -184,12 +187,16 @@ def hermes_stand_in(name: str, arguments: str) -> str:
 
 def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) -> dict:
     """One prompt, start to finish: model turns until it answers in text or runs out of turns."""
+    recipe = getattr(args, "recipe", None)
     messages = [
-        {"role": "system", "content": f"{system}\n\n## Plugin Context: hermes-genui\n{plugin.section}"},
+        {"role": "system", "content": f"{system}\n\n## Plugin Context: hermes-genui\n{plugin.section}"
+                                      f"{discovery.recipe_section(recipe) if args.clarify else ''}"},
         {"role": "user", "content": plugin.user_message(case["text"])},
     ]
     calls: list[dict] = []
     boards: list[list] = []
+    asks: list[dict] = []  # clarify calls (only with --clarify, see discovery.py)
+    drew_before_asking = recipe_loaded = False
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     reply, error = "", ""
     ending: dict = {}
@@ -200,7 +207,7 @@ def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) 
         if args.temperature is not None:
             body["temperature"] = args.temperature
         try:
-            response = post(args.base_url, args.api_key, body, args.timeout)
+            response = post(args.base_url, args.api_key, body, args.timeout, getattr(args, "headers", None))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             error = f"request failed: {exc}"
             break
@@ -232,8 +239,19 @@ def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) 
                 result = plugin.handlers[name](params if isinstance(params, dict) else {})
                 calls.append({"tool": name, "drawn": False, "result": result[:200],
                               "asked": params.get("blocks") if isinstance(params, dict) else None})
+            elif args.clarify and name == "clarify":
+                try:
+                    params = json.loads(call["function"].get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    params = {}
+                ask = discovery.read_ask(params)
+                asks.append(ask)
+                result = "Question shown to the user. Waiting for their answer."
+                calls.append({"tool": name, "drawn": False, "result": result, "asked": ask["questions"]})
             elif name in ("skill_view", "find_photos"):
-                result = hermes_stand_in(name, call["function"].get("arguments") or "{}")
+                text = discovery.skill_text(recipe, call["function"].get("arguments") or "{}") if args.clarify else None
+                recipe_loaded = recipe_loaded or bool(text)
+                result = text or hermes_stand_in(name, call["function"].get("arguments") or "{}")
                 calls.append({"tool": name, "drawn": False, "result": result[:200]})
             elif name != "show_blocks":
                 result = f"Unknown tool {name}. The tools here are {', '.join(plugin.handlers)}."
@@ -246,19 +264,26 @@ def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) 
                 result = (plugin.handler(params, session_id=SESSION) if isinstance(params, dict)
                           else "Not drawn. Fix these and call show_blocks again:\n- arguments: not valid JSON")
                 drawn = "::blocks{" in result
+                if drawn and not asks:
+                    drew_before_asking = True
                 if drawn:
                     boards.append(params["blocks"] if isinstance(params["blocks"], list) else [params["blocks"]])
                 calls.append({"tool": name, "drawn": drawn, "result": result[:600],
                               "types": block_types(params.get("blocks") or []) if isinstance(params, dict) else []})
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": result})
+        if asks:  # a clarify call ends the prompt: a real chat now waits for the person
+            break
     raw_reply = reply
     if reply.strip():  # Hermes skips the hook for an empty reply
         reply = plugin.transform(response_text=reply, platform="local", session_id=SESSION) or reply
     passed, why = score(case, boards) if not error else (False, error)
+    behavior = ""
+    if args.clarify and not error:
+        passed, why, behavior = discovery.score_with_asking(case, (passed, why), boards, asks, reply, drew_before_asking)
     if not boards and "::blocks{" in reply:
         why = (why + "; " if why else "") + "made up a tag without calling show_blocks"
     tries = [c for c in calls if c["tool"] == "show_blocks"]
-    return {
+    row = {
         "id": case["id"], "expect": case["expect"], "passed": passed, "why": why,
         "drawn_types": [t for board in boards for t in block_types(board)],
         "show_blocks_calls": len(tries),
@@ -271,6 +296,11 @@ def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) 
         "calls": calls, "reply": reply[:1500], "error": error, "ending": ending, "nudges": nudges,
         "tag_added_by_plugin": reply != raw_reply,
     }
+    if args.clarify:  # extra columns only in this mode; the others are exactly as before
+        row.update({k: case[k] for k in discovery.META_KEYS if k in case})
+        row.update({"behavior": behavior, "asks": asks, "boards": boards, "recipe": bool(recipe),
+                    "recipe_loaded": recipe_loaded})
+    return row
 
 
 def involves(case: dict, blocks: set[str]) -> bool:
@@ -347,7 +377,17 @@ def main() -> None:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--guide", choices=("menu", "full"), default="menu",
                         help="the block guide: menu + block_guide (the default), or the full guide")
+    parser.add_argument("--clarify", action="store_true",
+                        help="also offer clarify and skill_view, and score expect = \"ask\" prompts (evals/discovery.py)")
+    parser.add_argument("--recipe", type=Path,
+                        help="with --clarify: a SKILL.md offered in the skills list and loadable by skill_view")
+    parser.add_argument("--header", action="append", default=[], metavar="NAME:VALUE",
+                        help="extra request header, repeatable (some gateways need a User-Agent or a session id)")
     args = parser.parse_args()
+    args.headers = dict(h.split(":", 1) for h in args.header)
+    args.headers = {k.strip(): v.strip() for k, v in args.headers.items()}
+    if args.recipe and not args.clarify:
+        sys.exit("--recipe needs --clarify")
 
     cases = load_prompts(args.prompts)
     if args.only:
@@ -358,9 +398,14 @@ def main() -> None:
         cases = [c for c in cases if involves(c, chosen)]
     if not cases:
         sys.exit("no prompts match --only / --block")
+    if not args.clarify and any(c["expect"] == "ask" for c in cases):
+        sys.exit('prompts with expect = "ask" need --clarify')
     system = args.system_file.read_text(encoding="utf-8") if args.system_file else BASE_SYSTEM
     os.environ["HERMES_GENUI_GUIDE"] = args.guide  # read when the plugin loads
     plugin = Plugin()
+    if args.clarify:
+        for schema in (discovery.CLARIFY_SCHEMA, discovery.SKILL_VIEW_SCHEMA):
+            plugin.tools.append({"type": "function", "function": schema})
     described = sum(len(tool["function"]["description"]) for tool in plugin.tools)
     print(f"guide: {plugin.guide}, tool descriptions: {described:,} characters", flush=True)
     out = args.out or RESULTS / f"{args.model.replace('/', '_')}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"

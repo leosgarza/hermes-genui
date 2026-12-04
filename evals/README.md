@@ -119,3 +119,15 @@ The runner is kinder than real use in two ways:
 - Hermes offers many more tools than `show_blocks`.
 
 Use `--system-file` with a captured Hermes prompt to get closer to real conditions.
+
+## Asking first, personas and a judge (optional)
+
+None of this changes the prompts above or how they are scored.
+
+- `--clarify` also offers Hermes's `clarify` and `skill_view` tools, and scores prompts with `expect = "ask"` (a vague
+  request: one multiple-choice question first). The prompt ends at the first question. `--recipe PATH` offers one extra
+  recipe (a `SKILL.md`) in the skills list: run with and without it to measure a recipe. Code: `discovery.py`.
+- `prompts/personas.toml`: asks from six simulated people over five work patterns plus "explain a vision", on public data
+  (source cited per prompt) or labelled sample numbers. Use `--prompts evals/prompts/personas.toml --clarify`.
+- `judge.py`: a second model, from another family, scores each board's first glance and honesty (0-2 each).
+- `--header NAME:VALUE`: extra request header for gateways that need one.
