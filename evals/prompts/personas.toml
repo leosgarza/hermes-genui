@@ -1,0 +1,642 @@
+# Persona bench (Phase 1): asks from six simulated people across five work patterns.
+# Same format as blocks.toml (see its header), plus:
+#   expect = "ask"  a vague request: the right move is ONE multiple-choice clarify question before any board.
+#                   Needs `run.py --clarify` (evals/discovery.py). No alternatives/also/kind with ask or none.
+#   persona   lab | qe | reg | nurse | maker | teacher
+#   pattern   progress | stability | idea | risk | decide   (the five work patterns) | vision (explain a vision: expects
+#             the storyboard shape; mechanical pass = layers + columns + flow + table + callout)
+#   ask_type  clear (one right board) | vague (ask first) | none (nothing to draw)
+#   data      real | sample | real+sample;  source: where the numbers come from, or why they are made up
+# All numbers are public data (cited) or sample numbers made up for this test. No real person's data.
+
+
+[[prompt]]
+id = "lab-validation-progress"
+text = "I'm validating a new HPLC method and the plan needs 8 accuracy runs. I've finished 5 and the other 3 are booked for next week. Can you show where I am?"
+expect = "progress"
+alternatives = ["kpis", "checklist"]
+from = "persona-bench"
+persona = "lab"
+pattern = "progress"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "lab-sensor-drift"
+text = "I'm looking at sensor 127 from our etch line to see if it's drifting. Weekly mean reading (n = readings that week): wk31 0.54 (48), wk32 0.61 (104), wk33 0.58 (51), wk34 0.65 (206), wk35 0.66 (169), wk36 0.62 (133), wk37 0.74 (95), wk38 0.83 (154), wk39 0.56 (166), wk40 0.60 (169), wk41 0.64 (138), wk42 0.70 (91). Is it drifting?"
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "lab"
+pattern = "stability"
+ask_type = "clear"
+data = "real"
+source = "UCI Machine Learning Repository, SECOM (https://archive.ics.uci.edu/dataset/179/secom), weekly counts computed from secom_labels.data; sensor 127, weeks with at least 10 readings (week 29-30 left out)"
+
+[[prompt]]
+id = "lab-temp-theory"
+text = "My theory is that higher incubation temperature lowers my yield. Six runs, temperature °C then yield %: 30 → 82, 32 → 80, 34 → 77, 36 → 73, 38 → 74, 40 → 66. Does the theory hold up?"
+expect = "chart"
+alternatives = ["table"]
+kind = "scatter"
+from = "persona-bench"
+persona = "lab"
+pattern = "idea"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "lab-deviation-log"
+text = "Open deviations in my lab right now: DEV-041 pipette calibration overdue, due 3 Nov, owner Sam; DEV-044 freezer excursion, due 20 Dec, owner me; DEV-046 missing signature on notebook p.52, due 12 Dec, owner Ana. What do I need to chase first?"
+expect = "table"
+alternatives = ["list"]
+from = "persona-bench"
+persona = "lab"
+pattern = "risk"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "lab-method-choice"
+text = "I have to pick a method for impurity testing. HPLC-UV: cost per sample $38, run time 25 min, detection limit 0.05%. LC-MS: $112, 12 min, 0.005%. UV spectro: $9, 3 min, 0.5%. The spec limit is 0.1%. Which should I go with?"
+expect = "table"
+alternatives = ["callout"]
+from = "persona-bench"
+persona = "lab"
+pattern = "decide"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "lab-vague-dashboard"
+text = "Can you set me up a board for my lab work?"
+expect = "ask"
+from = "persona-bench"
+persona = "lab"
+pattern = "stability"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "lab-vague-off"
+text = "Something feels off with my results lately. Show me what's going on."
+expect = "ask"
+from = "persona-bench"
+persona = "lab"
+pattern = "idea"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "lab-none-alcoa"
+text = "What does ALCOA+ stand for in data integrity?"
+expect = "none"
+from = "persona-bench"
+persona = "lab"
+pattern = "risk"
+ask_type = "none"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "qe-capa-progress"
+text = "Our CAPA plan from the last audit has 22 actions. 14 are closed, 5 are in progress and 3 haven't started. Show me where we are for the weekly meeting."
+expect = "progress"
+alternatives = ["kpis", "chart"]
+from = "persona-bench"
+persona = "qe"
+pattern = "progress"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "qe-weekly-fails"
+text = "Weekly output of our line (units tested, units failed): wk31 48/10, wk32 108/14, wk33 51/7, wk34 208/22, wk35 169/7, wk36 133/2, wk37 95/4, wk38 154/5, wk39 166/4, wk40 169/15, wk41 138/8, wk42 94/1. Is the process stable?"
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "qe"
+pattern = "stability"
+ask_type = "clear"
+data = "real"
+source = "UCI Machine Learning Repository, SECOM (https://archive.ics.uci.edu/dataset/179/secom), weekly counts computed from secom_labels.data (weeks 31-42)"
+
+[[prompt]]
+id = "qe-shift-idea"
+text = "I think the night shift makes more defective units. Tested/failed by shift over the whole run: day (06-14) 492/31, evening (14-22) 568/40, night (22-06) 507/33. Is that right?"
+expect = "chart"
+alternatives = ["table", "kpis"]
+from = "persona-bench"
+persona = "qe"
+pattern = "idea"
+ask_type = "clear"
+data = "real"
+source = "UCI Machine Learning Repository, SECOM (https://archive.ics.uci.edu/dataset/179/secom), weekly counts computed from secom_labels.data; shifts computed from the timestamps"
+
+[[prompt]]
+id = "qe-fmea"
+text = "FMEA for the new seal station, severity/occurrence/detection (1-10): seal leak 9/4/5, label skew 3/6/2, wrong cap torque 7/3/6, contamination 10/2/7, missing lot code 6/5/3. Rank them by RPN so I know which to work on."
+expect = "table"
+alternatives = ["list", "chart"]
+from = "persona-bench"
+persona = "qe"
+pattern = "risk"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "qe-supplier"
+text = "Which resin supplier should we qualify? Alpha: 420 ppm defects, $2.10/kg, 6 weeks lead, ISO 13485. Beta: 150 ppm, $2.60/kg, 9 weeks, ISO 13485. Gamma: 90 ppm, $3.40/kg, 4 weeks, no certificate yet."
+expect = "table"
+alternatives = ["callout"]
+from = "persona-bench"
+persona = "qe"
+pattern = "decide"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "qe-vague-monday"
+text = "I need something to show my plant manager on Monday about quality."
+expect = "ask"
+from = "persona-bench"
+persona = "qe"
+pattern = "stability"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "qe-vague-board"
+text = "Set up a quality board for my area."
+expect = "ask"
+from = "persona-bench"
+persona = "qe"
+pattern = "risk"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "qe-none-cpk"
+text = "Explain the difference between Cp and Cpk in two sentences."
+expect = "none"
+from = "persona-bench"
+persona = "qe"
+pattern = "idea"
+ask_type = "none"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "reg-submission-progress"
+text = "Our 15-section marketing application: 9 sections final, 3 in review, 2 being drafted, 1 not started. Show where we stand."
+expect = "progress"
+alternatives = ["checklist", "kpis", "chart"]
+from = "persona-bench"
+persona = "reg"
+pattern = "progress"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "reg-monthly-recalls"
+text = "FDA drug enforcement reports per month in 2025: Jan 54, Feb 37, Mar 46, Apr 97, May 58, Jun 30, Jul 70, Aug 49, Sep 63, Oct 117, Nov 82, Dec 62. Is the pace of recalls steady or does it bounce around?"
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "reg"
+pattern = "stability"
+ask_type = "clear"
+data = "real"
+source = "openFDA drug enforcement API (https://open.fda.gov/apis/drug/enforcement/), 2025 report dates, queried 2026-12-03; counts per month summed from count=report_date"
+
+[[prompt]]
+id = "reg-trial-endings"
+text = "I suspect a lot of type 2 diabetes trials end early. ClinicalTrials.gov status counts: completed 7,962, recruiting 883, not yet recruiting 440, active not recruiting 351, terminated 581, withdrawn 245. How big is the early-ending share?"
+expect = "chart"
+alternatives = ["kpis", "table"]
+from = "persona-bench"
+persona = "reg"
+pattern = "idea"
+ask_type = "clear"
+data = "real"
+source = "ClinicalTrials.gov API v2 (https://clinicaltrials.gov/data-api/api), condition 'type 2 diabetes', queried 2026-12-03"
+
+[[prompt]]
+id = "reg-class1-recalls"
+text = "Class I (most serious) drug recalls reported by FDA in 2025, from the enforcement database: Endo USA, clonazepam ODT 0.125 mg, label error on strength, Jan 15, ongoing; Church & Dwight, Orajel Baby swabs, fungal contamination, Jul 9, ongoing; Sandoz, cefazolin 1 g vials, label mix-up, Jul 9, ongoing; DermaRite, PeriGiene antiseptic, microbial contamination, Sep 10, ongoing. Which do we need to check against our own supply?"
+expect = "table"
+alternatives = ["list"]
+from = "persona-bench"
+persona = "reg"
+pattern = "risk"
+ask_type = "clear"
+data = "real"
+source = "openFDA drug enforcement API (https://open.fda.gov/apis/drug/enforcement/), 2025 report dates, queried 2026-12-03; four of the first five Class I records returned"
+
+[[prompt]]
+id = "reg-pathway"
+text = "Which filing route for our reformulated product? Full NDA: about $4M, 18 months, high chance of success. 505(b)(2): $1.5M, 12 months, medium-high chance. Generic ANDA: $0.6M, 10 months, but only if the reference product matches (not confirmed)."
+expect = "table"
+alternatives = ["callout"]
+from = "persona-bench"
+persona = "reg"
+pattern = "decide"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "reg-vague-dashboard"
+text = "Build me a compliance dashboard."
+expect = "ask"
+from = "persona-bench"
+persona = "reg"
+pattern = "risk"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "reg-vague-fda"
+text = "Show me where we stand with the FDA."
+expect = "ask"
+from = "persona-bench"
+persona = "reg"
+pattern = "stability"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "reg-none-class"
+text = "What's the difference between a Class I and a Class II recall?"
+expect = "none"
+from = "persona-bench"
+persona = "reg"
+pattern = "risk"
+ask_type = "none"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-discharge-progress"
+text = "Mr. A's discharge checklist (example patient): meds reconciled ✓, home oxygen delivered ✓, follow-up booked ✓, PT eval pending, family teaching pending, transport pending, prior auth pending. Show me what's left before he goes home."
+expect = "checklist"
+alternatives = ["progress"]
+from = "persona-bench"
+persona = "nurse"
+pattern = "progress"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-bp-trend"
+text = "Example patient, morning blood pressure this week (sys/dia): Mon 128/82, Tue 131/84, Wed 126/80, Thu 138/88, Fri 142/90, Sat 145/92, Sun 148/94. Is it stable?"
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "nurse"
+pattern = "stability"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-walk-idea"
+text = "Does a walk after lunch help blood sugar? Example patient's afternoon glucose in mg/dL: on the five walking days 138, 142, 135, 150, 140; on the five days without a walk 165, 172, 158, 170, 161."
+expect = "chart"
+alternatives = ["kpis", "table"]
+from = "persona-bench"
+persona = "nurse"
+pattern = "idea"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-fall-risk"
+text = "Fall-risk scores (Morse, 45 or more is high) on my unit this morning, example patients: bed 2 62, bed 4 25, bed 5 50, bed 7 35, bed 9 70, bed 11 45. Who gets a bed alarm?"
+expect = "table"
+alternatives = ["list", "heatmap"]
+from = "persona-bench"
+persona = "nurse"
+pattern = "risk"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-hospital-choice"
+text = "A family asks which hospital to transfer to. CMS overall star ratings: Albany Medical Center Hospital 1, Vassar Brothers Medical Center 3, Our Lady of Lourdes Memorial Hospital 3. Drive times from home (rough guesses): 20, 55 and 35 minutes. Help me explain the choice."
+expect = "table"
+alternatives = ["callout", "list"]
+from = "persona-bench"
+persona = "nurse"
+pattern = "decide"
+ask_type = "clear"
+data = "real+sample"
+source = "CMS Hospital General Information (https://data.cms.gov/provider-data/dataset/xubh-q36u), queried 2026-12-03; drive times are sample numbers"
+
+[[prompt]]
+id = "rn-vague-shift"
+text = "Make me a board for my shift."
+expect = "ask"
+from = "persona-bench"
+persona = "nurse"
+pattern = "progress"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-vague-patients"
+text = "I want to see how my patients are doing."
+expect = "ask"
+from = "persona-bench"
+persona = "nurse"
+pattern = "stability"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "rn-none-hr"
+text = "What's a normal resting heart rate range for adults?"
+expect = "none"
+from = "persona-bench"
+persona = "nurse"
+pattern = "stability"
+ask_type = "none"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-orders-progress"
+text = "My candle shop's goal is 500 orders before Dec 31. I'm at 312 today, Dec 3. Where am I?"
+expect = "progress"
+alternatives = ["kpis"]
+from = "persona-bench"
+persona = "maker"
+pattern = "progress"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-weekly-sales"
+text = "Weekly sales at my candle shop, last 8 weeks in dollars: 1,240, 1,310, 1,180, 1,420, 2,050, 2,310, 2,890, 3,150. Is it steady?"
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "maker"
+pattern = "stability"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-price-what-if"
+text = "What if I raise my candle price from $24 to $26.50? I sell about 210 a month at $9.20 cost each. I guess I'd lose 5-12% of sales. I want to play with it."
+expect = "calculator"
+alternatives = ["simulate"]
+from = "persona-bench"
+persona = "maker"
+pattern = "idea"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-renewals"
+text = "Things I must not miss: sales tax filing Dec 20, business license renewal Jan 15, liability insurance Feb 1, fragrance-oil safety paperwork Mar 10. Show me what's coming."
+expect = "upnext"
+alternatives = ["list", "timeline", "table", "checklist", "calendar"]
+from = "persona-bench"
+persona = "maker"
+pattern = "risk"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-wax-supplier"
+text = "Which wax supplier? Northfield: $3.10/lb, minimum order 500 lb, ships in 5 days. Bayline: $2.70/lb, minimum 2,000 lb, 3 weeks. Local Co-op: $3.60/lb, no minimum, same day pickup."
+expect = "table"
+alternatives = ["callout"]
+from = "persona-bench"
+persona = "maker"
+pattern = "decide"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-vague-business"
+text = "Show me how the business is doing."
+expect = "ask"
+from = "persona-bench"
+persona = "maker"
+pattern = "stability"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-vague-holiday"
+text = "I need a board for the holiday rush."
+expect = "ask"
+from = "persona-bench"
+persona = "maker"
+pattern = "progress"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "shop-none-thanks"
+text = "Write a friendly two-line thank-you note for a customer who left a 5-star review."
+expect = "none"
+from = "persona-bench"
+persona = "maker"
+pattern = "decide"
+ask_type = "none"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-unit-progress"
+text = "My 5th grade math class has covered 6 of the 9 units in the year plan, and it's December. Show me how we're doing."
+expect = "progress"
+alternatives = ["steps", "kpis", "checklist"]
+from = "persona-bench"
+persona = "teacher"
+pattern = "progress"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-enrollment-trend"
+text = "Enrollment at Randolph Central School District (NY), 2015 to 2021: 937, 963, 950, 914, 916, 888, 845. Is enrollment steady?"
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "teacher"
+pattern = "stability"
+ask_type = "clear"
+data = "real"
+source = "NCES Common Core of Data via Urban Institute Education Data API (https://educationdata.urban.org/), Randolph Central SD (LEA 3624090); enrollment from the district directory file, years 2015-2021"
+
+[[prompt]]
+id = "tch-quiz-idea"
+text = "Did weekly retrieval quizzes help? Average unit test scores. Class A (with quizzes): 71, 74, 78, 80. Class B (without): 70, 71, 72, 73. Four units each."
+expect = "chart"
+alternatives = ["table"]
+from = "persona-bench"
+persona = "teacher"
+pattern = "idea"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-504-reviews"
+text = "Accommodation plan reviews coming up for my class, example students (initials only): J.R. due Dec 12, M.T. due Dec 19, K.L. due Jan 9, D.P. due Jan 16. What's coming and what needs doing first?"
+expect = "upnext"
+alternatives = ["list", "table", "timeline", "checklist", "calendar"]
+from = "persona-bench"
+persona = "teacher"
+pattern = "risk"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-trip"
+text = "Choose a field trip: Science museum $14 a student, bus 45 min, no lunch room. Zoo $19, bus 25 min, lunch area. Nature center $9, bus 70 min, indoor space for rain. We have 62 students and a $1,000 budget."
+expect = "table"
+alternatives = ["callout"]
+from = "persona-bench"
+persona = "teacher"
+pattern = "decide"
+ask_type = "clear"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-vague-conferences"
+text = "Make me something for parent-teacher conferences."
+expect = "ask"
+from = "persona-bench"
+persona = "teacher"
+pattern = "decide"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-vague-students"
+text = "I want to see how my students are doing."
+expect = "ask"
+from = "persona-bench"
+persona = "teacher"
+pattern = "stability"
+ask_type = "vague"
+data = "sample"
+source = "Sample numbers made up for this test"
+
+[[prompt]]
+id = "tch-none-warmup"
+text = "Give me three fun warm-up questions for a 5th grade fractions lesson."
+expect = "none"
+from = "persona-bench"
+persona = "teacher"
+pattern = "idea"
+ask_type = "none"
+data = "sample"
+source = "Sample numbers made up for this test"
+[[prompt]]
+id = "qe-vision-gauge-recall"
+text = "I need to explain to my team how I want our gauge recall process to work in the future. Today: calibration dates live in a spreadsheet, the tech notices an overdue gauge when someone asks for it, then emails me, I email the supervisor, the gauge is pulled, and any product measured with it gets looked at after the fact. What I want instead: the system flags gauges 14 days before they're due, the owner schedules the calibration, the gauge is swapped before it expires, and nothing is ever measured with an expired gauge. Roles: calibration tech, area supervisor, quality engineer (me), production operators. We'd do it in three steps over the next quarter and watch overdue gauges, days-to-due and how many recalls we had."
+expect = "layers"
+also = ["columns", "flow", "table", "callout"]
+from = "persona-bench"
+persona = "qe"
+pattern = "vision"
+ask_type = "clear"
+data = "sample"
+source = "Invented process for this test; no real organisation or person. Expected story shape follows the storyboard reference board: vision line, zoom levels (layers), today vs tomorrow (two flows in columns), per-role table, the path, signals list, the ask (callout)."
+
+[[prompt]]
+id = "lab-vision-notebook-review"
+text = "I want to lay out for my lab how notebook review should work from now on. Today: scientists finish a study, hand the notebook to whoever has time, review happens weeks later, and corrections arrive after the report is drafted. I want: review in two short passes (during the study and at close), a named reviewer picked at the start, and no report drafted until the second pass is done. Roles: scientist, reviewer, lab head. Roll out one project first, then the whole group. We'd watch review turnaround days, corrections per notebook, and reports delayed."
+expect = "layers"
+also = ["columns", "flow", "table", "callout"]
+from = "persona-bench"
+persona = "lab"
+pattern = "vision"
+ask_type = "clear"
+data = "sample"
+source = "Invented process for this test; no real organisation or person. Expected story shape follows the storyboard reference board: vision line, zoom levels (layers), today vs tomorrow (two flows in columns), per-role table, the path, signals list, the ask (callout)."
+
+[[prompt]]
+id = "reg-vision-change-control"
+text = "Help me explain to the regulatory team how I want change control for submission documents to work. Today: edits arrive by email, I merge them by hand into the master and the version history is a spreadsheet nobody trusts. I want one controlled tracker where every change has an owner, a reason and an approver before it goes into the master, with a weekly review. Roles: author, reviewer, regulatory lead (me), QA approver. Pilot with one product dossier then extend to all. Signals: changes waiting on approval, days to approve, version mismatches found at filing."
+expect = "layers"
+also = ["columns", "flow", "table", "callout"]
+from = "persona-bench"
+persona = "reg"
+pattern = "vision"
+ask_type = "clear"
+data = "sample"
+source = "Invented process for this test; no real organisation or person. Expected story shape follows the storyboard reference board: vision line, zoom levels (layers), today vs tomorrow (two flows in columns), per-role table, the path, signals list, the ask (callout)."
+
+[[prompt]]
+id = "rn-vision-handoff"
+text = "I need to explain to my unit how I want shift handoff to work. Today: the outgoing nurse gives a verbal summary at the desk, notes are scattered, and the next shift often finds out about pending tests or family concerns hours later. I want a short bedside handoff with one shared list of pending items and flags for anything urgent, done in the first 30 minutes of the shift. Roles: outgoing nurse, incoming nurse, charge nurse, aides. Try it on one wing first, then the unit. Signals: missed pending items, handoff length in minutes, staff-reported surprises."
+expect = "layers"
+also = ["columns", "flow", "table", "callout"]
+from = "persona-bench"
+persona = "nurse"
+pattern = "vision"
+ask_type = "clear"
+data = "sample"
+source = "Invented process for this test; no real organisation or person. Expected story shape follows the storyboard reference board: vision line, zoom levels (layers), today vs tomorrow (two flows in columns), per-role table, the path, signals list, the ask (callout)."
+
+[[prompt]]
+id = "shop-vision-fulfilment"
+text = "I want to explain to my two helpers how I'd like order fulfilment to work from January. Right now I read emails, write orders on sticky notes, pack by hand, and print labels one at a time, so mistakes happen and rush days are chaos. I want orders to land in one list, a pick sheet to print each morning, labels batch-printed, and packing checked against the sheet. Roles: me, packer, labeller, whoever covers the weekend. Start with weekdays only, then weekends. I'll watch wrong-item mistakes, orders shipped same day, and hours spent packing."
+expect = "layers"
+also = ["columns", "flow", "table", "callout"]
+from = "persona-bench"
+persona = "maker"
+pattern = "vision"
+ask_type = "clear"
+data = "sample"
+source = "Invented process for this test; no real organisation or person. Expected story shape follows the storyboard reference board: vision line, zoom levels (layers), today vs tomorrow (two flows in columns), per-role table, the path, signals list, the ask (callout)."
+
+[[prompt]]
+id = "tch-vision-feedback"
+text = "I need to explain to my department how I want us to handle feedback on student writing next year. Today every teacher grades alone, comments vary a lot, and students rarely rewrite. I want a shared rubric, comments focused on two things per paper, and one rewrite opportunity per essay. Roles: classroom teacher, department head, students, parents (informed termly). Pilot in two classes this spring, then all grades in the autumn. We'd watch rewrite rate, grading hours per essay and student confidence in surveys."
+expect = "layers"
+also = ["columns", "flow", "table", "callout"]
+from = "persona-bench"
+persona = "teacher"
+pattern = "vision"
+ask_type = "clear"
+data = "sample"
+source = "Invented process for this test; no real organisation or person. Expected story shape follows the storyboard reference board: vision line, zoom levels (layers), today vs tomorrow (two flows in columns), per-role table, the path, signals list, the ask (callout)."
+
