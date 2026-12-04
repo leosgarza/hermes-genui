@@ -101,3 +101,26 @@ def test_the_menu_leads_with_three_judgment_lines():
     assert blocks, "the menu still lists the blocks after the head"
     for tip in ("Lead with the answer", "A plain board is a fine answer", "Never decorate just to decorate"):
         assert tip in head, f"the menu head is missing: {tip}"
+
+
+def test_the_menu_carries_the_three_guide_lines_within_its_cap():
+    """Short answers stay in words, vague asks load board-discovery, example data is labelled (board-understanding)."""
+    menu = catalog_text.menu()
+    for line in ("A short text answer", "load board-discovery", "Example data: say"):
+        assert line in menu, line
+    assert len(menu) <= 3000
+
+
+def test_show_blocks_says_blocks_is_a_json_array_and_tags_come_only_from_the_tool():
+    description = show_blocks.schema("menu")["parameters"]["properties"]["blocks"]["description"]
+    assert "JSON array" in description and "never write a tag" in description
+
+
+def test_the_catalog_states_the_limits_a_refused_board_would_otherwise_teach():
+    flow, steps, checklist, columns, tabs = (catalog_text.spec(k) for k in
+                                                    ("flow", "steps", "checklist", "columns", "tabs"))
+    assert "≤16 characters" in flow and "label ≤40" in flow
+    assert "≤16 characters" in steps and "one line" in checklist
+    assert "never columns or a section within columns" in columns
+    assert "top level only, never inside columns" in tabs
+    assert "scatter: one measure against another" in catalog_text.describe()

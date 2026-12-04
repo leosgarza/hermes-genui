@@ -57,7 +57,7 @@ ASKS_FIRST = ("trip-planner", "what-if", "learn", "tracker")
 
 # Explain has static flow, interactive flow, and simulation examples.
 # Compare has a default, architecture and optional detailed layout.
-# Assistant and Today recipes listed below do not draw layout examples.
+# Assistant and Today recipes listed below do not draw layout examples; board-discovery asks, it draws nothing itself.
 LAYOUT_EXAMPLES = {
     "explain": 3,
     "compare": 3,
@@ -65,6 +65,7 @@ LAYOUT_EXAMPLES = {
     "personal-assistant": 0,
     "assistant-check": 0,
     "assistant-ideas": 0,
+    "board-discovery": 0,
 }
 
 
@@ -381,3 +382,21 @@ def test_stock_dashboard_leads_with_the_verdict():
     assert "Verdict" in json.dumps(blocks[1])
     steps = text.split("## Layout example", 1)[0]
     assert steps.index("a `callout`") < steps.index("the price board"), "the steps put the verdict before the data"
+
+
+def test_storyboard_tells_a_vision_as_layers_two_flows_a_roles_table_a_path_signals_and_one_ask():
+    text = (ROOT / "recipes" / "storyboard" / "SKILL.md").read_text(encoding="utf-8")
+    blocks = json.loads(JSON_BLOCK.findall(text)[0])
+    kinds = [b["type"] for b in blocks]
+    assert kinds[:2] == ["heading", "text"]
+    assert kinds[2:] == ["layers", "columns", "table", "checklist", "list", "callout"]
+    columns = next(b for b in blocks if b["type"] == "columns")
+    assert [b["type"] for b in columns["children"]] == ["flow", "flow"]
+    assert kinds.count("callout") == 1 and kinds[-1] == "callout"
+    assert "board-discovery" in text and "never add" in text.lower()
+
+
+def test_board_discovery_asks_one_round_and_draws_nothing_itself():
+    text = (ROOT / "recipes" / "board-discovery" / "SKILL.md").read_text(encoding="utf-8")
+    assert "one** multiple-choice round" in text or "ONE" in text or "one multiple-choice round" in text
+    assert "clarify" in text and not JSON_BLOCK.findall(text)

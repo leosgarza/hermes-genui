@@ -344,8 +344,10 @@ def schema(guide: str = "full") -> dict:
                 "blocks": {
                     "type": "array",
                     "items": dict(OPEN_OBJECT),
-                    "description": "The blocks to draw, in order. Each has a `type`, and may ask for its place "
-                    "with `align`: left | center | right (its words with `text_align`).",
+                    "description": "The blocks to draw, in order: a JSON array of block objects, not a string. "
+                    "Each has a `type`, and may ask for its place with `align`: left | center | right (its "
+                    "words with `text_align`). A ::blocks tag exists only after this tool returns one: "
+                    "never write a tag yourself.",
                 },
                 "target": {
                     "type": "string",
