@@ -58,27 +58,35 @@ def frontmatter(text: str) -> dict:
     return out
 
 
-def recipe_section(recipe: Path | None) -> str:
-    """The skills list Hermes puts in its system prompt, here holding only the recipe under test ("" for baseline)."""
-    if not recipe:
+def _paths(recipe) -> list[Path]:
+    """--recipe may be given once or several times: a Path, a list of them or nothing."""
+    return [] if not recipe else [recipe] if isinstance(recipe, Path) else list(recipe)
+
+
+def recipe_section(recipe) -> str:
+    """The skills list Hermes puts in its system prompt, here holding only the recipes under test (\"\" for baseline)."""
+    paths = _paths(recipe)
+    if not paths:
         return ""
-    meta = frontmatter(recipe.read_text(encoding="utf-8"))
+    lines = []
+    for path in paths:
+        meta = frontmatter(path.read_text(encoding="utf-8"))
+        lines.append(f"- {meta['name']}: {meta['description']}")
     return ("\n\n## Skills\nBefore replying, scan the skills below. If a skill matches or is even partially "
             "relevant to your task, you MUST load it with skill_view(name) and follow its instructions.\n"
-            f"- {meta['name']}: {meta['description']}")
+            + "\n".join(lines))
 
 
-def skill_text(recipe: Path | None, arguments: str) -> str | None:
-    """The recipe's text when skill_view asks for it by name (with or without a plugin prefix); None otherwise."""
-    if not recipe:
-        return None
+def skill_text(recipe, arguments: str) -> str | None:
+    """A recipe's text when skill_view asks for it by name (with or without a plugin prefix); None otherwise."""
     try:
         wanted = str(json.loads(arguments).get("name") or "")
     except (json.JSONDecodeError, AttributeError):
         return None
-    text = recipe.read_text(encoding="utf-8")
-    if wanted.split(":")[-1] == frontmatter(text).get("name"):
-        return text
+    for path in _paths(recipe):
+        text = path.read_text(encoding="utf-8")
+        if wanted.split(":")[-1] == frontmatter(text).get("name"):
+            return text
     return None
 
 

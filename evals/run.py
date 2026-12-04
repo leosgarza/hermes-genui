@@ -379,8 +379,8 @@ def main() -> None:
                         help="the block guide: menu + block_guide (the default), or the full guide")
     parser.add_argument("--clarify", action="store_true",
                         help="also offer clarify and skill_view, and score expect = \"ask\" prompts (evals/discovery.py)")
-    parser.add_argument("--recipe", type=Path,
-                        help="with --clarify: a SKILL.md offered in the skills list and loadable by skill_view")
+    parser.add_argument("--recipe", type=Path, action="append",
+                        help="with --clarify: a SKILL.md offered in the skills list and loadable by skill_view; repeatable")
     parser.add_argument("--header", action="append", default=[], metavar="NAME:VALUE",
                         help="extra request header, repeatable (some gateways need a User-Agent or a session id)")
     args = parser.parse_args()
