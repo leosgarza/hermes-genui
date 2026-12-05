@@ -135,8 +135,8 @@ type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unk
 
 /**
  * load fetches the stored JSON for an id (in the app: the plugin's REST route).
- *   streaming → "drawing…" (no fetch yet: the tag may still be arriving)
- *   id "zzz" → renders nothing (never fetched: a stray half-written tag must not leave a note in the reply)
+ *   streaming → render once the host supplies a complete parsed directive and its id resolves
+ *   invalid or partial id → renders no board (the host leaves an unclosed directive as prose)
  *   fetch fails, or nothing in it can be drawn → renders nothing
  * The blocks drawn get the app's actions (send, fill, rest) with this tag's id added, so a checklist saves its
  * ticks with this board.
@@ -233,7 +233,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
 
 
   useLayoutEffect(() => {
-    if (streaming || !validId) return;
+    if (!validId) return;
     const token = self.current!.token;
     const claim = boards.claim(address, token);
     setRole(claim ? "home" : "pointer");
@@ -258,10 +258,10 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       // at the address finds everything, mounted updates or headless ones.
       if (boards.release(address, token)) forgetBlock(id);
     };
-  }, [address, id, streaming, validId]);
+  }, [address, id, validId]);
 
   useEffect(() => {
-    if (streaming || !validId || role !== "home") return;
+    if (!validId || role !== "home") return;
     let alive = true;
     // Round 3: the holds belonging to THIS round trip — a poll-armed commit whose bytes landed while the
     // page hid, and any door call the armed promote's async continuation began in the dark. Each waits
@@ -453,7 +453,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // A surface WITHOUT the door (a one-shot board, a preview) never arms, and a reader who reached back into
   // an older version is never overwritten under their eyes.
   useEffect(() => {
-    if (streaming || !validId || role !== "home" || viewing !== null) return;
+    if (!validId || role !== "home" || viewing !== null) return;
     if (state.kind !== "drawn" || !actions.rest) return;
     const boardId = id as string;
     const askPath = `/blocks/${boardId}/versions`;
@@ -613,7 +613,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   });
 
   if (!validId && !streaming) return null;
-  if (streaming || role === "unknown") return <Note text="drawing…" pulse />;
+  if (role === "unknown") return <Note text="drawing…" pulse />;
   if (role === "pointer") return <LivePointer id={id as string} address={address} />;
   if (state.kind === "loading") return <Note text="drawing…" pulse />;
   if (state.kind === "failed") return null;

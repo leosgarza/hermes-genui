@@ -128,6 +128,30 @@ describe("one address, one live view", () => {
     expect(second.container.textContent).toContain("#c0ffee02");
   });
 
+  it("keeps the mounted home board when streaming ends despite a duplicate occurrence", async () => {
+    const id = "c0ffee0c";
+    const d = door();
+    d.boards.set(id, [HEADING, CHECKLIST]);
+    const first = render(
+      <BlockActions.Provider value={{ send: async () => "nowhere", fill: () => {}, rest: restFor(d), sessionScope: "s1" }}>
+        <BlockTag id={id} streaming={true} load={loadFor(d)} />
+      </BlockActions.Provider>,
+    );
+    await waitFor(() => expect(first.container.querySelector(".hb-checklist")).toBeTruthy());
+    const originalChecklist = first.container.querySelector(".hb-checklist");
+    const second = mountTag(id, d);
+    await waitFor(() => expect(second.container.querySelector(".hb-live-pointer")).toBeTruthy());
+    first.rerender(
+      <BlockActions.Provider value={{ send: async () => "nowhere", fill: () => {}, rest: restFor(d), sessionScope: "s1" }}>
+        <BlockTag id={id} streaming={false} load={loadFor(d)} />
+      </BlockActions.Provider>,
+    );
+    await waitFor(() => expect(first.container.querySelector(".hb-checklist")).toBe(originalChecklist));
+    expect(first.container.querySelector(".hb-live-pointer")).toBeNull();
+    expect(second.container.querySelector(".hb-live-pointer")).toBeTruthy();
+    expect(document.querySelectorAll(".hb-blocks")).toHaveLength(1);
+  });
+
   it("two conversations on one page never pointer each other", async () => {
     const id = "c0ffee03";
     const d = door();
