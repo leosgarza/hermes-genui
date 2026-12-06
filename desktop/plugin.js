@@ -467,10 +467,10 @@ function projectHomeActions(host2, rest, { attempts, stepMs } = {}) {
 }
 
 // src/host/BlockTag.tsx
-import { useContext as useContext22, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef23, useState as useState33 } from "react";
+import { useContext as useContext23, useEffect as useEffect13, useLayoutEffect as useLayoutEffect6, useReducer, useRef as useRef23, useState as useState34 } from "react";
 
 // src/core/Blocks.tsx
-import { Component as ReactComponent, createContext as createContext5, Fragment as Fragment22, useContext as useContext18 } from "react";
+import { Component as ReactComponent, createContext as createContext5, Fragment as Fragment22, useContext as useContext19 } from "react";
 
 // src/blocks/flow/highlight.tsx
 import { createContext as createContext2, useCallback, useContext, useMemo, useState } from "react";
@@ -2201,7 +2201,7 @@ function tryParse(formula) {
 }
 
 // src/blocks/chart/Chart.tsx
-import { useId, useMemo as useMemo5, useRef as useRef9, useState as useState12 } from "react";
+import { useId, useMemo as useMemo5, useRef as useRef9, useState as useState13 } from "react";
 
 // src/blocks/chart/layout.ts
 var COLUMNS_H = 210;
@@ -2544,6 +2544,9 @@ function pickKeys(n, at2, pick, rows2 = false, activate) {
 // src/blocks/chart/ChartTip.tsx
 import { useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState6 } from "react";
 import { Fragment as Fragment2, jsx as jsx6, jsxs as jsxs3 } from "react/jsx-runtime";
+function tipWithDetails(tip, items) {
+  return tip && items?.length ? { ...tip, detailsCount: items.length } : tip;
+}
 var GAP = 12;
 function tipPlace(x, y, tipWidth, tipHeight, boxWidth) {
   let left = x + GAP;
@@ -2572,12 +2575,34 @@ function ChartTip({ tip }) {
       /* @__PURE__ */ jsx6("span", { className: "hb-tip-name", children: row.name }),
       /* @__PURE__ */ jsx6("b", { className: "hb-tip-value", children: row.value })
     ] }, k)),
-    shown.note && /* @__PURE__ */ jsx6("div", { className: "hb-tip-note", children: shown.note })
+    shown.note && /* @__PURE__ */ jsx6("div", { className: "hb-tip-note", children: shown.note }),
+    shown.detailsCount && shown.detailsCount > 0 && /* @__PURE__ */ jsxs3("div", { className: "hb-tip-note", children: [
+      shown.detailsCount,
+      " ",
+      shown.detailsCount === 1 ? "item" : "items",
+      " \u2014 click to open"
+    ] })
   ] }) });
 }
 
 // src/blocks/chart/ChartDetail.tsx
-import { useEffect as useEffect2, useRef as useRef3 } from "react";
+import { useContext as useContext4, useEffect as useEffect2, useRef as useRef3, useState as useState7 } from "react";
+
+// src/core/DetailItems.tsx
+import { jsx as jsx7, jsxs as jsxs4 } from "react/jsx-runtime";
+function DetailItems({ items, onRun }) {
+  if (!items.length) return null;
+  return /* @__PURE__ */ jsx7("ul", { className: "hb-detail-items", "aria-label": "Details", children: items.map((item, index) => {
+    const label2 = typeof item === "string" ? item : item.label;
+    const note = typeof item === "string" ? void 0 : item.note;
+    const run = typeof item === "string" ? void 0 : item.run;
+    const contents = run ? /* @__PURE__ */ jsx7("button", { type: "button", className: "hb-detail-item-action", onClick: () => onRun(run), children: label2 }) : /* @__PURE__ */ jsx7("span", { children: label2 });
+    return /* @__PURE__ */ jsx7("li", { className: "hb-detail-item", children: /* @__PURE__ */ jsxs4("div", { className: "hb-detail-item-copy", children: [
+      contents,
+      note && /* @__PURE__ */ jsx7("div", { className: "hb-detail-item-note", children: note })
+    ] }) }, index);
+  }) });
+}
 
 // src/core/overlays.ts
 var seq = 0;
@@ -2594,8 +2619,36 @@ function isTopLayer(id) {
   return stack.length > 0 && stack[stack.length - 1] === id;
 }
 
+// src/host/tabbable.ts
+function tabbableIn(root) {
+  const laidOut = root.getClientRects().length > 0;
+  return [...root.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter(
+    (el) => el.tabIndex >= 0 && el.getAttribute("type") !== "hidden" && el.disabled !== true && !el.closest("fieldset[disabled]") && !el.closest("[hidden]") && (!laidOut || el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible")
+  );
+}
+function dialogKeys(root, layer, onEscape) {
+  return (e) => {
+    if (e.key === "Escape") {
+      if (!isTopLayer(layer)) return;
+      e.stopImmediatePropagation();
+      onEscape();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    if (!isTopLayer(layer)) return;
+    const items = tabbableIn(root);
+    if (!items.length) return;
+    e.preventDefault();
+    const active = document.activeElement;
+    const at2 = active === null ? -1 : items.indexOf(active);
+    const step = e.shiftKey ? -1 : 1;
+    const next = at2 === -1 ? e.shiftKey ? items.length - 1 : 0 : (at2 + step + items.length) % items.length;
+    items[next].focus();
+  };
+}
+
 // src/blocks/chart/ChartDetail.tsx
-import { jsx as jsx7, jsxs as jsxs4 } from "react/jsx-runtime";
+import { jsx as jsx8, jsxs as jsxs5 } from "react/jsx-runtime";
 var KIND_WORDS = {
   line: "Point",
   bar: "Column",
@@ -2620,7 +2673,11 @@ var KIND_WORDS = {
   treemap: "Tile"
 };
 function ChartDetail({ detail, onClose }) {
+  const dialog = useRef3(null);
   const close = useRef3(null);
+  const { send } = useContext4(BlockActions);
+  const [said, setSaid] = useState7(null);
+  const taps = useRef3(0);
   const layer = useRef3(0);
   useEffect2(() => {
     const id = pushLayer();
@@ -2629,31 +2686,31 @@ function ChartDetail({ detail, onClose }) {
   }, []);
   useEffect2(() => {
     close.current?.focus();
-    const onKey = (e) => {
-      if (e.key === "Escape") {
-        if (!isTopLayer(layer.current)) return;
-        e.stopImmediatePropagation();
-        onClose();
-      } else if (e.key === "Tab") {
-        if (!isTopLayer(layer.current)) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        close.current?.focus();
-      }
-    };
+    const root = dialog.current;
+    if (!root) return;
+    const onKey = dialogKeys(root, layer.current, onClose);
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
-  return /* @__PURE__ */ jsxs4(
+  const act = (message) => {
+    const tap = ++taps.current;
+    setSaid("pending");
+    void send(message).then((result) => {
+      if (tap === taps.current) setSaid(result);
+    });
+  };
+  const ask = () => act(askAbout(detail));
+  return /* @__PURE__ */ jsxs5(
     "div",
     {
+      ref: dialog,
       className: "hb-chart-detail",
       role: "dialog",
       "aria-modal": "true",
       "aria-label": `Chart details: ${detail.datum}`,
       onClick: (e) => e.target === e.currentTarget && onClose(),
       children: [
-        /* @__PURE__ */ jsx7("button", { ref: close, type: "button", className: "hb-overlay-close", "aria-label": "Close chart details", onClick: onClose, children: /* @__PURE__ */ jsx7(
+        /* @__PURE__ */ jsx8("button", { ref: close, type: "button", className: "hb-overlay-close", "aria-label": "Close chart details", onClick: onClose, children: /* @__PURE__ */ jsx8(
           "svg",
           {
             width: "16",
@@ -2664,61 +2721,84 @@ function ChartDetail({ detail, onClose }) {
             strokeWidth: "2",
             strokeLinecap: "round",
             "aria-hidden": "true",
-            children: /* @__PURE__ */ jsx7("path", { d: "M6 6l12 12M18 6L6 18" })
+            children: /* @__PURE__ */ jsx8("path", { d: "M6 6l12 12M18 6L6 18" })
           }
         ) }),
-        /* @__PURE__ */ jsxs4("div", { className: "hb-chart-detail-card", children: [
-          /* @__PURE__ */ jsxs4("div", { className: "hb-chart-detail-where", children: [
+        /* @__PURE__ */ jsxs5("div", { className: "hb-chart-detail-card", children: [
+          /* @__PURE__ */ jsxs5("div", { className: "hb-chart-detail-where", children: [
             detail.kind,
             detail.chartTitle ? ` \xB7 ${detail.chartTitle}` : ""
           ] }),
-          /* @__PURE__ */ jsx7("div", { className: "hb-chart-detail-title", children: detail.datum }),
-          detail.rows.map((row, k) => /* @__PURE__ */ jsxs4("div", { className: "hb-detail-row", children: [
-            /* @__PURE__ */ jsx7("i", { style: { background: row.colour } }),
-            /* @__PURE__ */ jsx7("span", { className: "hb-detail-name", children: row.name }),
-            /* @__PURE__ */ jsx7("b", { className: "hb-detail-value", children: row.value })
+          /* @__PURE__ */ jsx8("div", { className: "hb-chart-detail-title", children: detail.datum }),
+          detail.rows.map((row, k) => /* @__PURE__ */ jsxs5("div", { className: "hb-detail-row", children: [
+            /* @__PURE__ */ jsx8("i", { style: { background: row.colour } }),
+            /* @__PURE__ */ jsx8("span", { className: "hb-detail-name", children: row.name }),
+            /* @__PURE__ */ jsx8("b", { className: "hb-detail-value", children: row.value })
           ] }, k)),
-          detail.note && /* @__PURE__ */ jsx7("div", { className: "hb-detail-note", children: detail.note }),
-          detail.source && /* @__PURE__ */ jsx7("div", { className: "hb-detail-source", children: detail.source })
+          detail.items && detail.items.length > 0 && /* @__PURE__ */ jsxs5("section", { className: "hb-detail-items-section", "aria-label": `${detail.items.length} items`, children: [
+            /* @__PURE__ */ jsxs5("div", { className: "hb-detail-items-heading", children: [
+              detail.items.length,
+              " ",
+              detail.items.length === 1 ? "item" : "items"
+            ] }),
+            /* @__PURE__ */ jsx8(DetailItems, { items: detail.items, onRun: act })
+          ] }),
+          detail.note && /* @__PURE__ */ jsx8("div", { className: "hb-detail-note", children: detail.note }),
+          detail.source && /* @__PURE__ */ jsx8("div", { className: "hb-detail-source", children: detail.source }),
+          /* @__PURE__ */ jsxs5("div", { className: "hb-detail-actions", children: [
+            /* @__PURE__ */ jsx8("button", { type: "button", className: "hb-detail-ask", onClick: ask, children: "Ask about this" }),
+            /* @__PURE__ */ jsx8("span", { className: "hb-detail-action-status", role: "status", "aria-live": "polite", children: said === "pending" ? "Pending\u2026" : said ? SENT_WORDS[said] : "" })
+          ] })
         ] })
       ]
     }
   );
 }
+function askAbout(detail) {
+  const askWords = (value) => value.replace(/@(?=\w[\w-]*:|(?:diff|staged)\b)/g, "at ");
+  const values = detail.rows.map((row) => `${askWords(row.name)}: ${askWords(row.value)}`).join("; ");
+  const items = (detail.items ?? []).map((item) => {
+    const words = typeof item === "string" ? item : item.note ? `${item.label} (${item.note})` : item.label;
+    return askWords(words);
+  }).filter(Boolean);
+  const subject = askWords(detail.chartTitle || "this chart");
+  const datum = askWords(detail.datum);
+  return `Tell me about ${subject} \u2014 ${datum}.${values ? ` Values: ${values}.` : ""}${items.length ? ` Items: ${items.join("; ")}.` : ""}`;
+}
 
 // src/blocks/chart/Legend.tsx
-import { jsx as jsx8, jsxs as jsxs5 } from "react/jsx-runtime";
+import { jsx as jsx9, jsxs as jsxs6 } from "react/jsx-runtime";
 function ChartLegend({ series, at: at2, unit }) {
-  return /* @__PURE__ */ jsx8("div", { className: "hb-legend", children: series.map((s, k) => {
+  return /* @__PURE__ */ jsx9("div", { className: "hb-legend", children: series.map((s, k) => {
     const value = at2 === void 0 ? null : s.data[at2] ?? null;
-    return /* @__PURE__ */ jsxs5("span", { className: "hb-legend-item", children: [
-      /* @__PURE__ */ jsx8("i", { className: "hb-legend-dot", style: { background: partColour(k) } }),
+    return /* @__PURE__ */ jsxs6("span", { className: "hb-legend-item", children: [
+      /* @__PURE__ */ jsx9("i", { className: "hb-legend-dot", style: { background: partColour(k) } }),
       seriesName(series, k),
-      value !== null && /* @__PURE__ */ jsx8("span", { className: "hb-legend-value", children: fmt(value, s.unit ?? unit) }),
-      s.right && /* @__PURE__ */ jsx8("span", { className: "hb-legend-note", children: "(right scale)" })
+      value !== null && /* @__PURE__ */ jsx9("span", { className: "hb-legend-value", children: fmt(value, s.unit ?? unit) }),
+      s.right && /* @__PURE__ */ jsx9("span", { className: "hb-legend-note", children: "(right scale)" })
     ] }, k);
   }) });
 }
 
 // src/blocks/chart/LineMarks.tsx
-import { jsx as jsx9, jsxs as jsxs6 } from "react/jsx-runtime";
+import { jsx as jsx10, jsxs as jsxs7 } from "react/jsx-runtime";
 function LineMarks({ spec, layout, gid, hover }) {
   const { xAt, yAt, left, right, top, base } = layout;
   const one = spec.series.length === 1;
   const start = isChangeLine(spec) ? seriesEnds(spec.series[0].data).first : null;
   const zero = yAt(0);
   const showZero = !one && zero > top && zero < base;
-  return /* @__PURE__ */ jsxs6("g", { children: [
-    layout.ticks.length ? /* @__PURE__ */ jsx9(Gridlines, { spec, layout }) : /* @__PURE__ */ jsx9("line", { x1: left, x2: right, y1: base, y2: base, className: "hb-chart-rule" }),
-    showZero && /* @__PURE__ */ jsx9("line", { x1: left, x2: right, y1: zero, y2: zero, className: "hb-chart-rule-strong", strokeDasharray: "3 3" }),
-    start !== null && /* @__PURE__ */ jsx9(StartMark, { spec, layout, gid, start }),
+  return /* @__PURE__ */ jsxs7("g", { children: [
+    layout.ticks.length ? /* @__PURE__ */ jsx10(Gridlines, { spec, layout }) : /* @__PURE__ */ jsx10("line", { x1: left, x2: right, y1: base, y2: base, className: "hb-chart-rule" }),
+    showZero && /* @__PURE__ */ jsx10("line", { x1: left, x2: right, y1: zero, y2: zero, className: "hb-chart-rule-strong", strokeDasharray: "3 3" }),
+    start !== null && /* @__PURE__ */ jsx10(StartMark, { spec, layout, gid, start }),
     spec.series.map((s, k) => {
       const runs = lineRuns(slotsOf(s.data, layout));
       if (!runs.length) return null;
       const stroke = start !== null ? `url(#change-${gid})` : partColour(k);
       const end = seriesEnds(s.data).last;
-      return /* @__PURE__ */ jsxs6("g", { children: [
-        runs.filter((r) => r.pts.length > 1).map((r, j) => /* @__PURE__ */ jsx9(
+      return /* @__PURE__ */ jsxs7("g", { children: [
+        runs.filter((r) => r.pts.length > 1).map((r, j) => /* @__PURE__ */ jsx10(
           "path",
           {
             d: linePath(r.pts, spec.stepped),
@@ -2734,27 +2814,27 @@ function LineMarks({ spec, layout, gid, hover }) {
           },
           j
         )),
-        runs.filter((r) => r.pts.length === 1 && r.from !== end).map((r, j) => /* @__PURE__ */ jsx9("circle", { cx: r.pts[0][0], cy: r.pts[0][1], r: "2.5", fill: stroke, className: "hb-chart-dot" }, j))
+        runs.filter((r) => r.pts.length === 1 && r.from !== end).map((r, j) => /* @__PURE__ */ jsx10("circle", { cx: r.pts[0][0], cy: r.pts[0][1], r: "2.5", fill: stroke, className: "hb-chart-dot" }, j))
       ] }, k);
     }),
-    layout.ends.map((e) => /* @__PURE__ */ jsxs6("g", { children: [
-      /* @__PURE__ */ jsx9("circle", { cx: xAt(e.at), cy: e.dotY, r: "3.5", fill: e.dot, className: "hb-chart-dot" }),
-      /* @__PURE__ */ jsx9("text", { x: xAt(e.at) + 8, y: e.y + 4, className: "hb-chart-end", style: { fill: e.ink }, children: e.text })
+    layout.ends.map((e) => /* @__PURE__ */ jsxs7("g", { children: [
+      /* @__PURE__ */ jsx10("circle", { cx: xAt(e.at), cy: e.dotY, r: "3.5", fill: e.dot, className: "hb-chart-dot" }),
+      /* @__PURE__ */ jsx10("text", { x: xAt(e.at) + 8, y: e.y + 4, className: "hb-chart-end", style: { fill: e.ink }, children: e.text })
     ] }, e.series)),
-    hover !== null && /* @__PURE__ */ jsxs6("g", { children: [
-      /* @__PURE__ */ jsx9(Crosshair, { layout, at: hover }),
+    hover !== null && /* @__PURE__ */ jsxs7("g", { children: [
+      /* @__PURE__ */ jsx10(Crosshair, { layout, at: hover }),
       spec.series.map((s, k) => {
         const v = s.data[hover] ?? null;
-        return v === null ? null : /* @__PURE__ */ jsx9("circle", { cx: xAt(hover), cy: yAt(v), r: "4", fill: valueColour(spec, k, v), className: "hb-chart-dot" }, k);
+        return v === null ? null : /* @__PURE__ */ jsx10("circle", { cx: xAt(hover), cy: yAt(v), r: "4", fill: valueColour(spec, k, v), className: "hb-chart-dot" }, k);
       })
     ] })
   ] });
 }
 function Gridlines({ spec, layout }) {
   const { left, right, yAt } = layout;
-  return /* @__PURE__ */ jsx9("g", { children: layout.ticks.map((t) => /* @__PURE__ */ jsxs6("g", { children: [
-    /* @__PURE__ */ jsx9("line", { x1: left, x2: right, y1: yAt(t), y2: yAt(t), className: "hb-chart-rule" }),
-    /* @__PURE__ */ jsx9("text", { x: left - TICK_GAP, y: yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
+  return /* @__PURE__ */ jsx10("g", { children: layout.ticks.map((t) => /* @__PURE__ */ jsxs7("g", { children: [
+    /* @__PURE__ */ jsx10("line", { x1: left, x2: right, y1: yAt(t), y2: yAt(t), className: "hb-chart-rule" }),
+    /* @__PURE__ */ jsx10("text", { x: left - TICK_GAP, y: yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
   ] }, t)) });
 }
 function pointsOf(data, { xAt, yAt }) {
@@ -2769,56 +2849,56 @@ function StartMark({ spec, layout, gid, start }) {
   const at2 = Math.min(1, Math.max(0, (y - top) / (base - top || 1)));
   const label2 = `Start ${fmt(start, spec.series[0].unit ?? spec.unit)}`;
   const labelY = startLabelY(pointsOf(spec.series[0].data, layout), left, left + 2 + textWidth(label2), y, base);
-  return /* @__PURE__ */ jsxs6("g", { children: [
-    /* @__PURE__ */ jsx9("defs", { children: /* @__PURE__ */ jsxs6("linearGradient", { id: `change-${gid}`, gradientUnits: "userSpaceOnUse", x1: "0", x2: "0", y1: top, y2: base, children: [
-      /* @__PURE__ */ jsx9("stop", { offset: at2, style: { stopColor: "var(--hb-good)" } }),
-      /* @__PURE__ */ jsx9("stop", { offset: at2, style: { stopColor: "var(--hb-warn)" } })
+  return /* @__PURE__ */ jsxs7("g", { children: [
+    /* @__PURE__ */ jsx10("defs", { children: /* @__PURE__ */ jsxs7("linearGradient", { id: `change-${gid}`, gradientUnits: "userSpaceOnUse", x1: "0", x2: "0", y1: top, y2: base, children: [
+      /* @__PURE__ */ jsx10("stop", { offset: at2, style: { stopColor: "var(--hb-good)" } }),
+      /* @__PURE__ */ jsx10("stop", { offset: at2, style: { stopColor: "var(--hb-warn)" } })
     ] }) }),
-    /* @__PURE__ */ jsx9("line", { x1: left, x2: right, y1: y, y2: y, className: "hb-chart-rule-strong", strokeDasharray: "3 3" }),
-    /* @__PURE__ */ jsx9("text", { x: left + 2, y: labelY, className: "hb-chart-axis hb-chart-halo", children: label2 })
+    /* @__PURE__ */ jsx10("line", { x1: left, x2: right, y1: y, y2: y, className: "hb-chart-rule-strong", strokeDasharray: "3 3" }),
+    /* @__PURE__ */ jsx10("text", { x: left + 2, y: labelY, className: "hb-chart-axis hb-chart-halo", children: label2 })
   ] });
 }
 function Crosshair({ layout, at: at2 }) {
   const x = layout.xAt(at2);
-  return /* @__PURE__ */ jsx9("line", { x1: x, x2: x, y1: layout.top, y2: layout.base, className: "hb-chart-rule-strong" });
+  return /* @__PURE__ */ jsx10("line", { x1: x, x2: x, y1: layout.top, y2: layout.base, className: "hb-chart-rule-strong" });
 }
 
 // src/blocks/chart/ColumnMarks.tsx
-import { jsx as jsx10, jsxs as jsxs7 } from "react/jsx-runtime";
+import { jsx as jsx11, jsxs as jsxs8 } from "react/jsx-runtime";
 var SERIES_GAP = 2;
 var shade = (hover, i) => hover === null || hover === i ? 1 : 0.55;
 function GapTick({ x, width, zero }) {
   const w = Math.min(4, width);
-  return /* @__PURE__ */ jsx10("rect", { x: x + (width - w) / 2, y: zero - 4, width: w, height: 8, rx: "1", className: "hb-chart-gap" });
+  return /* @__PURE__ */ jsx11("rect", { x: x + (width - w) / 2, y: zero - 4, width: w, height: 8, rx: "1", className: "hb-chart-gap" });
 }
 function Baseline({ layout }) {
   const y = layout.yAt(0);
-  return /* @__PURE__ */ jsx10("line", { x1: layout.left, x2: layout.right, y1: y, y2: y, className: "hb-chart-rule-strong" });
+  return /* @__PURE__ */ jsx11("line", { x1: layout.left, x2: layout.right, y1: y, y2: y, className: "hb-chart-rule-strong" });
 }
 function BarMarks({ spec, layout, hover }) {
   const { xAt, yAt, bar } = layout;
   const count2 = spec.series.length;
   const zero = yAt(0);
-  return /* @__PURE__ */ jsxs7("g", { children: [
+  return /* @__PURE__ */ jsxs8("g", { children: [
     spec.series.map((s, k) => s.data.map((v, i) => {
       const x = xAt(i) - bar * count2 / 2 + k * bar;
       const width = count2 > 1 ? bar - SERIES_GAP : bar;
       if (v === null) {
-        return /* @__PURE__ */ jsx10("g", { opacity: shade(hover, i), children: /* @__PURE__ */ jsx10(GapTick, { x, width, zero }) }, `${k}-${i}`);
+        return /* @__PURE__ */ jsx11("g", { opacity: shade(hover, i), children: /* @__PURE__ */ jsx11(GapTick, { x, width, zero }) }, `${k}-${i}`);
       }
       const end = yAt(v);
-      return /* @__PURE__ */ jsxs7("g", { opacity: shade(hover, i), children: [
-        /* @__PURE__ */ jsx10("path", { d: barPath(x, width, zero, end), fill: partColour(k), className: "hb-chart-bar" }),
-        layout.valueLabels && /* @__PURE__ */ jsx10("text", { x: x + width / 2, y: v < 0 ? end + 14 : end - 6, textAnchor: "middle", className: "hb-chart-value", children: fmt(v, s.unit ?? spec.unit) })
+      return /* @__PURE__ */ jsxs8("g", { opacity: shade(hover, i), children: [
+        /* @__PURE__ */ jsx11("path", { d: barPath(x, width, zero, end), fill: partColour(k), className: "hb-chart-bar" }),
+        layout.valueLabels && /* @__PURE__ */ jsx11("text", { x: x + width / 2, y: v < 0 ? end + 14 : end - 6, textAnchor: "middle", className: "hb-chart-value", children: fmt(v, s.unit ?? spec.unit) })
       ] }, `${k}-${i}`);
     })),
-    /* @__PURE__ */ jsx10(Baseline, { layout })
+    /* @__PURE__ */ jsx11(Baseline, { layout })
   ] });
 }
 function StackMarks({ bands, layout, hover }) {
   const { xAt, yAt, bar } = layout;
-  return /* @__PURE__ */ jsxs7("g", { children: [
-    bands.map((partBands, k) => partBands.map((b, i) => b === null || b.from === b.to ? null : /* @__PURE__ */ jsx10(
+  return /* @__PURE__ */ jsxs8("g", { children: [
+    bands.map((partBands, k) => partBands.map((b, i) => b === null || b.from === b.to ? null : /* @__PURE__ */ jsx11(
       "rect",
       {
         x: xAt(i) - bar / 2,
@@ -2831,24 +2911,24 @@ function StackMarks({ bands, layout, hover }) {
       },
       `${k}-${i}`
     ))),
-    /* @__PURE__ */ jsx10(Baseline, { layout })
+    /* @__PURE__ */ jsx11(Baseline, { layout })
   ] });
 }
 function ComboMarks({ spec, layout, hover }) {
   const { xAt, yAt, bar } = layout;
   const zero = yAt(0);
-  return /* @__PURE__ */ jsxs7("g", { children: [
-    spec.series[0].data.map((v, i) => v === null ? /* @__PURE__ */ jsx10("g", { opacity: shade(hover, i), children: /* @__PURE__ */ jsx10(GapTick, { x: xAt(i) - bar / 2, width: bar, zero }) }, i) : /* @__PURE__ */ jsx10("path", { d: barPath(xAt(i) - bar / 2, bar, zero, yAt(v)), fill: partColour(0), opacity: shade(hover, i), className: "hb-chart-bar" }, i)),
-    /* @__PURE__ */ jsx10(Baseline, { layout }),
+  return /* @__PURE__ */ jsxs8("g", { children: [
+    spec.series[0].data.map((v, i) => v === null ? /* @__PURE__ */ jsx11("g", { opacity: shade(hover, i), children: /* @__PURE__ */ jsx11(GapTick, { x: xAt(i) - bar / 2, width: bar, zero }) }, i) : /* @__PURE__ */ jsx11("path", { d: barPath(xAt(i) - bar / 2, bar, zero, yAt(v)), fill: partColour(0), opacity: shade(hover, i), className: "hb-chart-bar" }, i)),
+    /* @__PURE__ */ jsx11(Baseline, { layout }),
     spec.series.slice(1).map((s, j) => {
       const y = layout.yOf(s);
       const slots = s.data.map((v, i) => v === null ? null : [xAt(i), y(v)]);
       const runs = lineRuns(slots);
       if (!runs.length) return null;
       const colour = partColour(j + 1);
-      return /* @__PURE__ */ jsxs7("g", { children: [
-        runs.filter((r) => r.pts.length > 1).map((r, x) => /* @__PURE__ */ jsx10("path", { d: linePath(r.pts, spec.stepped), fill: "none", stroke: colour, strokeWidth: "2.25", strokeLinejoin: "round", strokeLinecap: "round" }, x)),
-        runs.flatMap((r) => r.pts).map(([cx, cy], i) => /* @__PURE__ */ jsx10("circle", { cx, cy, r: "3.5", fill: colour, className: "hb-chart-dot" }, i))
+      return /* @__PURE__ */ jsxs8("g", { children: [
+        runs.filter((r) => r.pts.length > 1).map((r, x) => /* @__PURE__ */ jsx11("path", { d: linePath(r.pts, spec.stepped), fill: "none", stroke: colour, strokeWidth: "2.25", strokeLinejoin: "round", strokeLinecap: "round" }, x)),
+        runs.flatMap((r) => r.pts).map(([cx, cy], i) => /* @__PURE__ */ jsx11("circle", { cx, cy, r: "3.5", fill: colour, className: "hb-chart-dot" }, i))
       ] }, j);
     })
   ] });
@@ -2858,9 +2938,9 @@ function HistogramMarks({ spec, layout, hover }) {
   const zero = yAt(0);
   const width = Math.max(slot - 1, 1);
   const unit = spec.series[0].unit ?? spec.unit;
-  return /* @__PURE__ */ jsxs7("g", { children: [
-    spec.series[0].data.map((v, i) => v === null ? null : /* @__PURE__ */ jsxs7("g", { opacity: shade(hover, i), children: [
-      v !== 0 && /* @__PURE__ */ jsx10(
+  return /* @__PURE__ */ jsxs8("g", { children: [
+    spec.series[0].data.map((v, i) => v === null ? null : /* @__PURE__ */ jsxs8("g", { opacity: shade(hover, i), children: [
+      v !== 0 && /* @__PURE__ */ jsx11(
         "rect",
         {
           x: xAt(i) - width / 2,
@@ -2872,21 +2952,21 @@ function HistogramMarks({ spec, layout, hover }) {
           className: "hb-chart-bar"
         }
       ),
-      layout.valueLabels && /* @__PURE__ */ jsx10("text", { x: xAt(i), y: yAt(v) - 6, textAnchor: "middle", className: "hb-chart-value", children: fmt(v, unit) })
+      layout.valueLabels && /* @__PURE__ */ jsx11("text", { x: xAt(i), y: yAt(v) - 6, textAnchor: "middle", className: "hb-chart-value", children: fmt(v, unit) })
     ] }, i)),
-    /* @__PURE__ */ jsx10(Baseline, { layout })
+    /* @__PURE__ */ jsx11(Baseline, { layout })
   ] });
 }
 function RangeMarks({ spec, layout, hover }) {
   const { xAt, yAt, bar, left, right, base } = layout;
-  return /* @__PURE__ */ jsxs7("g", { children: [
-    /* @__PURE__ */ jsx10("line", { x1: left, x2: right, y1: base, y2: base, className: "hb-chart-rule" }),
+  return /* @__PURE__ */ jsxs8("g", { children: [
+    /* @__PURE__ */ jsx11("line", { x1: left, x2: right, y1: base, y2: base, className: "hb-chart-rule" }),
     (spec.series[0].span ?? []).map((w, i) => {
       if (!w || w.low === null && w.high === null && w.now === null) return null;
       const cx = xAt(i);
       const low = w.low, high = w.high;
-      return /* @__PURE__ */ jsxs7("g", { opacity: shade(hover, i), children: [
-        low !== null && high !== null && /* @__PURE__ */ jsx10(
+      return /* @__PURE__ */ jsxs8("g", { opacity: shade(hover, i), children: [
+        low !== null && high !== null && /* @__PURE__ */ jsx11(
           "rect",
           {
             x: cx - bar / 2,
@@ -2898,35 +2978,35 @@ function RangeMarks({ spec, layout, hover }) {
             className: "hb-chart-band"
           }
         ),
-        w.now !== null && /* @__PURE__ */ jsx10("circle", { cx, cy: yAt(w.now), r: "4", fill: partColour(0), className: "hb-chart-dot" })
+        w.now !== null && /* @__PURE__ */ jsx11("circle", { cx, cy: yAt(w.now), r: "4", fill: partColour(0), className: "hb-chart-dot" })
       ] }, i);
     })
   ] });
 }
 
 // src/blocks/chart/AreaMarks.tsx
-import { jsx as jsx11, jsxs as jsxs8 } from "react/jsx-runtime";
+import { jsx as jsx12, jsxs as jsxs9 } from "react/jsx-runtime";
 function AreaMarks({ bands, layout }) {
-  return /* @__PURE__ */ jsxs8("g", { children: [
-    /* @__PURE__ */ jsx11("line", { x1: layout.left, x2: layout.right, y1: layout.base, y2: layout.base, className: "hb-chart-rule" }),
-    bands.map((partBands, k) => /* @__PURE__ */ jsx11(Area, { bands: partBands, layout, colour: partColour(k) }, k))
+  return /* @__PURE__ */ jsxs9("g", { children: [
+    /* @__PURE__ */ jsx12("line", { x1: layout.left, x2: layout.right, y1: layout.base, y2: layout.base, className: "hb-chart-rule" }),
+    bands.map((partBands, k) => /* @__PURE__ */ jsx12(Area, { bands: partBands, layout, colour: partColour(k) }, k))
   ] });
 }
 function Area({ bands, layout, colour }) {
   const tops = bands.map((b, i) => b === null ? null : [layout.xAt(i), layout.yAt(b.to)]);
-  return /* @__PURE__ */ jsx11("g", { children: lineRuns(tops).filter((run) => run.pts.length > 1).map((run, j) => {
+  return /* @__PURE__ */ jsx12("g", { children: lineRuns(tops).filter((run) => run.pts.length > 1).map((run, j) => {
     const bottoms = run.pts.map((_, k) => layout.yAt(bands[run.from + k].from));
     const backAlongBottom = linePath(run.pts.map(([x], k) => [x, bottoms[k]]).reverse()).replace(/^M/, "L");
     const topEdge = linePath(run.pts);
-    return /* @__PURE__ */ jsxs8("g", { children: [
-      /* @__PURE__ */ jsx11("path", { d: `${topEdge} ${backAlongBottom} Z`, fill: colour, fillOpacity: ".3" }),
-      /* @__PURE__ */ jsx11("path", { d: topEdge, fill: "none", stroke: colour, strokeWidth: "2", strokeLinejoin: "round", strokeLinecap: "round" })
+    return /* @__PURE__ */ jsxs9("g", { children: [
+      /* @__PURE__ */ jsx12("path", { d: `${topEdge} ${backAlongBottom} Z`, fill: colour, fillOpacity: ".3" }),
+      /* @__PURE__ */ jsx12("path", { d: topEdge, fill: "none", stroke: colour, strokeWidth: "2", strokeLinejoin: "round", strokeLinecap: "round" })
     ] }, j);
   }) });
 }
 
 // src/blocks/chart/HBarChart.tsx
-import { Fragment as Fragment3, useRef as useRef4, useState as useState7 } from "react";
+import { Fragment as Fragment3, useRef as useRef4, useState as useState8 } from "react";
 
 // src/blocks/chart/hbarLayout.ts
 function hbarSpan(spec) {
@@ -2942,11 +3022,11 @@ function hbarBarOf(v, span, zeroAt) {
 }
 
 // src/blocks/chart/HBarChart.tsx
-import { Fragment as Fragment4, jsx as jsx12, jsxs as jsxs9 } from "react/jsx-runtime";
+import { Fragment as Fragment4, jsx as jsx13, jsxs as jsxs10 } from "react/jsx-runtime";
 function HBarChart({ spec }) {
-  const [tip, setTip] = useState7(null);
-  const [picked, setPicked] = useState7(null);
-  const [drill, setDrill] = useState7(null);
+  const [tip, setTip] = useState8(null);
+  const [picked, setPicked] = useState8(null);
+  const [drill, setDrill] = useState8(null);
   const box = useRef4(null);
   const grid = useRef4(null);
   const tracks = useRef4([]);
@@ -2981,7 +3061,10 @@ function HBarChart({ spec }) {
     });
     const t = track.getBoundingClientRect();
     const b = box.current.getBoundingClientRect();
-    setTip({ x: t.left - b.left + t.width * end / 100, y: t.top - b.top, title: String(spec.x[i]), rows: rowsAt(i) });
+    setTip(tipWithDetails(
+      { x: t.left - b.left + t.width * end / 100, y: t.top - b.top, title: String(spec.x[i]), rows: rowsAt(i) },
+      spec.details?.[i]
+    ));
   }
   function open(i) {
     pick(i);
@@ -2990,7 +3073,8 @@ function HBarChart({ spec }) {
       chartTitle: spec.title,
       kind: KIND_WORDS.hbar,
       rows: rowsAt(i),
-      source: spec.source
+      source: spec.source,
+      items: spec.details?.[i]
     } });
   }
   const close = () => {
@@ -3002,12 +3086,12 @@ function HBarChart({ spec }) {
   };
   const shade2 = (i) => picked === null || picked === i ? 1 : 0.55;
   const rowEvents = (i) => ({ onPointerEnter: () => pickKeep(i), onPointerDown: () => pickKeep(i), onClick: () => open(i) });
-  return /* @__PURE__ */ jsxs9(Fragment4, { children: [
-    /* @__PURE__ */ jsxs9("figure", { className: "hb-card hb-chart", children: [
-      /* @__PURE__ */ jsx12("figcaption", { className: "hb-chart-title", children: spec.title ?? spec.series[0].name ?? "Chart" }),
-      !single && /* @__PURE__ */ jsx12(ChartLegend, { series: spec.series }),
-      /* @__PURE__ */ jsxs9("div", { ref: box, className: "hb-hbar-box", children: [
-        /* @__PURE__ */ jsx12(
+  return /* @__PURE__ */ jsxs10(Fragment4, { children: [
+    /* @__PURE__ */ jsxs10("figure", { className: "hb-card hb-chart", children: [
+      /* @__PURE__ */ jsx13("figcaption", { className: "hb-chart-title", children: spec.title ?? spec.series[0].name ?? "Chart" }),
+      !single && /* @__PURE__ */ jsx13(ChartLegend, { series: spec.series }),
+      /* @__PURE__ */ jsxs10("div", { ref: box, className: "hb-hbar-box", children: [
+        /* @__PURE__ */ jsx13(
           "div",
           {
             ref: grid,
@@ -3017,16 +3101,16 @@ function HBarChart({ spec }) {
             style: spec.height ? { minHeight: spec.height } : void 0,
             ...pickKeys(spec.x.length, picked, pickKeep, true, () => picked !== null && open(picked)),
             onPointerLeave: () => pickKeep(null),
-            children: spec.x.map((label2, i) => /* @__PURE__ */ jsxs9(Fragment3, { children: [
-              /* @__PURE__ */ jsx12("div", { className: "hb-hbar-label", ...rowEvents(i), children: label2 }),
-              /* @__PURE__ */ jsx12("div", { className: "hb-hbar-tracks", ref: (el) => {
+            children: spec.x.map((label2, i) => /* @__PURE__ */ jsxs10(Fragment3, { children: [
+              /* @__PURE__ */ jsx13("div", { className: "hb-hbar-label", ...rowEvents(i), children: label2 }),
+              /* @__PURE__ */ jsx13("div", { className: "hb-hbar-tracks", ref: (el) => {
                 tracks.current[i] = el;
               }, ...rowEvents(i), children: spec.series.map((s, k) => {
                 const v = s.data[i] ?? null;
                 const bar = v === null ? null : barOf(v);
-                return /* @__PURE__ */ jsxs9("div", { className: "hb-hbar-track", children: [
-                  signed2 && /* @__PURE__ */ jsx12("div", { className: "hb-hbar-zero", style: { left: `${zeroAt}%` } }),
-                  v !== null && bar && /* @__PURE__ */ jsx12("div", { className: "hb-hbar-bar", style: {
+                return /* @__PURE__ */ jsxs10("div", { className: "hb-hbar-track", children: [
+                  signed2 && /* @__PURE__ */ jsx13("div", { className: "hb-hbar-zero", style: { left: `${zeroAt}%` } }),
+                  v !== null && bar && /* @__PURE__ */ jsx13("div", { className: "hb-hbar-bar", style: {
                     left: `${bar.left}%`,
                     width: `${bar.width}%`,
                     background: colourOf3(k, v),
@@ -3034,21 +3118,21 @@ function HBarChart({ spec }) {
                   } })
                 ] }, k);
               }) }),
-              /* @__PURE__ */ jsx12("div", { className: "hb-hbar-values", ...rowEvents(i), children: spec.series.map((s, k) => {
+              /* @__PURE__ */ jsx13("div", { className: "hb-hbar-values", ...rowEvents(i), children: spec.series.map((s, k) => {
                 const v = s.data[i] ?? null;
                 const tone4 = single && signed2 && v !== null ? v >= 0 ? " hb-hbar-up" : " hb-hbar-down" : "";
-                return /* @__PURE__ */ jsx12("span", { className: `hb-hbar-value${tone4}`, children: v === null ? "\u2013" : fmt(v, unitOf3(k)) }, k);
+                return /* @__PURE__ */ jsx13("span", { className: `hb-hbar-value${tone4}`, children: v === null ? "\u2013" : fmt(v, unitOf3(k)) }, k);
               }) })
             ] }, i))
           }
         ),
-        /* @__PURE__ */ jsx12(ChartTip, { tip })
+        /* @__PURE__ */ jsx13(ChartTip, { tip })
       ] }),
-      spec.xLabel && /* @__PURE__ */ jsx12("div", { className: "hb-chart-axis-note", children: spec.xLabel }),
-      spec.caveat && /* @__PURE__ */ jsx12("div", { className: "hb-chart-caveat", children: spec.caveat }),
-      spec.source && /* @__PURE__ */ jsx12("div", { className: "hb-chart-source", children: spec.source })
+      spec.xLabel && /* @__PURE__ */ jsx13("div", { className: "hb-chart-axis-note", children: spec.xLabel }),
+      spec.caveat && /* @__PURE__ */ jsx13("div", { className: "hb-chart-caveat", children: spec.caveat }),
+      spec.source && /* @__PURE__ */ jsx13("div", { className: "hb-chart-source", children: spec.source })
     ] }),
-    drill && /* @__PURE__ */ jsx12(ChartDetail, { detail: drill.detail, onClose: close })
+    drill && /* @__PURE__ */ jsx13(ChartDetail, { detail: drill.detail, onClose: close })
   ] });
 }
 
@@ -3463,14 +3547,14 @@ function treemapLayout(spec, W) {
 }
 
 // src/blocks/chart/StatFrame.tsx
-import { useMemo as useMemo2, useRef as useRef5, useState as useState8 } from "react";
-import { Fragment as Fragment5, jsx as jsx13, jsxs as jsxs10 } from "react/jsx-runtime";
+import { useMemo as useMemo2, useRef as useRef5, useState as useState9 } from "react";
+import { Fragment as Fragment5, jsx as jsx14, jsxs as jsxs11 } from "react/jsx-runtime";
 function useStatFrame(spec, build) {
   const plot = useRef5(null);
   const svg = useRef5(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState8(null);
-  const [drill, setDrill] = useState8(null);
+  const [hover, setHover] = useState9(null);
+  const [drill, setDrill] = useState9(null);
   const down = useRef5(null);
   const p = useMemo2(() => build(width), [spec, width]);
   const at2 = (e) => {
@@ -3478,7 +3562,7 @@ function useStatFrame(spec, build) {
     if (!r || !r.width || !r.height) return null;
     return p.locate((e.clientX - r.left) / r.width * width, (e.clientY - r.top) / r.height * p.H);
   };
-  const tip = hover === null ? null : p.tip(hover);
+  const tip = hover === null ? null : tipWithDetails(p.tip(hover), spec.details?.[hover]);
   const detailOf = (i) => {
     const t = p.tip(i);
     return t && {
@@ -3487,7 +3571,8 @@ function useStatFrame(spec, build) {
       kind: KIND_WORDS[spec.type],
       rows: t.rows,
       note: p.note?.(i) ?? t.note,
-      source: spec.source
+      source: spec.source,
+      items: spec.details?.[i]
     };
   };
   const open = (i) => {
@@ -3520,11 +3605,11 @@ function useStatFrame(spec, build) {
   return { plot, width, hover, tip, drill, close, svgProps, m: p };
 }
 function StatFigure({ spec, fallback, frame, height, label: label2, children, legend, note }) {
-  return /* @__PURE__ */ jsxs10(Fragment5, { children: [
-    /* @__PURE__ */ jsxs10("figure", { className: `hb-card hb-chart hb-stat hb-stat-${spec.type}`, children: [
-      /* @__PURE__ */ jsx13("figcaption", { className: "hb-chart-head", children: /* @__PURE__ */ jsx13("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0]?.name ?? fallback }) }),
-      /* @__PURE__ */ jsxs10("div", { ref: frame.plot, className: "hb-chart-plot", children: [
-        /* @__PURE__ */ jsx13(
+  return /* @__PURE__ */ jsxs11(Fragment5, { children: [
+    /* @__PURE__ */ jsxs11("figure", { className: `hb-card hb-chart hb-stat hb-stat-${spec.type}`, children: [
+      /* @__PURE__ */ jsx14("figcaption", { className: "hb-chart-head", children: /* @__PURE__ */ jsx14("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0]?.name ?? fallback }) }),
+      /* @__PURE__ */ jsxs11("div", { ref: frame.plot, className: "hb-chart-plot", children: [
+        /* @__PURE__ */ jsx14(
           "svg",
           {
             ...frame.svgProps,
@@ -3537,20 +3622,20 @@ function StatFigure({ spec, fallback, frame, height, label: label2, children, le
             children
           }
         ),
-        /* @__PURE__ */ jsx13(ChartTip, { tip: frame.tip })
+        /* @__PURE__ */ jsx14(ChartTip, { tip: frame.tip })
       ] }),
       legend,
       note,
-      spec.caveat && /* @__PURE__ */ jsx13("div", { className: "hb-chart-caveat", children: spec.caveat }),
-      spec.source && /* @__PURE__ */ jsx13("div", { className: "hb-chart-source", children: spec.source })
+      spec.caveat && /* @__PURE__ */ jsx14("div", { className: "hb-chart-caveat", children: spec.caveat }),
+      spec.source && /* @__PURE__ */ jsx14("div", { className: "hb-chart-source", children: spec.source })
     ] }),
-    frame.drill && /* @__PURE__ */ jsx13(ChartDetail, { detail: frame.drill, onClose: frame.close })
+    frame.drill && /* @__PURE__ */ jsx14(ChartDetail, { detail: frame.drill, onClose: frame.close })
   ] });
 }
 var dim = (hover, i) => hover === null || hover === i ? 1 : 0.55;
 
 // src/blocks/chart/Gauge.tsx
-import { jsx as jsx14, jsxs as jsxs11 } from "react/jsx-runtime";
+import { jsx as jsx15, jsxs as jsxs12 } from "react/jsx-runtime";
 function Gauge({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const g2 = gaugeLayout(spec, W);
@@ -3586,10 +3671,10 @@ function Gauge({ spec }) {
   });
   const g = frame.m;
   const [targetA, targetB] = g.target === void 0 ? [null, null] : [g.pt(g.t(g.target), g.R - g.sw / 2 - 3), g.pt(g.t(g.target), g.R + g.sw / 2 + 3)];
-  return /* @__PURE__ */ jsx14(StatFigure, { spec, fallback: "Gauge", frame, height: g.H, label: label(spec, g.value, g.min, g.max, g.target), children: /* @__PURE__ */ jsxs11("g", { "aria-hidden": "true", children: [
-    /* @__PURE__ */ jsx14("path", { className: "hb-gauge-track", d: g.arc(0, 1), stroke: "var(--hb-line)", fill: "none", strokeWidth: g.sw, strokeLinecap: "round" }),
-    g.bands.map((b, i) => /* @__PURE__ */ jsx14("path", { className: "hb-gauge-band", d: g.arc(b.from, b.to), stroke: b.tone, strokeOpacity: 0.3, fill: "none", strokeWidth: g.sw }, i)),
-    g.value !== null && g.t(g.value) > 0 && /* @__PURE__ */ jsx14(
+  return /* @__PURE__ */ jsx15(StatFigure, { spec, fallback: "Gauge", frame, height: g.H, label: label(spec, g.value, g.min, g.max, g.target), children: /* @__PURE__ */ jsxs12("g", { "aria-hidden": "true", children: [
+    /* @__PURE__ */ jsx15("path", { className: "hb-gauge-track", d: g.arc(0, 1), stroke: "var(--hb-line)", fill: "none", strokeWidth: g.sw, strokeLinecap: "round" }),
+    g.bands.map((b, i) => /* @__PURE__ */ jsx15("path", { className: "hb-gauge-band", d: g.arc(b.from, b.to), stroke: b.tone, strokeOpacity: 0.3, fill: "none", strokeWidth: g.sw }, i)),
+    g.value !== null && g.t(g.value) > 0 && /* @__PURE__ */ jsx15(
       "path",
       {
         className: "hb-gauge-value",
@@ -3601,7 +3686,7 @@ function Gauge({ spec }) {
         opacity: frame.hover === 0 || frame.hover === null ? 1 : 0.7
       }
     ),
-    targetA && targetB && /* @__PURE__ */ jsx14(
+    targetA && targetB && /* @__PURE__ */ jsx15(
       "line",
       {
         className: "hb-gauge-target",
@@ -3614,13 +3699,13 @@ function Gauge({ spec }) {
         strokeLinecap: "round"
       }
     ),
-    /* @__PURE__ */ jsx14("text", { className: "hb-gauge-big", x: g.cx, y: g.cy - 4, textAnchor: "middle", style: { fontSize: g.bigSize }, children: g.value === null ? "\u2013" : fmt(g.value, spec.unit) }),
-    g.target !== void 0 && /* @__PURE__ */ jsxs11("text", { className: "hb-gauge-sub", x: g.cx, y: g.cy + 14, textAnchor: "middle", children: [
+    /* @__PURE__ */ jsx15("text", { className: "hb-gauge-big", x: g.cx, y: g.cy - 4, textAnchor: "middle", style: { fontSize: g.bigSize }, children: g.value === null ? "\u2013" : fmt(g.value, spec.unit) }),
+    g.target !== void 0 && /* @__PURE__ */ jsxs12("text", { className: "hb-gauge-sub", x: g.cx, y: g.cy + 14, textAnchor: "middle", children: [
       "target ",
       fmt(g.target, spec.unit)
     ] }),
-    /* @__PURE__ */ jsx14("text", { className: "hb-gauge-min hb-chart-axis", x: g.minLabel.x, y: g.minLabel.y, textAnchor: g.minLabel.anchor, children: g.minLabel.text }),
-    /* @__PURE__ */ jsx14("text", { className: "hb-gauge-max hb-chart-axis", x: g.maxLabel.x, y: g.maxLabel.y, textAnchor: g.maxLabel.anchor, children: g.maxLabel.text })
+    /* @__PURE__ */ jsx15("text", { className: "hb-gauge-min hb-chart-axis", x: g.minLabel.x, y: g.minLabel.y, textAnchor: g.minLabel.anchor, children: g.minLabel.text }),
+    /* @__PURE__ */ jsx15("text", { className: "hb-gauge-max hb-chart-axis", x: g.maxLabel.x, y: g.maxLabel.y, textAnchor: g.maxLabel.anchor, children: g.maxLabel.text })
   ] }) });
 }
 function label(spec, value, min, max, target) {
@@ -3629,7 +3714,7 @@ function label(spec, value, min, max, target) {
 }
 
 // src/blocks/chart/Bullet.tsx
-import { jsx as jsx15, jsxs as jsxs12 } from "react/jsx-runtime";
+import { jsx as jsx16, jsxs as jsxs13 } from "react/jsx-runtime";
 function Bullet({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const b2 = bulletLayout(spec, W);
@@ -3654,7 +3739,7 @@ function Bullet({ spec }) {
     };
   });
   const b = frame.m;
-  return /* @__PURE__ */ jsx15(
+  return /* @__PURE__ */ jsx16(
     StatFigure,
     {
       spec,
@@ -3662,15 +3747,15 @@ function Bullet({ spec }) {
       frame,
       height: b.H,
       label: `${spec.title ?? "Bullet"}: ${b.rows.map((r) => `${r.label} ${r.valueText}`).join(", ")}`,
-      children: /* @__PURE__ */ jsxs12("g", { "aria-hidden": "true", children: [
-        b.ticks.map((t, k) => /* @__PURE__ */ jsxs12("g", { children: [
-          /* @__PURE__ */ jsx15("line", { x1: t.x, x2: t.x, y1: 4, y2: b.axisY - 8, className: "hb-chart-rule" }),
-          /* @__PURE__ */ jsx15("text", { x: t.x, y: b.axisY + 6, textAnchor: "middle", className: "hb-chart-tick", children: t.text })
+      children: /* @__PURE__ */ jsxs13("g", { "aria-hidden": "true", children: [
+        b.ticks.map((t, k) => /* @__PURE__ */ jsxs13("g", { children: [
+          /* @__PURE__ */ jsx16("line", { x1: t.x, x2: t.x, y1: 4, y2: b.axisY - 8, className: "hb-chart-rule" }),
+          /* @__PURE__ */ jsx16("text", { x: t.x, y: b.axisY + 6, textAnchor: "middle", className: "hb-chart-tick", children: t.text })
         ] }, k)),
-        b.rows.map((r, i) => /* @__PURE__ */ jsxs12("g", { opacity: dim(frame.hover, i), children: [
-          /* @__PURE__ */ jsx15("text", { className: "hb-chart-axis hb-bullet-label", x: 0, y: r.y + 18, children: r.text }),
-          /* @__PURE__ */ jsx15("rect", { className: "hb-bullet-track", x: b.x0, y: r.y + 6, width: b.x1 - b.x0, height: 18, rx: 3, fill: "var(--hb-well)" }),
-          b.bands.map((band, k) => /* @__PURE__ */ jsx15(
+        b.rows.map((r, i) => /* @__PURE__ */ jsxs13("g", { opacity: dim(frame.hover, i), children: [
+          /* @__PURE__ */ jsx16("text", { className: "hb-chart-axis hb-bullet-label", x: 0, y: r.y + 18, children: r.text }),
+          /* @__PURE__ */ jsx16("rect", { className: "hb-bullet-track", x: b.x0, y: r.y + 6, width: b.x1 - b.x0, height: 18, rx: 3, fill: "var(--hb-well)" }),
+          b.bands.map((band, k) => /* @__PURE__ */ jsx16(
             "rect",
             {
               className: "hb-bullet-band",
@@ -3683,7 +3768,7 @@ function Bullet({ spec }) {
             },
             k
           )),
-          r.value !== null && /* @__PURE__ */ jsx15(
+          r.value !== null && /* @__PURE__ */ jsx16(
             "rect",
             {
               className: "hb-bullet-value",
@@ -3695,8 +3780,8 @@ function Bullet({ spec }) {
               fill: r.hit ? "var(--hb-good)" : "var(--hb-accent)"
             }
           ),
-          r.targetX !== null && /* @__PURE__ */ jsx15("line", { className: "hb-bullet-target", x1: r.targetX, x2: r.targetX, y1: r.y + 3, y2: r.y + 27, stroke: "var(--hb-ink)", strokeWidth: 3, strokeLinecap: "round" }),
-          /* @__PURE__ */ jsx15("text", { className: "hb-chart-value hb-bullet-num", x: b.W, y: r.y + 19, textAnchor: "end", children: r.valueText })
+          r.targetX !== null && /* @__PURE__ */ jsx16("line", { className: "hb-bullet-target", x1: r.targetX, x2: r.targetX, y1: r.y + 3, y2: r.y + 27, stroke: "var(--hb-ink)", strokeWidth: 3, strokeLinecap: "round" }),
+          /* @__PURE__ */ jsx16("text", { className: "hb-chart-value hb-bullet-num", x: b.W, y: r.y + 19, textAnchor: "end", children: r.valueText })
         ] }, i))
       ] })
     }
@@ -3704,7 +3789,7 @@ function Bullet({ spec }) {
 }
 
 // src/blocks/chart/Funnel.tsx
-import { jsx as jsx16, jsxs as jsxs13 } from "react/jsx-runtime";
+import { jsx as jsx17, jsxs as jsxs14 } from "react/jsx-runtime";
 function Funnel({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const f2 = funnelLayout(spec, W);
@@ -3732,7 +3817,7 @@ function Funnel({ spec }) {
     };
   });
   const f = frame.m;
-  return /* @__PURE__ */ jsx16(
+  return /* @__PURE__ */ jsx17(
     StatFigure,
     {
       spec,
@@ -3740,14 +3825,14 @@ function Funnel({ spec }) {
       frame,
       height: f.H,
       label: `${spec.title ?? "Funnel"}: ${f.rows.map((r) => `${r.label} ${r.valueText}`).join(", ")}`,
-      children: /* @__PURE__ */ jsx16("g", { "aria-hidden": "true", children: f.rows.map((r, i) => /* @__PURE__ */ jsxs13("g", { opacity: dim(frame.hover, i), children: [
-        /* @__PURE__ */ jsx16("text", { className: "hb-chart-axis hb-funnel-label", x: 0, y: r.y + f.barH / 2 + 4, children: r.text }),
-        /* @__PURE__ */ jsx16("rect", { className: "hb-funnel-bar", x: r.x, y: r.y, width: r.w, height: f.barH, rx: 4, fill: "var(--hb-accent)", children: /* @__PURE__ */ jsxs13("title", { children: [
+      children: /* @__PURE__ */ jsx17("g", { "aria-hidden": "true", children: f.rows.map((r, i) => /* @__PURE__ */ jsxs14("g", { opacity: dim(frame.hover, i), children: [
+        /* @__PURE__ */ jsx17("text", { className: "hb-chart-axis hb-funnel-label", x: 0, y: r.y + f.barH / 2 + 4, children: r.text }),
+        /* @__PURE__ */ jsx17("rect", { className: "hb-funnel-bar", x: r.x, y: r.y, width: r.w, height: f.barH, rx: 4, fill: "var(--hb-accent)", children: /* @__PURE__ */ jsxs14("title", { children: [
           r.label,
           ": ",
           r.valueText
         ] }) }),
-        /* @__PURE__ */ jsx16(
+        /* @__PURE__ */ jsx17(
           "text",
           {
             className: r.inside ? "hb-funnel-value hb-funnel-in" : "hb-funnel-value hb-funnel-out",
@@ -3758,14 +3843,14 @@ function Funnel({ spec }) {
             children: r.valueText
           }
         ),
-        /* @__PURE__ */ jsx16("text", { className: "hb-chart-axis hb-funnel-conv", x: f.convX, y: r.y + f.barH / 2 + 4, textAnchor: "end", children: r.conv === null ? "" : `${r.conv}%` })
+        /* @__PURE__ */ jsx17("text", { className: "hb-chart-axis hb-funnel-conv", x: f.convX, y: r.y + f.barH / 2 + 4, textAnchor: "end", children: r.conv === null ? "" : `${r.conv}%` })
       ] }, i)) })
     }
   );
 }
 
 // src/blocks/chart/Pareto.tsx
-import { jsx as jsx17, jsxs as jsxs14 } from "react/jsx-runtime";
+import { jsx as jsx18, jsxs as jsxs15 } from "react/jsx-runtime";
 function Pareto({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const p2 = paretoLayout(spec, W);
@@ -3791,7 +3876,7 @@ function Pareto({ spec }) {
   });
   const p = frame.m;
   const line = p.items.map((d) => `${d.x},${d.cumY}`).join(" ");
-  return /* @__PURE__ */ jsx17(
+  return /* @__PURE__ */ jsx18(
     StatFigure,
     {
       spec,
@@ -3799,26 +3884,26 @@ function Pareto({ spec }) {
       frame,
       height: p.H,
       label: `${spec.title ?? "Pareto"}: ${p.items.map((d) => `${d.label} ${d.valueLabel}`).join(", ")}; the first ${p.items.length ? p.items.findIndex((d) => d.cum >= 0.8) + 1 : 0} make 80%`,
-      children: /* @__PURE__ */ jsxs14("g", { "aria-hidden": "true", children: [
-        p.ticks.map((t) => /* @__PURE__ */ jsxs14("g", { children: [
-          /* @__PURE__ */ jsx17("line", { x1: p.left, x2: p.right, y1: p.yAt(t), y2: p.yAt(t), className: "hb-chart-rule" }),
-          /* @__PURE__ */ jsx17("text", { x: p.left - TICK_GAP, y: p.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
+      children: /* @__PURE__ */ jsxs15("g", { "aria-hidden": "true", children: [
+        p.ticks.map((t) => /* @__PURE__ */ jsxs15("g", { children: [
+          /* @__PURE__ */ jsx18("line", { x1: p.left, x2: p.right, y1: p.yAt(t), y2: p.yAt(t), className: "hb-chart-rule" }),
+          /* @__PURE__ */ jsx18("text", { x: p.left - TICK_GAP, y: p.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
         ] }, t)),
-        p.cumTicks.map((c) => /* @__PURE__ */ jsx17("text", { x: p.right + TICK_GAP, y: p.cumAt(c) + 4, className: "hb-chart-tick", children: `${Math.round(c * 100)}%` }, c)),
-        p.items.map((d, i) => /* @__PURE__ */ jsxs14("g", { opacity: dim(frame.hover, i), children: [
-          /* @__PURE__ */ jsx17("rect", { className: "hb-pareto-bar", x: d.x - d.w / 2, y: d.barTop, width: d.w, height: Math.max(p.base - d.barTop, 0), rx: 3, fill: "var(--hb-accent)", children: /* @__PURE__ */ jsx17("title", { children: `${d.label}: ${d.valueLabel} \xB7 ${Math.round(d.cum * 100)}% cumulative` }) }),
-          /* @__PURE__ */ jsx17("text", { className: "hb-chart-value", x: d.x, y: d.barTop - 5, textAnchor: "middle", children: d.valueLabel }),
-          d.shown && /* @__PURE__ */ jsx17("text", { className: "hb-chart-axis", x: d.x, y: p.base + 17, textAnchor: "middle", children: d.text })
+        p.cumTicks.map((c) => /* @__PURE__ */ jsx18("text", { x: p.right + TICK_GAP, y: p.cumAt(c) + 4, className: "hb-chart-tick", children: `${Math.round(c * 100)}%` }, c)),
+        p.items.map((d, i) => /* @__PURE__ */ jsxs15("g", { opacity: dim(frame.hover, i), children: [
+          /* @__PURE__ */ jsx18("rect", { className: "hb-pareto-bar", x: d.x - d.w / 2, y: d.barTop, width: d.w, height: Math.max(p.base - d.barTop, 0), rx: 3, fill: "var(--hb-accent)", children: /* @__PURE__ */ jsx18("title", { children: `${d.label}: ${d.valueLabel} \xB7 ${Math.round(d.cum * 100)}% cumulative` }) }),
+          /* @__PURE__ */ jsx18("text", { className: "hb-chart-value", x: d.x, y: d.barTop - 5, textAnchor: "middle", children: d.valueLabel }),
+          d.shown && /* @__PURE__ */ jsx18("text", { className: "hb-chart-axis", x: d.x, y: p.base + 17, textAnchor: "middle", children: d.text })
         ] }, i)),
-        /* @__PURE__ */ jsx17("polyline", { className: "hb-pareto-cum", points: line, fill: "none", stroke: "var(--hb-ink-2)", strokeWidth: 2, strokeLinejoin: "round" }),
-        p.items.map((d, i) => /* @__PURE__ */ jsx17("circle", { className: "hb-pareto-dot", cx: d.x, cy: d.cumY, r: 3.5, fill: "var(--hb-surface)", stroke: "var(--hb-ink-2)", strokeWidth: 2 }, i))
+        /* @__PURE__ */ jsx18("polyline", { className: "hb-pareto-cum", points: line, fill: "none", stroke: "var(--hb-ink-2)", strokeWidth: 2, strokeLinejoin: "round" }),
+        p.items.map((d, i) => /* @__PURE__ */ jsx18("circle", { className: "hb-pareto-dot", cx: d.x, cy: d.cumY, r: 3.5, fill: "var(--hb-surface)", stroke: "var(--hb-ink-2)", strokeWidth: 2 }, i))
       ] })
     }
   );
 }
 
 // src/blocks/chart/Radar.tsx
-import { jsx as jsx18, jsxs as jsxs15 } from "react/jsx-runtime";
+import { jsx as jsx19, jsxs as jsxs16 } from "react/jsx-runtime";
 var tone = (k) => k === 0 ? "var(--hb-accent)" : partColour(k);
 function Radar({ spec }) {
   const series = spec.series.slice(0, 3);
@@ -3856,7 +3941,7 @@ function Radar({ spec }) {
     };
   });
   const r = frame.m;
-  return /* @__PURE__ */ jsx18(
+  return /* @__PURE__ */ jsx19(
     StatFigure,
     {
       spec,
@@ -3864,12 +3949,12 @@ function Radar({ spec }) {
       frame,
       height: r.H,
       label: `${spec.title ?? "Radar"} across ${spec.x.join(", ")}`,
-      legend: series.length > 1 ? /* @__PURE__ */ jsx18("div", { className: "hb-legend", children: series.map((_, k) => /* @__PURE__ */ jsxs15("span", { className: "hb-legend-item", children: [
-        /* @__PURE__ */ jsx18("i", { className: "hb-legend-dot", style: { background: tone(k) } }),
+      legend: series.length > 1 ? /* @__PURE__ */ jsx19("div", { className: "hb-legend", children: series.map((_, k) => /* @__PURE__ */ jsxs16("span", { className: "hb-legend-item", children: [
+        /* @__PURE__ */ jsx19("i", { className: "hb-legend-dot", style: { background: tone(k) } }),
         seriesName(series, k)
       ] }, k)) }) : void 0,
-      children: /* @__PURE__ */ jsxs15("g", { "aria-hidden": "true", children: [
-        r.rings.map((g) => /* @__PURE__ */ jsx18(
+      children: /* @__PURE__ */ jsxs16("g", { "aria-hidden": "true", children: [
+        r.rings.map((g) => /* @__PURE__ */ jsx19(
           "polygon",
           {
             fill: "none",
@@ -3879,10 +3964,10 @@ function Radar({ spec }) {
           },
           g.f
         )),
-        r.axes.map((a) => /* @__PURE__ */ jsx18("line", { x1: r.cx, y1: r.cy, x2: a.x, y2: a.y, className: "hb-chart-rule", strokeWidth: 1 }, a.i)),
-        r.rings.map((g) => /* @__PURE__ */ jsx18("text", { x: r.cx + 4, y: r.cy - r.R * g.f - 3, className: "hb-chart-tick hb-chart-halo", children: g.label }, g.f)),
-        r.polys.map((poly, k) => /* @__PURE__ */ jsxs15("g", { children: [
-          /* @__PURE__ */ jsx18(
+        r.axes.map((a) => /* @__PURE__ */ jsx19("line", { x1: r.cx, y1: r.cy, x2: a.x, y2: a.y, className: "hb-chart-rule", strokeWidth: 1 }, a.i)),
+        r.rings.map((g) => /* @__PURE__ */ jsx19("text", { x: r.cx + 4, y: r.cy - r.R * g.f - 3, className: "hb-chart-tick hb-chart-halo", children: g.label }, g.f)),
+        r.polys.map((poly, k) => /* @__PURE__ */ jsxs16("g", { children: [
+          /* @__PURE__ */ jsx19(
             "polygon",
             {
               className: "hb-radar-area",
@@ -3894,9 +3979,9 @@ function Radar({ spec }) {
               strokeLinejoin: "round"
             }
           ),
-          poly.points.map((p, i) => /* @__PURE__ */ jsx18("circle", { cx: p[0], cy: p[1], r: 3.5, fill: tone(k), stroke: "var(--hb-surface)", strokeWidth: 1.5, opacity: frame.hover === null || frame.hover === i ? 1 : 0.55 }, i))
+          poly.points.map((p, i) => /* @__PURE__ */ jsx19("circle", { cx: p[0], cy: p[1], r: 3.5, fill: tone(k), stroke: "var(--hb-surface)", strokeWidth: 1.5, opacity: frame.hover === null || frame.hover === i ? 1 : 0.55 }, i))
         ] }, k)),
-        r.axes.map((a) => /* @__PURE__ */ jsx18(
+        r.axes.map((a) => /* @__PURE__ */ jsx19(
           "text",
           {
             className: "hb-radar-name hb-chart-axis",
@@ -3914,7 +3999,7 @@ function Radar({ spec }) {
 }
 
 // src/blocks/chart/Control.tsx
-import { jsx as jsx19, jsxs as jsxs16 } from "react/jsx-runtime";
+import { jsx as jsx20, jsxs as jsxs17 } from "react/jsx-runtime";
 function Control({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const c2 = controlLayout(spec, W);
@@ -3949,7 +4034,7 @@ function Control({ spec }) {
   const c = frame.m;
   const last = spec.x.length - 1;
   const anchor = (i) => i === 0 && last > 0 ? "start" : i === last && last > 0 ? "end" : "middle";
-  return /* @__PURE__ */ jsx19(
+  return /* @__PURE__ */ jsx20(
     StatFigure,
     {
       spec,
@@ -3957,7 +4042,7 @@ function Control({ spec }) {
       frame,
       height: c.H,
       label: `${spec.title ?? "Control chart"}: mean ${fmt(c.mean, spec.unit)}, ${c.outside} point${c.outside === 1 ? "" : "s"} outside the limits`,
-      note: /* @__PURE__ */ jsxs16("div", { className: "hb-chart-axis-note", children: [
+      note: /* @__PURE__ */ jsxs17("div", { className: "hb-chart-axis-note", children: [
         "mean ",
         fmt(c.mean, spec.unit),
         " \xB7 UCL ",
@@ -3966,28 +4051,28 @@ function Control({ spec }) {
         fmt(c.lcl, spec.unit),
         c.outside > 0 ? ` \xB7 ${c.outside} outside` : ""
       ] }),
-      children: /* @__PURE__ */ jsxs16("g", { "aria-hidden": "true", children: [
-        c.ticks.map((t) => /* @__PURE__ */ jsxs16("g", { children: [
-          /* @__PURE__ */ jsx19("line", { x1: c.left, x2: c.right, y1: c.yAt(t), y2: c.yAt(t), className: "hb-chart-rule" }),
-          /* @__PURE__ */ jsx19("text", { x: c.left - TICK_GAP, y: c.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
+      children: /* @__PURE__ */ jsxs17("g", { "aria-hidden": "true", children: [
+        c.ticks.map((t) => /* @__PURE__ */ jsxs17("g", { children: [
+          /* @__PURE__ */ jsx20("line", { x1: c.left, x2: c.right, y1: c.yAt(t), y2: c.yAt(t), className: "hb-chart-rule" }),
+          /* @__PURE__ */ jsx20("text", { x: c.left - TICK_GAP, y: c.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
         ] }, t)),
-        /* @__PURE__ */ jsx19("line", { className: "hb-control-limit", x1: c.left, x2: c.right, y1: c.uclY, y2: c.uclY, stroke: "var(--hb-warn)", strokeDasharray: "5 4", strokeWidth: 1.5 }),
-        /* @__PURE__ */ jsx19("line", { className: "hb-control-limit", x1: c.left, x2: c.right, y1: c.lclY, y2: c.lclY, stroke: "var(--hb-warn)", strokeDasharray: "5 4", strokeWidth: 1.5 }),
-        /* @__PURE__ */ jsx19("line", { className: "hb-control-mean", x1: c.left, x2: c.right, y1: c.meanY, y2: c.meanY, stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
-        c.limitLabels.map((l) => /* @__PURE__ */ jsx19("text", { x: c.right + 8, y: l.y + 4, className: "hb-chart-tick", children: l.text }, l.text)),
-        /* @__PURE__ */ jsx19("polyline", { className: "hb-control-line", points: c.points.map((p) => `${p.x},${p.y}`).join(" "), fill: "none", stroke: "var(--hb-accent)", strokeWidth: 2, strokeLinejoin: "round" }),
-        c.points.map((p, k) => p.out ? /* @__PURE__ */ jsxs16("g", { opacity: dim(frame.hover, k), children: [
-          /* @__PURE__ */ jsx19("circle", { className: "hb-control-ring", cx: p.x, cy: p.y, r: 10, fill: "none", stroke: "var(--hb-bad)", strokeWidth: 2 }),
-          /* @__PURE__ */ jsx19("circle", { className: "hb-control-out", cx: p.x, cy: p.y, r: 5.5, fill: "var(--hb-bad)", stroke: "var(--hb-surface)", strokeWidth: 1.5 })
-        ] }, p.i) : /* @__PURE__ */ jsx19("circle", { className: "hb-control-dot", cx: p.x, cy: p.y, r: frame.hover === k ? 5.5 : 3.5, fill: "var(--hb-accent)", stroke: "var(--hb-surface)", strokeWidth: 1.5 }, p.i)),
-        c.xLabels.map((i) => /* @__PURE__ */ jsx19("text", { x: c.xAt(i), y: c.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i))
+        /* @__PURE__ */ jsx20("line", { className: "hb-control-limit", x1: c.left, x2: c.right, y1: c.uclY, y2: c.uclY, stroke: "var(--hb-warn)", strokeDasharray: "5 4", strokeWidth: 1.5 }),
+        /* @__PURE__ */ jsx20("line", { className: "hb-control-limit", x1: c.left, x2: c.right, y1: c.lclY, y2: c.lclY, stroke: "var(--hb-warn)", strokeDasharray: "5 4", strokeWidth: 1.5 }),
+        /* @__PURE__ */ jsx20("line", { className: "hb-control-mean", x1: c.left, x2: c.right, y1: c.meanY, y2: c.meanY, stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
+        c.limitLabels.map((l) => /* @__PURE__ */ jsx20("text", { x: c.right + 8, y: l.y + 4, className: "hb-chart-tick", children: l.text }, l.text)),
+        /* @__PURE__ */ jsx20("polyline", { className: "hb-control-line", points: c.points.map((p) => `${p.x},${p.y}`).join(" "), fill: "none", stroke: "var(--hb-accent)", strokeWidth: 2, strokeLinejoin: "round" }),
+        c.points.map((p, k) => p.out ? /* @__PURE__ */ jsxs17("g", { opacity: dim(frame.hover, k), children: [
+          /* @__PURE__ */ jsx20("circle", { className: "hb-control-ring", cx: p.x, cy: p.y, r: 10, fill: "none", stroke: "var(--hb-bad)", strokeWidth: 2 }),
+          /* @__PURE__ */ jsx20("circle", { className: "hb-control-out", cx: p.x, cy: p.y, r: 5.5, fill: "var(--hb-bad)", stroke: "var(--hb-surface)", strokeWidth: 1.5 })
+        ] }, p.i) : /* @__PURE__ */ jsx20("circle", { className: "hb-control-dot", cx: p.x, cy: p.y, r: frame.hover === k ? 5.5 : 3.5, fill: "var(--hb-accent)", stroke: "var(--hb-surface)", strokeWidth: 1.5 }, p.i)),
+        c.xLabels.map((i) => /* @__PURE__ */ jsx20("text", { x: c.xAt(i), y: c.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i))
       ] })
     }
   );
 }
 
 // src/blocks/chart/Bubble.tsx
-import { jsx as jsx20, jsxs as jsxs17 } from "react/jsx-runtime";
+import { jsx as jsx21, jsxs as jsxs18 } from "react/jsx-runtime";
 function Bubble({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const b2 = bubbleLayout(spec, W);
@@ -4020,7 +4105,7 @@ function Bubble({ spec }) {
   const yUnit = spec.series[0]?.unit ?? spec.unit;
   const order = b.dots.map((_, k) => k).sort((p, q) => b.dots[q].r - b.dots[p].r || p - q);
   const yName = spec.yLabel ?? spec.series[0]?.name;
-  return /* @__PURE__ */ jsx20(
+  return /* @__PURE__ */ jsx21(
     StatFigure,
     {
       spec,
@@ -4028,22 +4113,22 @@ function Bubble({ spec }) {
       frame,
       height: b.H,
       label: `${spec.title ?? "Bubble"}: ${b.dots.length} points${spec.series[1] ? `, bubble size is ${seriesName(spec.series, 1)}` : ""}`,
-      note: spec.series[1] ? /* @__PURE__ */ jsxs17("div", { className: "hb-chart-axis-note", children: [
+      note: spec.series[1] ? /* @__PURE__ */ jsxs18("div", { className: "hb-chart-axis-note", children: [
         "Bubble size = ",
         seriesName(spec.series, 1)
       ] }) : void 0,
-      children: /* @__PURE__ */ jsxs17("g", { "aria-hidden": "true", children: [
-        b.yTicks.map((t) => /* @__PURE__ */ jsxs17("g", { children: [
-          /* @__PURE__ */ jsx20("line", { x1: b.left, x2: b.right, y1: t.y, y2: t.y, className: "hb-chart-rule" }),
-          /* @__PURE__ */ jsx20("text", { x: b.left - TICK_GAP, y: t.y + 4, textAnchor: "end", className: "hb-chart-tick", children: t.text })
+      children: /* @__PURE__ */ jsxs18("g", { "aria-hidden": "true", children: [
+        b.yTicks.map((t) => /* @__PURE__ */ jsxs18("g", { children: [
+          /* @__PURE__ */ jsx21("line", { x1: b.left, x2: b.right, y1: t.y, y2: t.y, className: "hb-chart-rule" }),
+          /* @__PURE__ */ jsx21("text", { x: b.left - TICK_GAP, y: t.y + 4, textAnchor: "end", className: "hb-chart-tick", children: t.text })
         ] }, t.v)),
-        /* @__PURE__ */ jsx20("line", { x1: b.left, x2: b.right, y1: b.base, y2: b.base, className: "hb-chart-rule-strong" }),
-        b.xTicks.map((t, k) => /* @__PURE__ */ jsx20("text", { x: t.x, y: b.base + 17, textAnchor: "middle", className: "hb-chart-axis", children: t.text }, k)),
-        yName && /* @__PURE__ */ jsx20("text", { x: b.left, y: b.top - 8, className: "hb-chart-axis", children: yName }),
-        spec.xLabel && /* @__PURE__ */ jsx20("text", { x: b.right, y: b.H - 2, textAnchor: "end", className: "hb-chart-axis", children: spec.xLabel }),
+        /* @__PURE__ */ jsx21("line", { x1: b.left, x2: b.right, y1: b.base, y2: b.base, className: "hb-chart-rule-strong" }),
+        b.xTicks.map((t, k) => /* @__PURE__ */ jsx21("text", { x: t.x, y: b.base + 17, textAnchor: "middle", className: "hb-chart-axis", children: t.text }, k)),
+        yName && /* @__PURE__ */ jsx21("text", { x: b.left, y: b.top - 8, className: "hb-chart-axis", children: yName }),
+        spec.xLabel && /* @__PURE__ */ jsx21("text", { x: b.right, y: b.H - 2, textAnchor: "end", className: "hb-chart-axis", children: spec.xLabel }),
         order.map((k) => {
           const d = b.dots[k];
-          return /* @__PURE__ */ jsx20(
+          return /* @__PURE__ */ jsx21(
             "circle",
             {
               className: "hb-bubble-dot",
@@ -4055,7 +4140,7 @@ function Bubble({ spec }) {
               stroke: "var(--hb-accent)",
               strokeWidth: 2,
               opacity: dim(frame.hover, k),
-              children: /* @__PURE__ */ jsx20("title", { children: `${d.name ?? `Point ${d.i + 1}`}: ${fmt(d.y, yUnit)}${d.size !== null ? ` \xB7 size ${fmt(d.size)}` : ""}` })
+              children: /* @__PURE__ */ jsx21("title", { children: `${d.name ?? `Point ${d.i + 1}`}: ${fmt(d.y, yUnit)}${d.size !== null ? ` \xB7 size ${fmt(d.size)}` : ""}` })
             },
             d.i
           );
@@ -4063,7 +4148,7 @@ function Bubble({ spec }) {
         b.dots.map((d) => {
           if (!d.showName || !d.name) return null;
           const fitsRight = d.cx + d.r + 4 + textWidth(d.name) <= b.W;
-          return /* @__PURE__ */ jsx20(
+          return /* @__PURE__ */ jsx21(
             "text",
             {
               className: "hb-bubble-name hb-chart-axis hb-chart-halo",
@@ -4081,7 +4166,7 @@ function Bubble({ spec }) {
 }
 
 // src/blocks/chart/Box.tsx
-import { jsx as jsx21, jsxs as jsxs18 } from "react/jsx-runtime";
+import { jsx as jsx22, jsxs as jsxs19 } from "react/jsx-runtime";
 function Box({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const b2 = boxLayout(spec, W);
@@ -4106,7 +4191,7 @@ function Box({ spec }) {
   const b = frame.m;
   if (!b.groups.length) return null;
   const meds = b.groups.map((g) => g.med).sort((x, y) => x - y);
-  return /* @__PURE__ */ jsx21(
+  return /* @__PURE__ */ jsx22(
     StatFigure,
     {
       spec,
@@ -4114,21 +4199,21 @@ function Box({ spec }) {
       frame,
       height: b.H,
       label: `${spec.title ?? "Box plot"} across ${b.groups.length} group${b.groups.length === 1 ? "" : "s"}: ${b.groups.map((g) => `${g.label} median ${fmt(g.med, spec.unit)}`).join(", ")}`,
-      note: b.groups.length > 1 ? /* @__PURE__ */ jsxs18("div", { className: "hb-chart-axis-note", children: [
+      note: b.groups.length > 1 ? /* @__PURE__ */ jsxs19("div", { className: "hb-chart-axis-note", children: [
         "middle line = median \xB7 box = middle half \xB7 whiskers = lowest and highest (median of medians ",
         fmt((meds[Math.floor((meds.length - 1) / 2)] + meds[Math.ceil((meds.length - 1) / 2)]) / 2, spec.unit),
         ")"
-      ] }) : /* @__PURE__ */ jsx21("div", { className: "hb-chart-axis-note", children: "middle line = median \xB7 box = middle half \xB7 whiskers = lowest and highest" }),
-      children: /* @__PURE__ */ jsxs18("g", { "aria-hidden": "true", children: [
-        b.ticks.map((t) => /* @__PURE__ */ jsxs18("g", { children: [
-          /* @__PURE__ */ jsx21("line", { x1: b.left, x2: b.right, y1: b.yAt(t), y2: b.yAt(t), className: "hb-chart-rule" }),
-          /* @__PURE__ */ jsx21("text", { x: b.left - TICK_GAP, y: b.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
+      ] }) : /* @__PURE__ */ jsx22("div", { className: "hb-chart-axis-note", children: "middle line = median \xB7 box = middle half \xB7 whiskers = lowest and highest" }),
+      children: /* @__PURE__ */ jsxs19("g", { "aria-hidden": "true", children: [
+        b.ticks.map((t) => /* @__PURE__ */ jsxs19("g", { children: [
+          /* @__PURE__ */ jsx22("line", { x1: b.left, x2: b.right, y1: b.yAt(t), y2: b.yAt(t), className: "hb-chart-rule" }),
+          /* @__PURE__ */ jsx22("text", { x: b.left - TICK_GAP, y: b.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
         ] }, t)),
-        b.groups.map((g, i) => /* @__PURE__ */ jsxs18("g", { opacity: dim(frame.hover, i), children: [
-          /* @__PURE__ */ jsx21("line", { className: "hb-box-whisker", x1: g.x, x2: g.x, y1: b.yAt(g.min), y2: b.yAt(g.max), stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
-          /* @__PURE__ */ jsx21("line", { x1: g.x - g.w * 0.25, x2: g.x + g.w * 0.25, y1: b.yAt(g.max), y2: b.yAt(g.max), stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
-          /* @__PURE__ */ jsx21("line", { x1: g.x - g.w * 0.25, x2: g.x + g.w * 0.25, y1: b.yAt(g.min), y2: b.yAt(g.min), stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
-          /* @__PURE__ */ jsx21(
+        b.groups.map((g, i) => /* @__PURE__ */ jsxs19("g", { opacity: dim(frame.hover, i), children: [
+          /* @__PURE__ */ jsx22("line", { className: "hb-box-whisker", x1: g.x, x2: g.x, y1: b.yAt(g.min), y2: b.yAt(g.max), stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
+          /* @__PURE__ */ jsx22("line", { x1: g.x - g.w * 0.25, x2: g.x + g.w * 0.25, y1: b.yAt(g.max), y2: b.yAt(g.max), stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
+          /* @__PURE__ */ jsx22("line", { x1: g.x - g.w * 0.25, x2: g.x + g.w * 0.25, y1: b.yAt(g.min), y2: b.yAt(g.min), stroke: "var(--hb-ink-2)", strokeWidth: 1.5 }),
+          /* @__PURE__ */ jsx22(
             "rect",
             {
               className: "hb-box-box",
@@ -4142,9 +4227,9 @@ function Box({ spec }) {
               strokeWidth: 2
             }
           ),
-          /* @__PURE__ */ jsx21("line", { className: "hb-box-median", x1: g.x - g.w / 2, x2: g.x + g.w / 2, y1: b.yAt(g.med), y2: b.yAt(g.med), stroke: "var(--hb-accent)", strokeWidth: 3, strokeLinecap: "round" }),
-          /* @__PURE__ */ jsx21("text", { className: "hb-chart-value hb-chart-halo", x: g.x + g.w / 2 + 5, y: b.yAt(g.med) + 4, children: fmt(g.med, spec.unit) }),
-          /* @__PURE__ */ jsx21("text", { className: "hb-chart-axis", x: g.x, y: b.base + 19, textAnchor: "middle", children: g.label })
+          /* @__PURE__ */ jsx22("line", { className: "hb-box-median", x1: g.x - g.w / 2, x2: g.x + g.w / 2, y1: b.yAt(g.med), y2: b.yAt(g.med), stroke: "var(--hb-accent)", strokeWidth: 3, strokeLinecap: "round" }),
+          /* @__PURE__ */ jsx22("text", { className: "hb-chart-value hb-chart-halo", x: g.x + g.w / 2 + 5, y: b.yAt(g.med) + 4, children: fmt(g.med, spec.unit) }),
+          /* @__PURE__ */ jsx22("text", { className: "hb-chart-axis", x: g.x, y: b.base + 19, textAnchor: "middle", children: g.label })
         ] }, i))
       ] })
     }
@@ -4152,7 +4237,7 @@ function Box({ spec }) {
 }
 
 // src/blocks/chart/Treemap.tsx
-import { jsx as jsx22, jsxs as jsxs19 } from "react/jsx-runtime";
+import { jsx as jsx23, jsxs as jsxs20 } from "react/jsx-runtime";
 function Treemap({ spec }) {
   const frame = useStatFrame(spec, (W) => {
     const t2 = treemapLayout(spec, W);
@@ -4182,7 +4267,7 @@ function Treemap({ spec }) {
   });
   const t = frame.m;
   if (!t.tiles.length) return null;
-  return /* @__PURE__ */ jsx22(
+  return /* @__PURE__ */ jsx23(
     StatFigure,
     {
       spec,
@@ -4190,22 +4275,22 @@ function Treemap({ spec }) {
       frame,
       height: t.H,
       label: `${spec.title ?? (t.heat ? "Heatmap" : "Treemap")}: ${t.tiles.length} parts${t.heat ? ", coloured by change" : ""}`,
-      legend: t.heat ? /* @__PURE__ */ jsxs19("div", { className: "hb-legend", children: [
-        /* @__PURE__ */ jsxs19("span", { className: "hb-legend-item", children: [
-          /* @__PURE__ */ jsx22("i", { className: "hb-legend-dot", style: { background: "var(--hb-good)" } }),
+      legend: t.heat ? /* @__PURE__ */ jsxs20("div", { className: "hb-legend", children: [
+        /* @__PURE__ */ jsxs20("span", { className: "hb-legend-item", children: [
+          /* @__PURE__ */ jsx23("i", { className: "hb-legend-dot", style: { background: "var(--hb-good)" } }),
           "Up"
         ] }),
-        /* @__PURE__ */ jsxs19("span", { className: "hb-legend-item", children: [
-          /* @__PURE__ */ jsx22("i", { className: "hb-legend-dot", style: { background: "var(--hb-bad)" } }),
+        /* @__PURE__ */ jsxs20("span", { className: "hb-legend-item", children: [
+          /* @__PURE__ */ jsx23("i", { className: "hb-legend-dot", style: { background: "var(--hb-bad)" } }),
           "Down"
         ] })
       ] }) : void 0,
-      note: t.heat ? /* @__PURE__ */ jsxs19("div", { className: "hb-chart-axis-note", children: [
+      note: t.heat ? /* @__PURE__ */ jsxs20("div", { className: "hb-chart-axis-note", children: [
         spec.sizeBy === "move" ? "Tile size = size of the move" : "Tile size = weight",
         " \xB7 deeper colour = bigger move"
       ] }) : void 0,
-      children: /* @__PURE__ */ jsx22("g", { children: t.tiles.map((tile, k) => /* @__PURE__ */ jsxs19("g", { opacity: dim(frame.hover, k), children: [
-        /* @__PURE__ */ jsx22(
+      children: /* @__PURE__ */ jsx23("g", { children: t.tiles.map((tile, k) => /* @__PURE__ */ jsxs20("g", { opacity: dim(frame.hover, k), children: [
+        /* @__PURE__ */ jsx23(
           "rect",
           {
             className: "hb-treemap-tile",
@@ -4217,19 +4302,19 @@ function Treemap({ spec }) {
             fill: tile.fill,
             stroke: frame.hover === k ? "var(--hb-ink)" : "none",
             strokeWidth: 2,
-            children: /* @__PURE__ */ jsx22("title", { children: tile.tip })
+            children: /* @__PURE__ */ jsx23("title", { children: tile.tip })
           }
         ),
-        tile.showLabel && /* @__PURE__ */ jsx22("text", { className: "hb-treemap-label", x: tile.x + 7, y: tile.y + 17, children: tile.text }),
-        tile.showSecond && /* @__PURE__ */ jsx22("text", { className: "hb-treemap-value", x: tile.x + 7, y: tile.y + 33, children: tile.second })
+        tile.showLabel && /* @__PURE__ */ jsx23("text", { className: "hb-treemap-label", x: tile.x + 7, y: tile.y + 17, children: tile.text }),
+        tile.showSecond && /* @__PURE__ */ jsx23("text", { className: "hb-treemap-value", x: tile.x + 7, y: tile.y + 33, children: tile.second })
       ] }, tile.i)) })
     }
   );
 }
 
 // src/blocks/chart/PieChart.tsx
-import { useRef as useRef6, useState as useState9 } from "react";
-import { Fragment as Fragment6, jsx as jsx23, jsxs as jsxs20 } from "react/jsx-runtime";
+import { useRef as useRef6, useState as useState10 } from "react";
+import { Fragment as Fragment6, jsx as jsx24, jsxs as jsxs21 } from "react/jsx-runtime";
 var BOX = 168;
 var C = BOX / 2;
 var OUTER = 80;
@@ -4257,9 +4342,9 @@ function sliceColour(label2, i) {
   return partColour(i);
 }
 function PieChart({ spec }) {
-  const [picked, setPicked] = useState9(null);
-  const [tip, setTip] = useState9(null);
-  const [drill, setDrill] = useState9(null);
+  const [picked, setPicked] = useState10(null);
+  const [tip, setTip] = useState10(null);
+  const [drill, setDrill] = useState10(null);
   const svg = useRef6(null);
   const box = spec.height ?? BOX;
   const scale = box / BOX;
@@ -4289,13 +4374,13 @@ function PieChart({ spec }) {
     const [x, y] = at((slices[i].start + slices[i].end) / 2, donut ? (OUTER + HOLE) / 2 : OUTER * 0.6);
     const drawing = el.getBoundingClientRect();
     const around = body.getBoundingClientRect();
-    setTip({
+    setTip(tipWithDetails({
       x: drawing.left - around.left + x * scale,
       y: drawing.top - around.top + y * scale,
       title: String(spec.x[i]),
       rows: sliceRows(i),
       note: valuesAreShares ? void 0 : shareNote(values, values[i])
-    });
+    }, spec.details?.[i]));
   }
   function open(i) {
     pick(i);
@@ -4305,7 +4390,8 @@ function PieChart({ spec }) {
       kind: KIND_WORDS[spec.type],
       rows: sliceRows(i),
       note: valuesAreShares ? void 0 : shareNote(values, values[i]),
-      source: spec.source
+      source: spec.source,
+      items: spec.details?.[i]
     } });
   }
   const close = () => {
@@ -4321,15 +4407,15 @@ function PieChart({ spec }) {
     return 1;
   };
   const mouse = (i) => (e) => e.pointerType === "mouse" && pickKeep(i);
-  return /* @__PURE__ */ jsxs20(Fragment6, { children: [
-    /* @__PURE__ */ jsxs20("figure", { className: "hb-card hb-chart hb-pie", children: [
-      /* @__PURE__ */ jsx23("figcaption", { className: "hb-chart-title", children: spec.title ?? spec.series[0].name ?? "Chart" }),
-      !donut && /* @__PURE__ */ jsxs20("div", { className: "hb-chart-figure", children: [
-        /* @__PURE__ */ jsx23("span", { className: "hb-chart-big", children: headline.value }),
-        /* @__PURE__ */ jsx23("span", { className: "hb-chart-at", children: headline.label })
+  return /* @__PURE__ */ jsxs21(Fragment6, { children: [
+    /* @__PURE__ */ jsxs21("figure", { className: "hb-card hb-chart hb-pie", children: [
+      /* @__PURE__ */ jsx24("figcaption", { className: "hb-chart-title", children: spec.title ?? spec.series[0].name ?? "Chart" }),
+      !donut && /* @__PURE__ */ jsxs21("div", { className: "hb-chart-figure", children: [
+        /* @__PURE__ */ jsx24("span", { className: "hb-chart-big", children: headline.value }),
+        /* @__PURE__ */ jsx24("span", { className: "hb-chart-at", children: headline.label })
       ] }),
-      /* @__PURE__ */ jsxs20("div", { className: "hb-pie-body", children: [
-        /* @__PURE__ */ jsxs20(
+      /* @__PURE__ */ jsxs21("div", { className: "hb-pie-body", children: [
+        /* @__PURE__ */ jsxs21(
           "svg",
           {
             ref: svg,
@@ -4341,7 +4427,7 @@ function PieChart({ spec }) {
             "aria-label": chartLabel(spec),
             ...pickKeys(values.length, picked, pickKeep, false, () => picked !== null && open(picked)),
             children: [
-              slices.map((s, i) => /* @__PURE__ */ jsx23(
+              slices.map((s, i) => /* @__PURE__ */ jsx24(
                 "path",
                 {
                   d: slicePath(s.start, s.end, hole),
@@ -4354,45 +4440,47 @@ function PieChart({ spec }) {
                 },
                 i
               )),
-              donut && /* @__PURE__ */ jsxs20("g", { textAnchor: "middle", pointerEvents: "none", children: [
-                /* @__PURE__ */ jsx23("text", { x: C, y: C - 2, className: "hb-pie-total", children: headline.value }),
-                /* @__PURE__ */ jsx23("text", { x: C, y: C + 15, className: "hb-chart-axis", children: shortLabel(headline.label) })
+              donut && /* @__PURE__ */ jsxs21("g", { textAnchor: "middle", pointerEvents: "none", children: [
+                /* @__PURE__ */ jsx24("text", { x: C, y: C - 2, className: "hb-pie-total", children: headline.value }),
+                /* @__PURE__ */ jsx24("text", { x: C, y: C + 15, className: "hb-chart-axis", children: shortLabel(headline.label) })
               ] })
             ]
           }
         ),
-        /* @__PURE__ */ jsx23("table", { className: "hb-pie-legend", children: /* @__PURE__ */ jsx23("tbody", { children: values.map((v, i) => /* @__PURE__ */ jsxs20("tr", { onClick: () => open(i), onPointerEnter: mouse(i), onPointerLeave: mouse(null), style: { opacity: faded(i) }, children: [
-          /* @__PURE__ */ jsx23("td", { className: "hb-pie-swatch", children: /* @__PURE__ */ jsx23("i", { style: { background: sliceColour(String(spec.x[i]), i) } }) }),
-          /* @__PURE__ */ jsx23("td", { className: "hb-pie-name", children: spec.x[i] }),
-          !valuesAreShares && /* @__PURE__ */ jsx23("td", { className: "hb-pie-value", children: fmt(v, unit) }),
-          /* @__PURE__ */ jsx23("td", { className: "hb-pie-share", children: sharePct(v / total) })
+        /* @__PURE__ */ jsx24("table", { className: "hb-pie-legend", children: /* @__PURE__ */ jsx24("tbody", { children: values.map((v, i) => /* @__PURE__ */ jsxs21("tr", { onClick: () => open(i), onPointerEnter: mouse(i), onPointerLeave: mouse(null), style: { opacity: faded(i) }, children: [
+          /* @__PURE__ */ jsx24("td", { className: "hb-pie-swatch", children: /* @__PURE__ */ jsx24("i", { style: { background: sliceColour(String(spec.x[i]), i) } }) }),
+          /* @__PURE__ */ jsx24("td", { className: "hb-pie-name", children: spec.x[i] }),
+          !valuesAreShares && /* @__PURE__ */ jsx24("td", { className: "hb-pie-value", children: fmt(v, unit) }),
+          /* @__PURE__ */ jsx24("td", { className: "hb-pie-share", children: sharePct(v / total) })
         ] }, i)) }) }),
-        /* @__PURE__ */ jsx23(ChartTip, { tip })
+        /* @__PURE__ */ jsx24(ChartTip, { tip })
       ] }),
-      spec.caveat && /* @__PURE__ */ jsx23("div", { className: "hb-chart-caveat", children: spec.caveat }),
-      spec.source && /* @__PURE__ */ jsx23("div", { className: "hb-chart-source", children: spec.source })
+      spec.caveat && /* @__PURE__ */ jsx24("div", { className: "hb-chart-caveat", children: spec.caveat }),
+      spec.source && /* @__PURE__ */ jsx24("div", { className: "hb-chart-source", children: spec.source })
     ] }),
-    drill && /* @__PURE__ */ jsx23(ChartDetail, { detail: drill.detail, onClose: close })
+    drill && /* @__PURE__ */ jsx24(ChartDetail, { detail: drill.detail, onClose: close })
   ] });
 }
 
 // src/blocks/chart/ScatterChart.tsx
-import { useMemo as useMemo3, useRef as useRef7, useState as useState10 } from "react";
-import { Fragment as Fragment7, jsx as jsx24, jsxs as jsxs21 } from "react/jsx-runtime";
+import { useMemo as useMemo3, useRef as useRef7, useState as useState11 } from "react";
+import { Fragment as Fragment7, jsx as jsx25, jsxs as jsxs22 } from "react/jsx-runtime";
 var PICK_RADIUS = 28;
 function ScatterChart({ spec }) {
   const plot = useRef7(null);
   const svg = useRef7(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState10(null);
-  const [drill, setDrill] = useState10(null);
+  const [hover, setHover] = useState11(null);
+  const [drill, setDrill] = useState11(null);
   const down = useRef7(null);
   const scales = useMemo3(() => chartScales(spec, null), [spec]);
   const layout = useMemo3(() => scatterLayout(spec, width, scales), [spec, width, scales]);
-  const tip = useMemo3(
-    () => hover === null || !layout.dots[hover] ? null : scatterTip(spec, hover, layout),
-    [spec, hover, layout]
-  );
+  const tip = useMemo3(() => {
+    if (hover === null || !layout.dots[hover]) return null;
+    const point = layout.dots[hover].point;
+    const items = point?.detailIndex === void 0 ? void 0 : spec.details?.[point.detailIndex];
+    return tipWithDetails(scatterTip(spec, hover, layout), items);
+  }, [spec, hover, layout]);
   function pickAt(e) {
     const r = svg.current?.getBoundingClientRect();
     if (!r || !r.width) return;
@@ -4408,13 +4496,16 @@ function ScatterChart({ spec }) {
   }
   function detailAt(i) {
     const t = scatterTip(spec, i, layout);
+    const point = layout.dots[i]?.point;
+    const items = point?.detailIndex === void 0 ? void 0 : spec.details?.[point.detailIndex];
     return {
       datum: t.title,
       chartTitle: spec.title,
       kind: KIND_WORDS.scatter,
       rows: t.rows,
       note: `Point ${i + 1} of ${layout.dots.length}`,
-      source: spec.source
+      source: spec.source,
+      items
     };
   }
   const open = (i) => i !== null && setDrill({ at: i, detail: detailAt(i) });
@@ -4425,11 +4516,11 @@ function ScatterChart({ spec }) {
   const pick = (i) => {
     if (i !== null || !drill) setHover(i);
   };
-  return /* @__PURE__ */ jsxs21(Fragment7, { children: [
-    /* @__PURE__ */ jsxs21("figure", { className: "hb-card hb-chart", children: [
-      /* @__PURE__ */ jsx24("figcaption", { className: "hb-chart-head", children: /* @__PURE__ */ jsx24("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0]?.name ?? "Scatter" }) }),
-      /* @__PURE__ */ jsxs21("div", { ref: plot, className: "hb-chart-plot", children: [
-        /* @__PURE__ */ jsxs21(
+  return /* @__PURE__ */ jsxs22(Fragment7, { children: [
+    /* @__PURE__ */ jsxs22("figure", { className: "hb-card hb-chart", children: [
+      /* @__PURE__ */ jsx25("figcaption", { className: "hb-chart-head", children: /* @__PURE__ */ jsx25("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0]?.name ?? "Scatter" }) }),
+      /* @__PURE__ */ jsxs22("div", { ref: plot, className: "hb-chart-plot", children: [
+        /* @__PURE__ */ jsxs22(
           "svg",
           {
             ref: svg,
@@ -4451,8 +4542,8 @@ function ScatterChart({ spec }) {
               if (d && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) open(hover);
             },
             children: [
-              /* @__PURE__ */ jsx24(Axis, { spec, layout }),
-              layout.dots.map((dot, i) => /* @__PURE__ */ jsx24(
+              /* @__PURE__ */ jsx25(Axis, { spec, layout }),
+              layout.dots.map((dot, i) => /* @__PURE__ */ jsx25(
                 "circle",
                 {
                   cx: dot.cx,
@@ -4461,29 +4552,29 @@ function ScatterChart({ spec }) {
                   fill: partColour(dot.series),
                   opacity: hover === null || hover === i ? 1 : 0.55,
                   className: "hb-chart-dot",
-                  children: /* @__PURE__ */ jsx24("title", { children: dotText(spec, dot) })
+                  children: /* @__PURE__ */ jsx25("title", { children: dotText(spec, dot) })
                 },
                 `${dot.series}-${i}`
               ))
             ]
           }
         ),
-        /* @__PURE__ */ jsx24(ChartTip, { tip })
+        /* @__PURE__ */ jsx25(ChartTip, { tip })
       ] }),
-      spec.series.length > 1 && /* @__PURE__ */ jsx24(ChartLegend, { series: spec.series }),
-      spec.source && /* @__PURE__ */ jsx24("div", { className: "hb-chart-source", children: spec.source })
+      spec.series.length > 1 && /* @__PURE__ */ jsx25(ChartLegend, { series: spec.series }),
+      spec.source && /* @__PURE__ */ jsx25("div", { className: "hb-chart-source", children: spec.source })
     ] }),
-    drill && /* @__PURE__ */ jsx24(ChartDetail, { detail: drill.detail, onClose: close })
+    drill && /* @__PURE__ */ jsx25(ChartDetail, { detail: drill.detail, onClose: close })
   ] });
 }
 function Axis({ spec, layout }) {
-  return /* @__PURE__ */ jsxs21("g", { "aria-hidden": "true", children: [
-    layout.yTicks.map((t) => /* @__PURE__ */ jsxs21("g", { children: [
-      /* @__PURE__ */ jsx24("line", { x1: layout.left, x2: layout.right, y1: layout.yAt(t), y2: layout.yAt(t), className: "hb-chart-rule" }),
-      /* @__PURE__ */ jsx24("text", { x: layout.left - TICK_GAP, y: layout.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
+  return /* @__PURE__ */ jsxs22("g", { "aria-hidden": "true", children: [
+    layout.yTicks.map((t) => /* @__PURE__ */ jsxs22("g", { children: [
+      /* @__PURE__ */ jsx25("line", { x1: layout.left, x2: layout.right, y1: layout.yAt(t), y2: layout.yAt(t), className: "hb-chart-rule" }),
+      /* @__PURE__ */ jsx25("text", { x: layout.left - TICK_GAP, y: layout.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
     ] }, t)),
-    /* @__PURE__ */ jsx24("line", { x1: layout.left, x2: layout.right, y1: layout.base, y2: layout.base, className: "hb-chart-rule" }),
-    layout.xTicks.map((t) => /* @__PURE__ */ jsx24("text", { x: layout.xAt(t), y: layout.H - 8, textAnchor: "middle", className: "hb-chart-axis", children: fmt(t) }, t))
+    /* @__PURE__ */ jsx25("line", { x1: layout.left, x2: layout.right, y1: layout.base, y2: layout.base, className: "hb-chart-rule" }),
+    layout.xTicks.map((t) => /* @__PURE__ */ jsx25("text", { x: layout.xAt(t), y: layout.H - 8, textAnchor: "middle", className: "hb-chart-axis", children: fmt(t) }, t))
   ] });
 }
 function dotText(spec, dot) {
@@ -4505,17 +4596,18 @@ function nameOf(spec, layout) {
 }
 
 // src/blocks/chart/WaterfallChart.tsx
-import { useMemo as useMemo4, useRef as useRef8, useState as useState11 } from "react";
-import { Fragment as Fragment8, jsx as jsx25, jsxs as jsxs22 } from "react/jsx-runtime";
+import { useMemo as useMemo4, useRef as useRef8, useState as useState12 } from "react";
+import { Fragment as Fragment8, jsx as jsx26, jsxs as jsxs23 } from "react/jsx-runtime";
 function WaterfallChart({ spec }) {
   const plot = useRef8(null);
   const svg = useRef8(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState11(null);
-  const [drill, setDrill] = useState11(null);
+  const [hover, setHover] = useState12(null);
+  const [drill, setDrill] = useState12(null);
   const down = useRef8(null);
   const layout = useMemo4(() => waterfallLayout(spec, width), [spec, width]);
-  const tip = hover === null || !layout.bars[hover] ? null : waterfallTip(spec, hover, layout);
+  const detailIndex = hover === null ? void 0 : spec.series[0]?.points?.[hover]?.detailIndex ?? hover;
+  const tip = hover === null || !layout.bars[hover] ? null : tipWithDetails(waterfallTip(spec, hover, layout), detailIndex === void 0 ? void 0 : spec.details?.[detailIndex]);
   const unit = spec.series[0]?.unit ?? spec.unit;
   const last = layout.bars.length - 1;
   const shown = hover ?? (layout.bars[last] ? last : null);
@@ -4536,7 +4628,16 @@ function WaterfallChart({ spec }) {
   function detailAt(i) {
     const t = waterfallTip(spec, i, layout);
     const kind = layout.bars[i]?.total ? "Total" : KIND_WORDS.waterfall;
-    return { datum: t.title, chartTitle: spec.title, kind, rows: t.rows, note: t.note, source: spec.source };
+    const detailIndex2 = spec.series[0]?.points?.[i]?.detailIndex ?? i;
+    return {
+      datum: t.title,
+      chartTitle: spec.title,
+      kind,
+      rows: t.rows,
+      note: t.note,
+      source: spec.source,
+      items: spec.details?.[detailIndex2]
+    };
   }
   const open = (i) => {
     if (i === null || !layout.bars[i]) return;
@@ -4549,15 +4650,15 @@ function WaterfallChart({ spec }) {
   const pick = (i) => {
     if (i !== null || !drill) setHover(i);
   };
-  return /* @__PURE__ */ jsxs22(Fragment8, { children: [
-    /* @__PURE__ */ jsxs22("figure", { className: "hb-card hb-chart", children: [
-      /* @__PURE__ */ jsx25("figcaption", { className: "hb-chart-head", children: /* @__PURE__ */ jsx25("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0]?.name ?? "Waterfall" }) }),
-      spec.figure !== false && bar !== null && /* @__PURE__ */ jsxs22("div", { className: "hb-chart-figure", children: [
-        /* @__PURE__ */ jsx25("span", { className: "hb-chart-big", children: fmt(bar.to, unit) }),
-        /* @__PURE__ */ jsx25("span", { className: "hb-chart-at", children: spec.x[shown] })
+  return /* @__PURE__ */ jsxs23(Fragment8, { children: [
+    /* @__PURE__ */ jsxs23("figure", { className: "hb-card hb-chart", children: [
+      /* @__PURE__ */ jsx26("figcaption", { className: "hb-chart-head", children: /* @__PURE__ */ jsx26("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0]?.name ?? "Waterfall" }) }),
+      spec.figure !== false && bar !== null && /* @__PURE__ */ jsxs23("div", { className: "hb-chart-figure", children: [
+        /* @__PURE__ */ jsx26("span", { className: "hb-chart-big", children: fmt(bar.to, unit) }),
+        /* @__PURE__ */ jsx26("span", { className: "hb-chart-at", children: spec.x[shown] })
       ] }),
-      /* @__PURE__ */ jsxs22("div", { ref: plot, className: "hb-chart-plot", children: [
-        /* @__PURE__ */ jsxs22(
+      /* @__PURE__ */ jsxs23("div", { ref: plot, className: "hb-chart-plot", children: [
+        /* @__PURE__ */ jsxs23(
           "svg",
           {
             ref: svg,
@@ -4579,12 +4680,12 @@ function WaterfallChart({ spec }) {
               if (d && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) open(hover);
             },
             children: [
-              /* @__PURE__ */ jsx25(Axis2, { spec, layout }),
-              /* @__PURE__ */ jsx25("g", { "aria-hidden": "true", children: layout.bars.map((b, i) => {
+              /* @__PURE__ */ jsx26(Axis2, { spec, layout }),
+              /* @__PURE__ */ jsx26("g", { "aria-hidden": "true", children: layout.bars.map((b, i) => {
                 const prev = i ? layout.bars[i - 1] : null;
                 if (!b || !prev) return null;
                 const y = layout.yAt(prev.to);
-                return /* @__PURE__ */ jsx25(
+                return /* @__PURE__ */ jsx26(
                   "line",
                   {
                     x1: layout.xAt(i - 1) + layout.bar / 2,
@@ -4596,18 +4697,18 @@ function WaterfallChart({ spec }) {
                   i
                 );
               }) }),
-              layout.bars.map((b, i) => b === null ? null : /* @__PURE__ */ jsx25(
+              layout.bars.map((b, i) => b === null ? null : /* @__PURE__ */ jsx26(
                 "path",
                 {
                   d: barPath(layout.xAt(i) - layout.bar / 2, layout.bar, layout.yAt(b.from), layout.yAt(b.to)),
                   fill: colourOf(b),
                   opacity: hover === null || hover === i ? 1 : 0.55,
                   className: "hb-chart-bar",
-                  children: /* @__PURE__ */ jsx25("title", { children: barText(b, String(spec.x[i]), unit) })
+                  children: /* @__PURE__ */ jsx26("title", { children: barText(b, String(spec.x[i]), unit) })
                 },
                 i
               )),
-              layout.valueLabels && layout.bars.map((b, i) => b === null ? null : /* @__PURE__ */ jsx25(
+              layout.valueLabels && layout.bars.map((b, i) => b === null ? null : /* @__PURE__ */ jsx26(
                 "text",
                 {
                   x: layout.xAt(i),
@@ -4618,15 +4719,15 @@ function WaterfallChart({ spec }) {
                 },
                 i
               )),
-              /* @__PURE__ */ jsx25("g", { "aria-hidden": "true", children: layout.labels.map((label2, i) => /* @__PURE__ */ jsx25("text", { x: layout.xAt(i), y: layout.H - 7, textAnchor: "middle", className: "hb-chart-axis", children: label2 }, i)) })
+              /* @__PURE__ */ jsx26("g", { "aria-hidden": "true", children: layout.labels.map((label2, i) => /* @__PURE__ */ jsx26("text", { x: layout.xAt(i), y: layout.H - 7, textAnchor: "middle", className: "hb-chart-axis", children: label2 }, i)) })
             ]
           }
         ),
-        /* @__PURE__ */ jsx25(ChartTip, { tip })
+        /* @__PURE__ */ jsx26(ChartTip, { tip })
       ] }),
-      spec.source && /* @__PURE__ */ jsx25("div", { className: "hb-chart-source", children: spec.source })
+      spec.source && /* @__PURE__ */ jsx26("div", { className: "hb-chart-source", children: spec.source })
     ] }),
-    drill && /* @__PURE__ */ jsx25(ChartDetail, { detail: drill.detail, onClose: close })
+    drill && /* @__PURE__ */ jsx26(ChartDetail, { detail: drill.detail, onClose: close })
   ] });
 }
 function colourOf(bar) {
@@ -4634,12 +4735,12 @@ function colourOf(bar) {
   return bar.to >= bar.from ? "var(--hb-good)" : "var(--hb-warn)";
 }
 function Axis2({ spec, layout }) {
-  return /* @__PURE__ */ jsxs22("g", { "aria-hidden": "true", children: [
-    layout.ticks.map((t) => /* @__PURE__ */ jsxs22("g", { children: [
-      /* @__PURE__ */ jsx25("line", { x1: layout.left, x2: layout.right, y1: layout.yAt(t), y2: layout.yAt(t), className: "hb-chart-rule" }),
-      /* @__PURE__ */ jsx25("text", { x: layout.left - TICK_GAP, y: layout.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
+  return /* @__PURE__ */ jsxs23("g", { "aria-hidden": "true", children: [
+    layout.ticks.map((t) => /* @__PURE__ */ jsxs23("g", { children: [
+      /* @__PURE__ */ jsx26("line", { x1: layout.left, x2: layout.right, y1: layout.yAt(t), y2: layout.yAt(t), className: "hb-chart-rule" }),
+      /* @__PURE__ */ jsx26("text", { x: layout.left - TICK_GAP, y: layout.yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
     ] }, t)),
-    /* @__PURE__ */ jsx25("line", { x1: layout.left, x2: layout.right, y1: layout.yAt(0), y2: layout.yAt(0), className: "hb-chart-rule-strong" })
+    /* @__PURE__ */ jsx26("line", { x1: layout.left, x2: layout.right, y1: layout.yAt(0), y2: layout.yAt(0), className: "hb-chart-rule-strong" })
   ] });
 }
 function barText(bar, label2, unit) {
@@ -4656,30 +4757,30 @@ function nameOf2(spec, layout) {
 }
 
 // src/blocks/chart/Chart.tsx
-import { Fragment as Fragment9, jsx as jsx26, jsxs as jsxs23 } from "react/jsx-runtime";
+import { Fragment as Fragment9, jsx as jsx27, jsxs as jsxs24 } from "react/jsx-runtime";
 var WIDE_FROM = 60;
 function Chart({ spec }) {
-  if (spec.type === "gauge") return /* @__PURE__ */ jsx26(Gauge, { spec });
-  if (spec.type === "bullet") return /* @__PURE__ */ jsx26(Bullet, { spec });
-  if (spec.type === "funnel") return /* @__PURE__ */ jsx26(Funnel, { spec });
-  if (spec.type === "pareto") return /* @__PURE__ */ jsx26(Pareto, { spec });
-  if (spec.type === "radar") return /* @__PURE__ */ jsx26(Radar, { spec });
-  if (spec.type === "control") return /* @__PURE__ */ jsx26(Control, { spec });
-  if (spec.type === "bubble") return /* @__PURE__ */ jsx26(Bubble, { spec });
-  if (spec.type === "box") return /* @__PURE__ */ jsx26(Box, { spec });
-  if (spec.type === "treemap") return /* @__PURE__ */ jsx26(Treemap, { spec });
-  if (spec.type === "pie" || spec.type === "donut") return /* @__PURE__ */ jsx26(PieChart, { spec });
-  if (spec.type === "scatter") return /* @__PURE__ */ jsx26(ScatterChart, { spec });
-  if (spec.type === "waterfall") return /* @__PURE__ */ jsx26(WaterfallChart, { spec });
-  if (kindToDraw(spec) === "hbar") return /* @__PURE__ */ jsx26(HBarChart, { spec });
-  return /* @__PURE__ */ jsx26(XYChart, { spec });
+  if (spec.type === "gauge") return /* @__PURE__ */ jsx27(Gauge, { spec });
+  if (spec.type === "bullet") return /* @__PURE__ */ jsx27(Bullet, { spec });
+  if (spec.type === "funnel") return /* @__PURE__ */ jsx27(Funnel, { spec });
+  if (spec.type === "pareto") return /* @__PURE__ */ jsx27(Pareto, { spec });
+  if (spec.type === "radar") return /* @__PURE__ */ jsx27(Radar, { spec });
+  if (spec.type === "control") return /* @__PURE__ */ jsx27(Control, { spec });
+  if (spec.type === "bubble") return /* @__PURE__ */ jsx27(Bubble, { spec });
+  if (spec.type === "box") return /* @__PURE__ */ jsx27(Box, { spec });
+  if (spec.type === "treemap") return /* @__PURE__ */ jsx27(Treemap, { spec });
+  if (spec.type === "pie" || spec.type === "donut") return /* @__PURE__ */ jsx27(PieChart, { spec });
+  if (spec.type === "scatter") return /* @__PURE__ */ jsx27(ScatterChart, { spec });
+  if (spec.type === "waterfall") return /* @__PURE__ */ jsx27(WaterfallChart, { spec });
+  if (kindToDraw(spec) === "hbar") return /* @__PURE__ */ jsx27(HBarChart, { spec });
+  return /* @__PURE__ */ jsx27(XYChart, { spec });
 }
 function XYChart({ spec }) {
   const plot = useRef9(null);
   const svg = useRef9(null);
   const width = useWidth(plot);
-  const [hover, setHover] = useState12(null);
-  const [drill, setDrill] = useState12(null);
+  const [hover, setHover] = useState13(null);
+  const [drill, setDrill] = useState13(null);
   const down = useRef9(null);
   const gid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const n = spec.x.length;
@@ -4687,7 +4788,10 @@ function XYChart({ spec }) {
   const bands = useMemo5(() => piled ? stackSeries(spec.series, n) : null, [spec, n, piled]);
   const scales = useMemo5(() => chartScales(spec, bands), [spec, bands]);
   const layout = useMemo5(() => xyLayout(spec, width, scales), [spec, width, scales]);
-  const tip = useMemo5(() => hover === null ? null : xyTip(spec, hover, layout), [spec, hover, layout]);
+  const tip = useMemo5(
+    () => hover === null ? null : tipWithDetails(xyTip(spec, hover, layout), spec.details?.[hover]),
+    [spec, hover, layout]
+  );
   function pickAt(e) {
     const r = svg.current?.getBoundingClientRect();
     if (!r || !r.width) return;
@@ -4698,7 +4802,15 @@ function XYChart({ spec }) {
   }
   function detailAt(i) {
     const t = xyTip(spec, i, layout);
-    return { datum: t.title, chartTitle: spec.title, kind: KIND_WORDS[spec.type], rows: t.rows, note: t.note, source: spec.source };
+    return {
+      datum: t.title,
+      chartTitle: spec.title,
+      kind: KIND_WORDS[spec.type],
+      rows: t.rows,
+      note: t.note,
+      source: spec.source,
+      items: spec.details?.[i]
+    };
   }
   const open = (i) => i !== null && setDrill({ at: i, detail: detailAt(i) });
   const close = () => {
@@ -4710,11 +4822,11 @@ function XYChart({ spec }) {
   };
   const multiLegend = spec.type === "combo" || spec.type === "bar" && spec.series.length > 1 || spec.type === "line" && spec.series.length > 1;
   const wide = spec.type === "line" && n >= WIDE_FROM;
-  return /* @__PURE__ */ jsxs23(Fragment9, { children: [
-    /* @__PURE__ */ jsxs23("figure", { className: `hb-card hb-chart${wide ? " hb-chart-wide" : ""}`, children: [
-      /* @__PURE__ */ jsx26(Headline, { spec, hover }),
-      /* @__PURE__ */ jsxs23("div", { ref: plot, className: "hb-chart-plot", children: [
-        /* @__PURE__ */ jsxs23(
+  return /* @__PURE__ */ jsxs24(Fragment9, { children: [
+    /* @__PURE__ */ jsxs24("figure", { className: `hb-card hb-chart${wide ? " hb-chart-wide" : ""}`, children: [
+      /* @__PURE__ */ jsx27(Headline, { spec, hover }),
+      /* @__PURE__ */ jsxs24("div", { ref: plot, className: "hb-chart-plot", children: [
+        /* @__PURE__ */ jsxs24(
           "svg",
           {
             ref: svg,
@@ -4736,28 +4848,28 @@ function XYChart({ spec }) {
               if (d && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) open(hover);
             },
             children: [
-              /* @__PURE__ */ jsx26(XLabels, { spec, layout }),
-              /* @__PURE__ */ jsx26(AxisTitles, { spec, layout }),
-              spec.type === "range" && layout.ticks.length > 0 && /* @__PURE__ */ jsx26(Gridlines, { spec, layout }),
-              spec.type === "line" && /* @__PURE__ */ jsx26(LineMarks, { spec, layout, gid, hover }),
-              spec.type === "bar" && /* @__PURE__ */ jsx26(BarMarks, { spec, layout, hover }),
-              spec.type === "stacked" && bands && /* @__PURE__ */ jsx26(StackMarks, { bands, layout, hover }),
-              spec.type === "area" && bands && /* @__PURE__ */ jsx26(AreaMarks, { bands, layout }),
-              spec.type === "combo" && /* @__PURE__ */ jsx26(ComboMarks, { spec, layout, hover }),
-              spec.type === "histogram" && /* @__PURE__ */ jsx26(HistogramMarks, { spec, layout, hover }),
-              spec.type === "range" && /* @__PURE__ */ jsx26(RangeMarks, { spec, layout, hover }),
-              (spec.type === "area" || spec.type === "combo") && hover !== null && /* @__PURE__ */ jsx26(Crosshair, { layout, at: hover })
+              /* @__PURE__ */ jsx27(XLabels, { spec, layout }),
+              /* @__PURE__ */ jsx27(AxisTitles, { spec, layout }),
+              spec.type === "range" && layout.ticks.length > 0 && /* @__PURE__ */ jsx27(Gridlines, { spec, layout }),
+              spec.type === "line" && /* @__PURE__ */ jsx27(LineMarks, { spec, layout, gid, hover }),
+              spec.type === "bar" && /* @__PURE__ */ jsx27(BarMarks, { spec, layout, hover }),
+              spec.type === "stacked" && bands && /* @__PURE__ */ jsx27(StackMarks, { bands, layout, hover }),
+              spec.type === "area" && bands && /* @__PURE__ */ jsx27(AreaMarks, { bands, layout }),
+              spec.type === "combo" && /* @__PURE__ */ jsx27(ComboMarks, { spec, layout, hover }),
+              spec.type === "histogram" && /* @__PURE__ */ jsx27(HistogramMarks, { spec, layout, hover }),
+              spec.type === "range" && /* @__PURE__ */ jsx27(RangeMarks, { spec, layout, hover }),
+              (spec.type === "area" || spec.type === "combo") && hover !== null && /* @__PURE__ */ jsx27(Crosshair, { layout, at: hover })
             ]
           }
         ),
-        /* @__PURE__ */ jsx26(ChartTip, { tip })
+        /* @__PURE__ */ jsx27(ChartTip, { tip })
       ] }),
-      multiLegend && /* @__PURE__ */ jsx26(ChartLegend, { series: spec.series }),
-      piled && spec.series.length > 1 && /* @__PURE__ */ jsx26(ChartLegend, { series: spec.series, at: hover ?? lastIndex(spec), unit: spec.unit }),
-      spec.caveat && /* @__PURE__ */ jsx26("div", { className: "hb-chart-caveat", children: spec.caveat }),
-      spec.source && /* @__PURE__ */ jsx26("div", { className: "hb-chart-source", children: spec.source })
+      multiLegend && /* @__PURE__ */ jsx27(ChartLegend, { series: spec.series }),
+      piled && spec.series.length > 1 && /* @__PURE__ */ jsx27(ChartLegend, { series: spec.series, at: hover ?? lastIndex(spec), unit: spec.unit }),
+      spec.caveat && /* @__PURE__ */ jsx27("div", { className: "hb-chart-caveat", children: spec.caveat }),
+      spec.source && /* @__PURE__ */ jsx27("div", { className: "hb-chart-source", children: spec.source })
     ] }),
-    drill && /* @__PURE__ */ jsx26(ChartDetail, { detail: drill.detail, onClose: close })
+    drill && /* @__PURE__ */ jsx27(ChartDetail, { detail: drill.detail, onClose: close })
   ] });
 }
 function lastIndex(spec) {
@@ -4785,23 +4897,23 @@ function Headline({ spec, hover }) {
     counted ? `${counted.total} counted` : "",
     span && span.now !== null && span.low !== null && span.high !== null ? fmtSpan(span.low, span.high, unit) : ""
   ].filter(Boolean).join(" \xB7 ");
-  return /* @__PURE__ */ jsxs23(Fragment9, { children: [
-    /* @__PURE__ */ jsxs23("figcaption", { className: "hb-chart-head", children: [
-      /* @__PURE__ */ jsx26("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0].name ?? "Chart" }),
-      pct !== null && withFigure && /* @__PURE__ */ jsxs23("span", { className: `hb-chip ${pct >= 0 ? "hb-chip-good" : "hb-chip-warn"}`, children: [
+  return /* @__PURE__ */ jsxs24(Fragment9, { children: [
+    /* @__PURE__ */ jsxs24("figcaption", { className: "hb-chart-head", children: [
+      /* @__PURE__ */ jsx27("span", { className: "hb-chart-title", children: spec.title ?? spec.series[0].name ?? "Chart" }),
+      pct !== null && withFigure && /* @__PURE__ */ jsxs24("span", { className: `hb-chip ${pct >= 0 ? "hb-chip-good" : "hb-chip-warn"}`, children: [
         pct >= 0 ? "\u25B2" : "\u25BC",
         " ",
         Math.abs(pct).toFixed(1),
         "%"
       ] })
     ] }),
-    withFigure && /* @__PURE__ */ jsxs23("div", { className: "hb-chart-figure", children: [
-      /* @__PURE__ */ jsx26("span", { className: "hb-chart-big", children: big === null ? "\u2013" : typeof big === "string" ? big : fmt(big, unit) }),
-      /* @__PURE__ */ jsxs23("span", { className: "hb-chart-at", children: [
+    withFigure && /* @__PURE__ */ jsxs24("div", { className: "hb-chart-figure", children: [
+      /* @__PURE__ */ jsx27("span", { className: "hb-chart-big", children: big === null ? "\u2013" : typeof big === "string" ? big : fmt(big, unit) }),
+      /* @__PURE__ */ jsxs24("span", { className: "hb-chart-at", children: [
         at2,
         listed2.map((s, k) => {
           const v = s.data[shown] ?? null;
-          return v === null ? null : /* @__PURE__ */ jsxs23("span", { className: "hb-chart-other", children: [
+          return v === null ? null : /* @__PURE__ */ jsxs24("span", { className: "hb-chart-other", children: [
             s.name ? `${s.name} ` : "",
             fmt(v, s.unit ?? spec.unit)
           ] }, k);
@@ -4813,17 +4925,17 @@ function Headline({ spec, hover }) {
 function XLabels({ spec, layout }) {
   const last = spec.x.length - 1;
   const anchor = (i) => layout.slotted ? "middle" : i === 0 && last > 0 ? "start" : i === last && last > 0 ? "end" : "middle";
-  return /* @__PURE__ */ jsx26("g", { children: layout.xLabels.map((i) => /* @__PURE__ */ jsx26("text", { x: layout.xAt(i), y: layout.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i)) });
+  return /* @__PURE__ */ jsx27("g", { children: layout.xLabels.map((i) => /* @__PURE__ */ jsx27("text", { x: layout.xAt(i), y: layout.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i)) });
 }
 function AxisTitles({ spec, layout }) {
-  return /* @__PURE__ */ jsxs23("g", { children: [
-    spec.yLabel && /* @__PURE__ */ jsx26("text", { x: layout.left, y: layout.top - 6, className: "hb-chart-axis", children: spec.yLabel }),
-    spec.xLabel && /* @__PURE__ */ jsx26("text", { x: layout.left, y: layout.H - 2, className: "hb-chart-axis", children: spec.xLabel })
+  return /* @__PURE__ */ jsxs24("g", { children: [
+    spec.yLabel && /* @__PURE__ */ jsx27("text", { x: layout.left, y: layout.top - 6, className: "hb-chart-axis", children: spec.yLabel }),
+    spec.xLabel && /* @__PURE__ */ jsx27("text", { x: layout.left, y: layout.H - 2, className: "hb-chart-axis", children: spec.xLabel })
   ] });
 }
 
 // src/blocks/calculator/Calculator.tsx
-import { jsx as jsx27, jsxs as jsxs24 } from "react/jsx-runtime";
+import { jsx as jsx28, jsxs as jsxs25 } from "react/jsx-runtime";
 function Calculator({ title, inputs, outputs, chart }) {
   const [answers, write] = useStoredValue({
     door: "identity",
@@ -4842,20 +4954,20 @@ function Calculator({ title, inputs, outputs, chart }) {
   const values = useMemo6(() => new Map(inputs.map((x) => [x.id, answers[x.id] ?? x.value])), [inputs, answers]);
   const move = (id, v) => write({ ...answers, [id]: v });
   const spec = useMemo6(() => chart ? calcChartSpec(chart, values) : null, [chart, values]);
-  return /* @__PURE__ */ jsxs24("div", { className: "hb-card hb-calc", children: [
-    title && /* @__PURE__ */ jsx27("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx27(InlineText, { text: title }) }),
-    inputs.map((input) => /* @__PURE__ */ jsx27(Slider, { input, value: values.get(input.id) ?? input.value, onMove: (v) => move(input.id, v) }, input.id)),
-    outputs.length > 0 && /* @__PURE__ */ jsx27("div", { className: "hb-calc-results", children: outputs.map((o, i) => /* @__PURE__ */ jsx27(Result, { output: o, values }, i)) }),
-    spec && /* @__PURE__ */ jsx27(Chart, { spec })
+  return /* @__PURE__ */ jsxs25("div", { className: "hb-card hb-calc", children: [
+    title && /* @__PURE__ */ jsx28("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx28(InlineText, { text: title }) }),
+    inputs.map((input) => /* @__PURE__ */ jsx28(Slider, { input, value: values.get(input.id) ?? input.value, onMove: (v) => move(input.id, v) }, input.id)),
+    outputs.length > 0 && /* @__PURE__ */ jsx28("div", { className: "hb-calc-results", children: outputs.map((o, i) => /* @__PURE__ */ jsx28(Result, { output: o, values }, i)) }),
+    spec && /* @__PURE__ */ jsx28(Chart, { spec })
   ] });
 }
 function Slider({ input, value, onMove }) {
-  return /* @__PURE__ */ jsxs24("label", { className: "hb-calc-slider", children: [
-    /* @__PURE__ */ jsxs24("span", { className: "hb-calc-head", children: [
-      /* @__PURE__ */ jsx27("span", { className: "hb-calc-label", children: /* @__PURE__ */ jsx27(InlineText, { text: input.label }) }),
-      /* @__PURE__ */ jsx27("span", { className: "hb-calc-value", children: formatWithUnit(value, input.unit) })
+  return /* @__PURE__ */ jsxs25("label", { className: "hb-calc-slider", children: [
+    /* @__PURE__ */ jsxs25("span", { className: "hb-calc-head", children: [
+      /* @__PURE__ */ jsx28("span", { className: "hb-calc-label", children: /* @__PURE__ */ jsx28(InlineText, { text: input.label }) }),
+      /* @__PURE__ */ jsx28("span", { className: "hb-calc-value", children: formatWithUnit(value, input.unit) })
     ] }),
-    /* @__PURE__ */ jsx27(
+    /* @__PURE__ */ jsx28(
       "input",
       {
         type: "range",
@@ -4867,17 +4979,17 @@ function Slider({ input, value, onMove }) {
         onChange: (e) => onMove(Number(e.target.value))
       }
     ),
-    /* @__PURE__ */ jsxs24("span", { className: "hb-calc-ends", children: [
-      /* @__PURE__ */ jsx27("span", { children: formatWithUnit(input.min, input.unit) }),
-      /* @__PURE__ */ jsx27("span", { children: formatWithUnit(input.max, input.unit) })
+    /* @__PURE__ */ jsxs25("span", { className: "hb-calc-ends", children: [
+      /* @__PURE__ */ jsx28("span", { children: formatWithUnit(input.min, input.unit) }),
+      /* @__PURE__ */ jsx28("span", { children: formatWithUnit(input.max, input.unit) })
     ] })
   ] });
 }
 function Result({ output, values }) {
   const value = evaluate(output.formula, values);
-  return /* @__PURE__ */ jsxs24("div", { className: "hb-calc-result", children: [
-    /* @__PURE__ */ jsx27("div", { className: "hb-calc-result-label", children: /* @__PURE__ */ jsx27(InlineText, { text: output.label }) }),
-    /* @__PURE__ */ jsx27("div", { className: "hb-calc-result-value", "aria-live": "polite", children: value === null ? "\u2013" : formatWithUnit(value, output.unit) })
+  return /* @__PURE__ */ jsxs25("div", { className: "hb-calc-result", children: [
+    /* @__PURE__ */ jsx28("div", { className: "hb-calc-result-label", children: /* @__PURE__ */ jsx28(InlineText, { text: output.label }) }),
+    /* @__PURE__ */ jsx28("div", { className: "hb-calc-result-value", "aria-live": "polite", children: value === null ? "\u2013" : formatWithUnit(value, output.unit) })
   ] });
 }
 
@@ -4955,8 +5067,8 @@ function niceStep(rough) {
 }
 
 // src/blocks/calendar/Calendar.tsx
-import { useContext as useContext4 } from "react";
-import { jsx as jsx28, jsxs as jsxs25 } from "react/jsx-runtime";
+import { useContext as useContext5 } from "react";
+import { jsx as jsx29, jsxs as jsxs26 } from "react/jsx-runtime";
 var parts = (iso) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
@@ -4977,46 +5089,46 @@ function nextEvent(events, iso, now) {
   return events.find((e) => (e.end ?? e.start) > hm) ?? events.at(-1);
 }
 function Calendar({ date, title, events, week, ask }) {
-  const { fill } = useContext4(BlockActions);
+  const { fill } = useContext5(BlockActions);
   const now = /* @__PURE__ */ new Date();
   const day = parts(date);
   const next = nextEvent(events, date, now);
-  return /* @__PURE__ */ jsxs25("div", { className: "hb-card hb-cal", children: [
-    /* @__PURE__ */ jsxs25("div", { className: "hb-cal-date", children: [
-      /* @__PURE__ */ jsx28("span", { className: "hb-cal-weekday", children: day.toLocaleDateString("en-GB", { weekday: "long" }) }),
-      /* @__PURE__ */ jsx28("span", { className: "hb-cal-day", children: day.getDate() }),
-      /* @__PURE__ */ jsx28("span", { className: "hb-cal-month", children: day.toLocaleDateString("en-GB", { month: "long", year: "numeric" }) })
+  return /* @__PURE__ */ jsxs26("div", { className: "hb-card hb-cal", children: [
+    /* @__PURE__ */ jsxs26("div", { className: "hb-cal-date", children: [
+      /* @__PURE__ */ jsx29("span", { className: "hb-cal-weekday", children: day.toLocaleDateString("en-GB", { weekday: "long" }) }),
+      /* @__PURE__ */ jsx29("span", { className: "hb-cal-day", children: day.getDate() }),
+      /* @__PURE__ */ jsx29("span", { className: "hb-cal-month", children: day.toLocaleDateString("en-GB", { month: "long", year: "numeric" }) })
     ] }),
-    /* @__PURE__ */ jsxs25("div", { className: "hb-cal-mid", children: [
-      /* @__PURE__ */ jsxs25("div", { className: "hb-cal-next-row", children: [
-        title && /* @__PURE__ */ jsx28("span", { className: "hb-cal-title", children: title }),
-        next && /* @__PURE__ */ jsxs25("span", { className: "hb-cal-next", children: [
-          /* @__PURE__ */ jsx28("span", { className: "hb-cal-next-when", children: relativeDay(date, now) }),
-          /* @__PURE__ */ jsx28("span", { className: "hb-cal-next-time", children: next.end ? `${next.start}\u2013${next.end}` : next.start }),
-          /* @__PURE__ */ jsx28("span", { className: "hb-cal-next-title", children: next.title })
+    /* @__PURE__ */ jsxs26("div", { className: "hb-cal-mid", children: [
+      /* @__PURE__ */ jsxs26("div", { className: "hb-cal-next-row", children: [
+        title && /* @__PURE__ */ jsx29("span", { className: "hb-cal-title", children: title }),
+        next && /* @__PURE__ */ jsxs26("span", { className: "hb-cal-next", children: [
+          /* @__PURE__ */ jsx29("span", { className: "hb-cal-next-when", children: relativeDay(date, now) }),
+          /* @__PURE__ */ jsx29("span", { className: "hb-cal-next-time", children: next.end ? `${next.start}\u2013${next.end}` : next.start }),
+          /* @__PURE__ */ jsx29("span", { className: "hb-cal-next-title", children: next.title })
         ] }),
-        ask && /* @__PURE__ */ jsxs25("button", { type: "button", className: "hb-cal-ask", onClick: () => fill(ask), children: [
-          /* @__PURE__ */ jsx28(Icon, { name: "spark", size: 14 }),
+        ask && /* @__PURE__ */ jsxs26("button", { type: "button", className: "hb-cal-ask", onClick: () => fill(ask), children: [
+          /* @__PURE__ */ jsx29(Icon, { name: "spark", size: 14 }),
           " Ask about it"
         ] })
       ] }),
-      events.length ? /* @__PURE__ */ jsx28("ul", { className: "hb-cal-events", children: events.map((e, i) => /* @__PURE__ */ jsxs25("li", { title: e.place, children: [
-        /* @__PURE__ */ jsx28("span", { className: "hb-cal-event-time", children: e.start }),
-        /* @__PURE__ */ jsx28("span", { className: "hb-cal-event-title", children: e.title })
-      ] }, i)) }) : /* @__PURE__ */ jsx28("div", { className: "hb-cal-empty", children: "Nothing planned" })
+      events.length ? /* @__PURE__ */ jsx29("ul", { className: "hb-cal-events", children: events.map((e, i) => /* @__PURE__ */ jsxs26("li", { title: e.place, children: [
+        /* @__PURE__ */ jsx29("span", { className: "hb-cal-event-time", children: e.start }),
+        /* @__PURE__ */ jsx29("span", { className: "hb-cal-event-title", children: e.title })
+      ] }, i)) }) : /* @__PURE__ */ jsx29("div", { className: "hb-cal-empty", children: "Nothing planned" })
     ] }),
-    week.length > 0 && /* @__PURE__ */ jsx28("ul", { className: "hb-cal-week", "aria-label": "This week", children: week.map((d) => {
+    week.length > 0 && /* @__PURE__ */ jsx29("ul", { className: "hb-cal-week", "aria-label": "This week", children: week.map((d) => {
       const wd = parts(d.date);
       const cls = [d.date === date ? "is-selected" : "", d.count > 0 ? "has-events" : ""].filter(Boolean).join(" ");
-      return /* @__PURE__ */ jsxs25(
+      return /* @__PURE__ */ jsxs26(
         "li",
         {
           className: cls,
           "aria-label": `${wd.toLocaleDateString("en-GB", { weekday: "long", day: "numeric" })}: ${d.count} events`,
           children: [
-            /* @__PURE__ */ jsx28("span", { children: wd.toLocaleDateString("en-GB", { weekday: "narrow" }) }),
-            /* @__PURE__ */ jsx28("b", { children: wd.getDate() }),
-            /* @__PURE__ */ jsx28("i", { "aria-hidden": "true" })
+            /* @__PURE__ */ jsx29("span", { children: wd.toLocaleDateString("en-GB", { weekday: "narrow" }) }),
+            /* @__PURE__ */ jsx29("b", { children: wd.getDate() }),
+            /* @__PURE__ */ jsx29("i", { "aria-hidden": "true" })
           ]
         },
         d.date
@@ -5066,24 +5178,24 @@ function readCalendar(raw, here) {
 }
 
 // src/blocks/callout/Callout.tsx
-import { jsx as jsx29, jsxs as jsxs26 } from "react/jsx-runtime";
+import { jsx as jsx30, jsxs as jsxs27 } from "react/jsx-runtime";
 var TONE_ICON = { info: "info", tip: "spark", warn: "alert" };
 function Callout({ tone: tone4, title, text }) {
-  return /* @__PURE__ */ jsxs26("div", { className: `hb-callout hb-callout-${tone4}`, children: [
-    /* @__PURE__ */ jsx29("span", { className: "hb-callout-icon", children: /* @__PURE__ */ jsx29(Icon, { name: TONE_ICON[tone4], size: 17, stroke: 2.2 }) }),
-    /* @__PURE__ */ jsxs26("div", { className: "hb-callout-body", children: [
-      title && /* @__PURE__ */ jsx29("div", { className: "hb-callout-title", children: /* @__PURE__ */ jsx29(InlineText, { text: title }) }),
-      /* @__PURE__ */ jsx29("div", { children: /* @__PURE__ */ jsx29(InlineText, { text }) })
+  return /* @__PURE__ */ jsxs27("div", { className: `hb-callout hb-callout-${tone4}`, children: [
+    /* @__PURE__ */ jsx30("span", { className: "hb-callout-icon", children: /* @__PURE__ */ jsx30(Icon, { name: TONE_ICON[tone4], size: 17, stroke: 2.2 }) }),
+    /* @__PURE__ */ jsxs27("div", { className: "hb-callout-body", children: [
+      title && /* @__PURE__ */ jsx30("div", { className: "hb-callout-title", children: /* @__PURE__ */ jsx30(InlineText, { text: title }) }),
+      /* @__PURE__ */ jsx30("div", { children: /* @__PURE__ */ jsx30(InlineText, { text }) })
     ] })
   ] });
 }
 
 // src/blocks/upnext/UpNext.tsx
-import { useContext as useContext5 } from "react";
+import { useContext as useContext6 } from "react";
 
 // src/lib/EventArt.tsx
 import { useId as useId2 } from "react";
-import { jsx as jsx30, jsxs as jsxs27 } from "react/jsx-runtime";
+import { jsx as jsx31, jsxs as jsxs28 } from "react/jsx-runtime";
 var KIND_BG = {
   medical: { day: ["#d9f4ee", "#c4e2f4"], night: ["#12403f", "#183a5c"] },
   meeting: { day: ["#e4e7ff", "#ccd6ff"], night: ["#23285e", "#2e2f72"] },
@@ -5108,202 +5220,202 @@ function kindVars(kind) {
 function EventArt({ kind, size = 120 }) {
   const id = useId2().replace(/[^a-zA-Z0-9]/g, "");
   const g = (n) => `url(#${id}${n})`;
-  return /* @__PURE__ */ jsxs27("svg", { width: size, height: size, viewBox: "0 0 120 120", "aria-hidden": "true", children: [
-    /* @__PURE__ */ jsxs27("defs", { children: [
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}a`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#ffffff" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#dfe3ee" })
+  return /* @__PURE__ */ jsxs28("svg", { width: size, height: size, viewBox: "0 0 120 120", "aria-hidden": "true", children: [
+    /* @__PURE__ */ jsxs28("defs", { children: [
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}a`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#ffffff" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#dfe3ee" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}teal`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#5fd3c4" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#2a8fb0" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}teal`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#5fd3c4" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#2a8fb0" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}metal`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#f4f6fa" }),
-        /* @__PURE__ */ jsx30("stop", { offset: ".5", stopColor: "#b9c1cf" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#7f8898" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}metal`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#f4f6fa" }),
+        /* @__PURE__ */ jsx31("stop", { offset: ".5", stopColor: "#b9c1cf" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#7f8898" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}navy`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#5a6ad8" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#2f3a8f" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}navy`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#5a6ad8" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#2f3a8f" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}pink`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#ffb6c8" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#f07a9b" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}pink`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#ffb6c8" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#f07a9b" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}cream`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#fff6e6" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#f6dcb8" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}cream`, x1: "0", y1: "0", x2: "0", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#fff6e6" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#f6dcb8" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}gold`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#ffe08a" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#f2a33a" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}gold`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#ffe08a" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#f2a33a" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}sky`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#7cc4ff" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#3f7de0" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}sky`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#7cc4ff" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#3f7de0" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}violet`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#b7a3ff" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#6f5ae6" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}violet`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#b7a3ff" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#6f5ae6" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}green`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#8be0a4" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#2fae86" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}green`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#8be0a4" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#2fae86" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}kraft`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#e9c592" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#c08a52" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}kraft`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#e9c592" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#c08a52" })
       ] }),
-      /* @__PURE__ */ jsxs27("linearGradient", { id: `${id}coral`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
-        /* @__PURE__ */ jsx30("stop", { offset: "0", stopColor: "#ffb08a" }),
-        /* @__PURE__ */ jsx30("stop", { offset: "1", stopColor: "#f0636b" })
+      /* @__PURE__ */ jsxs28("linearGradient", { id: `${id}coral`, x1: "0", y1: "0", x2: "1", y2: "1", children: [
+        /* @__PURE__ */ jsx31("stop", { offset: "0", stopColor: "#ffb08a" }),
+        /* @__PURE__ */ jsx31("stop", { offset: "1", stopColor: "#f0636b" })
       ] })
     ] }),
-    /* @__PURE__ */ jsx30("ellipse", { cx: "60", cy: "108", rx: "34", ry: "5", fill: "rgba(40,30,60,.12)" }),
+    /* @__PURE__ */ jsx31("ellipse", { cx: "60", cy: "108", rx: "34", ry: "5", fill: "rgba(40,30,60,.12)" }),
     art(kind, g)
   ] });
 }
 function art(kind, g) {
   switch (kind) {
     case "medical":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M36 18 C30 40 34 56 52 60 C70 56 74 40 68 18", fill: "none", stroke: g("teal"), strokeWidth: "6", strokeLinecap: "round" }),
-        /* @__PURE__ */ jsx30("circle", { cx: "36", cy: "16", r: "5", fill: g("metal") }),
-        /* @__PURE__ */ jsx30("circle", { cx: "68", cy: "16", r: "5", fill: g("metal") }),
-        /* @__PURE__ */ jsx30("path", { d: "M52 60 C52 76 58 88 76 88", fill: "none", stroke: g("teal"), strokeWidth: "6", strokeLinecap: "round" }),
-        /* @__PURE__ */ jsx30("circle", { cx: "84", cy: "86", r: "14", fill: g("metal") }),
-        /* @__PURE__ */ jsx30("circle", { cx: "84", cy: "86", r: "8", fill: "#dfe6ef", stroke: "#9aa4b4", strokeWidth: "1.5" }),
-        /* @__PURE__ */ jsx30("circle", { cx: "80", cy: "82", r: "2.5", fill: "#fff", opacity: ".9" })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M36 18 C30 40 34 56 52 60 C70 56 74 40 68 18", fill: "none", stroke: g("teal"), strokeWidth: "6", strokeLinecap: "round" }),
+        /* @__PURE__ */ jsx31("circle", { cx: "36", cy: "16", r: "5", fill: g("metal") }),
+        /* @__PURE__ */ jsx31("circle", { cx: "68", cy: "16", r: "5", fill: g("metal") }),
+        /* @__PURE__ */ jsx31("path", { d: "M52 60 C52 76 58 88 76 88", fill: "none", stroke: g("teal"), strokeWidth: "6", strokeLinecap: "round" }),
+        /* @__PURE__ */ jsx31("circle", { cx: "84", cy: "86", r: "14", fill: g("metal") }),
+        /* @__PURE__ */ jsx31("circle", { cx: "84", cy: "86", r: "8", fill: "#dfe6ef", stroke: "#9aa4b4", strokeWidth: "1.5" }),
+        /* @__PURE__ */ jsx31("circle", { cx: "80", cy: "82", r: "2.5", fill: "#fff", opacity: ".9" })
       ] });
     case "meeting":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("rect", { x: "46", y: "22", width: "28", height: "16", rx: "6", fill: "none", stroke: "#3a4594", strokeWidth: "5" }),
-        /* @__PURE__ */ jsx30("rect", { x: "20", y: "34", width: "80", height: "58", rx: "12", fill: g("navy") }),
-        /* @__PURE__ */ jsx30("rect", { x: "20", y: "34", width: "80", height: "22", rx: "12", fill: "#6c7ce6", opacity: ".55" }),
-        /* @__PURE__ */ jsx30("rect", { x: "53", y: "52", width: "14", height: "12", rx: "3", fill: g("gold") }),
-        /* @__PURE__ */ jsx30("path", { d: "M26 40 h68", stroke: "#fff", strokeOpacity: ".35", strokeWidth: "2", strokeLinecap: "round" })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("rect", { x: "46", y: "22", width: "28", height: "16", rx: "6", fill: "none", stroke: "#3a4594", strokeWidth: "5" }),
+        /* @__PURE__ */ jsx31("rect", { x: "20", y: "34", width: "80", height: "58", rx: "12", fill: g("navy") }),
+        /* @__PURE__ */ jsx31("rect", { x: "20", y: "34", width: "80", height: "22", rx: "12", fill: "#6c7ce6", opacity: ".55" }),
+        /* @__PURE__ */ jsx31("rect", { x: "53", y: "52", width: "14", height: "12", rx: "3", fill: g("gold") }),
+        /* @__PURE__ */ jsx31("path", { d: "M26 40 h68", stroke: "#fff", strokeOpacity: ".35", strokeWidth: "2", strokeLinecap: "round" })
       ] });
     case "call":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("rect", { x: "16", y: "36", width: "64", height: "48", rx: "12", fill: g("sky") }),
-        /* @__PURE__ */ jsx30("path", { d: "M80 52 L104 38 V82 L80 68 Z", fill: "#2f63c4" }),
-        /* @__PURE__ */ jsx30("circle", { cx: "34", cy: "50", r: "5", fill: "#fff", opacity: ".85" }),
-        /* @__PURE__ */ jsx30("path", { d: "M24 44 h22", stroke: "#fff", strokeOpacity: ".4", strokeWidth: "2", strokeLinecap: "round" })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("rect", { x: "16", y: "36", width: "64", height: "48", rx: "12", fill: g("sky") }),
+        /* @__PURE__ */ jsx31("path", { d: "M80 52 L104 38 V82 L80 68 Z", fill: "#2f63c4" }),
+        /* @__PURE__ */ jsx31("circle", { cx: "34", cy: "50", r: "5", fill: "#fff", opacity: ".85" }),
+        /* @__PURE__ */ jsx31("path", { d: "M24 44 h22", stroke: "#fff", strokeOpacity: ".4", strokeWidth: "2", strokeLinecap: "round" })
       ] });
     case "birthday":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("rect", { x: "26", y: "66", width: "68", height: "30", rx: "8", fill: g("pink") }),
-        /* @__PURE__ */ jsx30("path", { d: "M26 72 q8 8 17 0 t17 0 t17 0 t17 0", fill: "#fff4f7" }),
-        /* @__PURE__ */ jsx30("rect", { x: "36", y: "44", width: "48", height: "24", rx: "7", fill: g("cream") }),
-        /* @__PURE__ */ jsx30("path", { d: "M36 50 q6 6 12 0 t12 0 t12 0 t12 0", fill: "#fff" }),
-        [48, 60, 72].map((x) => /* @__PURE__ */ jsxs27("g", { children: [
-          /* @__PURE__ */ jsx30("rect", { x: x - 2.5, y: "28", width: "5", height: "16", rx: "2", fill: x === 60 ? "#7cc4ff" : "#b7a3ff" }),
-          /* @__PURE__ */ jsx30("path", { d: `M${x} 18 q4 5 0 9 q-4 -4 0 -9`, fill: g("gold") })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("rect", { x: "26", y: "66", width: "68", height: "30", rx: "8", fill: g("pink") }),
+        /* @__PURE__ */ jsx31("path", { d: "M26 72 q8 8 17 0 t17 0 t17 0 t17 0", fill: "#fff4f7" }),
+        /* @__PURE__ */ jsx31("rect", { x: "36", y: "44", width: "48", height: "24", rx: "7", fill: g("cream") }),
+        /* @__PURE__ */ jsx31("path", { d: "M36 50 q6 6 12 0 t12 0 t12 0 t12 0", fill: "#fff" }),
+        [48, 60, 72].map((x) => /* @__PURE__ */ jsxs28("g", { children: [
+          /* @__PURE__ */ jsx31("rect", { x: x - 2.5, y: "28", width: "5", height: "16", rx: "2", fill: x === 60 ? "#7cc4ff" : "#b7a3ff" }),
+          /* @__PURE__ */ jsx31("path", { d: `M${x} 18 q4 5 0 9 q-4 -4 0 -9`, fill: g("gold") })
         ] }, x)),
-        /* @__PURE__ */ jsxs27("g", { transform: "translate(96 32)", children: [
-          [0, 72, 144, 216, 288].map((r) => /* @__PURE__ */ jsx30("ellipse", { cx: "0", cy: "-7", rx: "4.5", ry: "7", fill: "#ff8fb0", transform: `rotate(${r})` }, r)),
-          /* @__PURE__ */ jsx30("circle", { r: "4", fill: g("gold") })
+        /* @__PURE__ */ jsxs28("g", { transform: "translate(96 32)", children: [
+          [0, 72, 144, 216, 288].map((r) => /* @__PURE__ */ jsx31("ellipse", { cx: "0", cy: "-7", rx: "4.5", ry: "7", fill: "#ff8fb0", transform: `rotate(${r})` }, r)),
+          /* @__PURE__ */ jsx31("circle", { r: "4", fill: g("gold") })
         ] })
       ] });
     case "celebration":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("rect", { x: "24", y: "50", width: "72", height: "46", rx: "8", fill: g("violet") }),
-        /* @__PURE__ */ jsx30("rect", { x: "20", y: "38", width: "80", height: "18", rx: "6", fill: "#9b86f5" }),
-        /* @__PURE__ */ jsx30("rect", { x: "55", y: "38", width: "10", height: "58", fill: g("gold") }),
-        /* @__PURE__ */ jsx30("path", { d: "M60 38 C44 18 30 30 46 38 Z M60 38 C76 18 90 30 74 38 Z", fill: g("gold") })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("rect", { x: "24", y: "50", width: "72", height: "46", rx: "8", fill: g("violet") }),
+        /* @__PURE__ */ jsx31("rect", { x: "20", y: "38", width: "80", height: "18", rx: "6", fill: "#9b86f5" }),
+        /* @__PURE__ */ jsx31("rect", { x: "55", y: "38", width: "10", height: "58", fill: g("gold") }),
+        /* @__PURE__ */ jsx31("path", { d: "M60 38 C44 18 30 30 46 38 Z M60 38 C76 18 90 30 74 38 Z", fill: g("gold") })
       ] });
     case "travel":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M20 86 a14 14 0 0 1 22 -12 a18 18 0 0 1 34 4 a12 12 0 0 1 4 24 H26 a12 12 0 0 1 -6 -16 z", fill: "#ffffff", opacity: ".95" }),
-        /* @__PURE__ */ jsxs27("g", { transform: "rotate(-18 60 46)", children: [
-          /* @__PURE__ */ jsx30("path", { d: "M14 50 C40 44 80 44 104 48 C110 50 110 54 104 56 C80 60 40 60 14 54 Z", fill: g("sky") }),
-          /* @__PURE__ */ jsx30("path", { d: "M54 50 L40 24 L50 24 L74 50 Z M54 56 L44 76 L54 76 L72 56 Z", fill: "#2f63c4" }),
-          /* @__PURE__ */ jsx30("path", { d: "M18 50 L10 38 L18 38 L28 50 Z", fill: "#2f63c4" }),
-          [66, 74, 82, 90].map((x) => /* @__PURE__ */ jsx30("circle", { cx: x, cy: "50", r: "2", fill: "#fff" }, x))
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M20 86 a14 14 0 0 1 22 -12 a18 18 0 0 1 34 4 a12 12 0 0 1 4 24 H26 a12 12 0 0 1 -6 -16 z", fill: "#ffffff", opacity: ".95" }),
+        /* @__PURE__ */ jsxs28("g", { transform: "rotate(-18 60 46)", children: [
+          /* @__PURE__ */ jsx31("path", { d: "M14 50 C40 44 80 44 104 48 C110 50 110 54 104 56 C80 60 40 60 14 54 Z", fill: g("sky") }),
+          /* @__PURE__ */ jsx31("path", { d: "M54 50 L40 24 L50 24 L74 50 Z M54 56 L44 76 L54 76 L72 56 Z", fill: "#2f63c4" }),
+          /* @__PURE__ */ jsx31("path", { d: "M18 50 L10 38 L18 38 L28 50 Z", fill: "#2f63c4" }),
+          [66, 74, 82, 90].map((x) => /* @__PURE__ */ jsx31("circle", { cx: x, cy: "50", r: "2", fill: "#fff" }, x))
         ] })
       ] });
     case "meal":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M28 50 h56 v26 a22 22 0 0 1 -22 22 h-12 a22 22 0 0 1 -22 -22 z", fill: g("coral") }),
-        /* @__PURE__ */ jsx30("path", { d: "M84 56 a12 12 0 0 1 0 24", fill: "none", stroke: "#e5556a", strokeWidth: "6" }),
-        /* @__PURE__ */ jsx30("ellipse", { cx: "56", cy: "50", rx: "28", ry: "5", fill: "#7a3b2a", opacity: ".8" }),
-        [44, 56, 68].map((x) => /* @__PURE__ */ jsx30("path", { d: `M${x} 40 q-6 -8 0 -14 q6 -6 0 -14`, fill: "none", stroke: "#c9b6d8", strokeWidth: "3", strokeLinecap: "round" }, x))
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M28 50 h56 v26 a22 22 0 0 1 -22 22 h-12 a22 22 0 0 1 -22 -22 z", fill: g("coral") }),
+        /* @__PURE__ */ jsx31("path", { d: "M84 56 a12 12 0 0 1 0 24", fill: "none", stroke: "#e5556a", strokeWidth: "6" }),
+        /* @__PURE__ */ jsx31("ellipse", { cx: "56", cy: "50", rx: "28", ry: "5", fill: "#7a3b2a", opacity: ".8" }),
+        [44, 56, 68].map((x) => /* @__PURE__ */ jsx31("path", { d: `M${x} 40 q-6 -8 0 -14 q6 -6 0 -14`, fill: "none", stroke: "#c9b6d8", strokeWidth: "3", strokeLinecap: "round" }, x))
       ] });
     case "fitness":
-      return /* @__PURE__ */ jsxs27("g", { transform: "rotate(-20 60 60)", children: [
-        /* @__PURE__ */ jsx30("rect", { x: "34", y: "56", width: "52", height: "8", rx: "4", fill: g("metal") }),
-        /* @__PURE__ */ jsx30("rect", { x: "18", y: "40", width: "16", height: "40", rx: "5", fill: g("green") }),
-        /* @__PURE__ */ jsx30("rect", { x: "86", y: "40", width: "16", height: "40", rx: "5", fill: g("green") }),
-        /* @__PURE__ */ jsx30("rect", { x: "10", y: "48", width: "10", height: "24", rx: "4", fill: "#2a9e7b" }),
-        /* @__PURE__ */ jsx30("rect", { x: "100", y: "48", width: "10", height: "24", rx: "4", fill: "#2a9e7b" })
+      return /* @__PURE__ */ jsxs28("g", { transform: "rotate(-20 60 60)", children: [
+        /* @__PURE__ */ jsx31("rect", { x: "34", y: "56", width: "52", height: "8", rx: "4", fill: g("metal") }),
+        /* @__PURE__ */ jsx31("rect", { x: "18", y: "40", width: "16", height: "40", rx: "5", fill: g("green") }),
+        /* @__PURE__ */ jsx31("rect", { x: "86", y: "40", width: "16", height: "40", rx: "5", fill: g("green") }),
+        /* @__PURE__ */ jsx31("rect", { x: "10", y: "48", width: "10", height: "24", rx: "4", fill: "#2a9e7b" }),
+        /* @__PURE__ */ jsx31("rect", { x: "100", y: "48", width: "10", height: "24", rx: "4", fill: "#2a9e7b" })
       ] });
     case "card":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M58 16 h36 v70 l-6 -4 l-6 4 l-6 -4 l-6 4 l-6 -4 l-6 4 z", fill: "#fff", stroke: "#e3dcf2" }),
-        [30, 40, 50].map((y) => /* @__PURE__ */ jsx30("path", { d: `M64 ${y} h24`, stroke: "#c9c1e0", strokeWidth: "3", strokeLinecap: "round" }, y)),
-        /* @__PURE__ */ jsxs27("g", { transform: "rotate(-12 50 70)", children: [
-          /* @__PURE__ */ jsx30("rect", { x: "12", y: "50", width: "78", height: "48", rx: "9", fill: g("violet") }),
-          /* @__PURE__ */ jsx30("rect", { x: "12", y: "62", width: "78", height: "9", fill: "#4a3bb0", opacity: ".7" }),
-          /* @__PURE__ */ jsx30("rect", { x: "22", y: "78", width: "16", height: "11", rx: "2.5", fill: g("gold") }),
-          /* @__PURE__ */ jsx30("path", { d: "M56 86 h24", stroke: "#fff", strokeOpacity: ".7", strokeWidth: "3", strokeLinecap: "round" })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M58 16 h36 v70 l-6 -4 l-6 4 l-6 -4 l-6 4 l-6 -4 l-6 4 z", fill: "#fff", stroke: "#e3dcf2" }),
+        [30, 40, 50].map((y) => /* @__PURE__ */ jsx31("path", { d: `M64 ${y} h24`, stroke: "#c9c1e0", strokeWidth: "3", strokeLinecap: "round" }, y)),
+        /* @__PURE__ */ jsxs28("g", { transform: "rotate(-12 50 70)", children: [
+          /* @__PURE__ */ jsx31("rect", { x: "12", y: "50", width: "78", height: "48", rx: "9", fill: g("violet") }),
+          /* @__PURE__ */ jsx31("rect", { x: "12", y: "62", width: "78", height: "9", fill: "#4a3bb0", opacity: ".7" }),
+          /* @__PURE__ */ jsx31("rect", { x: "22", y: "78", width: "16", height: "11", rx: "2.5", fill: g("gold") }),
+          /* @__PURE__ */ jsx31("path", { d: "M56 86 h24", stroke: "#fff", strokeOpacity: ".7", strokeWidth: "3", strokeLinecap: "round" })
         ] })
       ] });
     case "bill":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M30 14 h60 v84 l-7.5 -6 l-7.5 6 l-7.5 -6 l-7.5 6 l-7.5 -6 l-7.5 6 l-7.5 -6 l-7.5 6 z", fill: "#fff", stroke: "#dfe3f0" }),
-        /* @__PURE__ */ jsx30("circle", { cx: "60", cy: "40", r: "15", fill: g("violet") }),
-        /* @__PURE__ */ jsx30("path", { d: "M60 30 v20 M65 35.5 c0 -2.5 -2.2 -3.5 -5 -3.5 c-3 0 -5 1.5 -5 3.8 c0 5.7 10 2.7 10 8.4 c0 2.4 -2.2 3.8 -5 3.8 c-2.8 0 -5 -1.1 -5 -3.6", fill: "none", stroke: "#fff", strokeWidth: "2.5", strokeLinecap: "round", strokeLinejoin: "round" }),
-        [64, 72, 80].map((y, i) => /* @__PURE__ */ jsx30("path", { d: `M40 ${y} h${i === 2 ? 22 : 40}`, stroke: "#cfd4e6", strokeWidth: "3", strokeLinecap: "round" }, y))
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M30 14 h60 v84 l-7.5 -6 l-7.5 6 l-7.5 -6 l-7.5 6 l-7.5 -6 l-7.5 6 l-7.5 -6 l-7.5 6 z", fill: "#fff", stroke: "#dfe3f0" }),
+        /* @__PURE__ */ jsx31("circle", { cx: "60", cy: "40", r: "15", fill: g("violet") }),
+        /* @__PURE__ */ jsx31("path", { d: "M60 30 v20 M65 35.5 c0 -2.5 -2.2 -3.5 -5 -3.5 c-3 0 -5 1.5 -5 3.8 c0 5.7 10 2.7 10 8.4 c0 2.4 -2.2 3.8 -5 3.8 c-2.8 0 -5 -1.1 -5 -3.6", fill: "none", stroke: "#fff", strokeWidth: "2.5", strokeLinecap: "round", strokeLinejoin: "round" }),
+        [64, 72, 80].map((y, i) => /* @__PURE__ */ jsx31("path", { d: `M40 ${y} h${i === 2 ? 22 : 40}`, stroke: "#cfd4e6", strokeWidth: "3", strokeLinecap: "round" }, y))
       ] });
     case "insurance":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M60 14 L94 26 V54 C94 78 78 94 60 102 C42 94 26 78 26 54 V26 Z", fill: g("green") }),
-        /* @__PURE__ */ jsx30("path", { d: "M60 22 L86 31 V54 C86 73 74 86 60 93 Z", fill: "#fff", opacity: ".18" }),
-        /* @__PURE__ */ jsx30("path", { d: "M44 58 L56 70 L78 46", fill: "none", stroke: "#fff", strokeWidth: "7", strokeLinecap: "round", strokeLinejoin: "round" })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M60 14 L94 26 V54 C94 78 78 94 60 102 C42 94 26 78 26 54 V26 Z", fill: g("green") }),
+        /* @__PURE__ */ jsx31("path", { d: "M60 22 L86 31 V54 C86 73 74 86 60 93 Z", fill: "#fff", opacity: ".18" }),
+        /* @__PURE__ */ jsx31("path", { d: "M44 58 L56 70 L78 46", fill: "none", stroke: "#fff", strokeWidth: "7", strokeLinecap: "round", strokeLinejoin: "round" })
       ] });
     case "delivery":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M60 18 L100 36 V82 L60 100 L20 82 V36 Z", fill: g("kraft") }),
-        /* @__PURE__ */ jsx30("path", { d: "M20 36 L60 54 L100 36", fill: "none", stroke: "#a86f3a", strokeWidth: "2" }),
-        /* @__PURE__ */ jsx30("path", { d: "M60 54 V100", stroke: "#a86f3a", strokeWidth: "2" }),
-        /* @__PURE__ */ jsx30("path", { d: "M40 27 L80 45 V60 L72 56 V49 L33 31 Z", fill: "#f6e2bf" })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M60 18 L100 36 V82 L60 100 L20 82 V36 Z", fill: g("kraft") }),
+        /* @__PURE__ */ jsx31("path", { d: "M20 36 L60 54 L100 36", fill: "none", stroke: "#a86f3a", strokeWidth: "2" }),
+        /* @__PURE__ */ jsx31("path", { d: "M60 54 V100", stroke: "#a86f3a", strokeWidth: "2" }),
+        /* @__PURE__ */ jsx31("path", { d: "M40 27 L80 45 V60 L72 56 V49 L33 31 Z", fill: "#f6e2bf" })
       ] });
     case "school":
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("path", { d: "M60 24 L108 44 L60 64 L12 44 Z", fill: g("navy") }),
-        /* @__PURE__ */ jsx30("path", { d: "M32 54 V76 C32 84 88 84 88 76 V54 L60 66 Z", fill: "#3a4594" }),
-        /* @__PURE__ */ jsx30("path", { d: "M100 47 V74", stroke: g("gold"), strokeWidth: "3" }),
-        /* @__PURE__ */ jsx30("circle", { cx: "100", cy: "78", r: "5", fill: g("gold") })
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("path", { d: "M60 24 L108 44 L60 64 L12 44 Z", fill: g("navy") }),
+        /* @__PURE__ */ jsx31("path", { d: "M32 54 V76 C32 84 88 84 88 76 V54 L60 66 Z", fill: "#3a4594" }),
+        /* @__PURE__ */ jsx31("path", { d: "M100 47 V74", stroke: g("gold"), strokeWidth: "3" }),
+        /* @__PURE__ */ jsx31("circle", { cx: "100", cy: "78", r: "5", fill: g("gold") })
       ] });
     case "show":
-      return /* @__PURE__ */ jsxs27("g", { transform: "rotate(-10 60 60)", children: [
-        /* @__PURE__ */ jsx30("path", { d: "M14 36 h92 v14 a10 10 0 0 0 0 20 v14 h-92 v-14 a10 10 0 0 0 0 -20 z", fill: g("coral") }),
-        /* @__PURE__ */ jsx30("path", { d: "M78 38 v44", stroke: "#fff", strokeOpacity: ".7", strokeWidth: "2.5", strokeDasharray: "4 5" }),
-        /* @__PURE__ */ jsx30("path", { d: "M30 52 h36 M30 64 h24", stroke: "#fff", strokeOpacity: ".85", strokeWidth: "4", strokeLinecap: "round" }),
-        /* @__PURE__ */ jsx30("path", { d: "M92 52 l3 6 6 1 -4.5 4 1 6 -5.5 -3 -5.5 3 1 -6 -4.5 -4 6 -1 z", fill: g("gold") })
+      return /* @__PURE__ */ jsxs28("g", { transform: "rotate(-10 60 60)", children: [
+        /* @__PURE__ */ jsx31("path", { d: "M14 36 h92 v14 a10 10 0 0 0 0 20 v14 h-92 v-14 a10 10 0 0 0 0 -20 z", fill: g("coral") }),
+        /* @__PURE__ */ jsx31("path", { d: "M78 38 v44", stroke: "#fff", strokeOpacity: ".7", strokeWidth: "2.5", strokeDasharray: "4 5" }),
+        /* @__PURE__ */ jsx31("path", { d: "M30 52 h36 M30 64 h24", stroke: "#fff", strokeOpacity: ".85", strokeWidth: "4", strokeLinecap: "round" }),
+        /* @__PURE__ */ jsx31("path", { d: "M92 52 l3 6 6 1 -4.5 4 1 6 -5.5 -3 -5.5 3 1 -6 -4.5 -4 6 -1 z", fill: g("gold") })
       ] });
     default:
-      return /* @__PURE__ */ jsxs27("g", { children: [
-        /* @__PURE__ */ jsx30("rect", { x: "22", y: "24", width: "76", height: "74", rx: "14", fill: "#fff", stroke: "#e1e4ef" }),
-        /* @__PURE__ */ jsx30("path", { d: "M22 38 a14 14 0 0 1 14 -14 h48 a14 14 0 0 1 14 14 v8 h-76 z", fill: g("coral") }),
-        /* @__PURE__ */ jsx30("rect", { x: "38", y: "16", width: "6", height: "16", rx: "3", fill: "#8a91a6" }),
-        /* @__PURE__ */ jsx30("rect", { x: "76", y: "16", width: "6", height: "16", rx: "3", fill: "#8a91a6" }),
-        [0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => /* @__PURE__ */ jsx30("rect", { x: 34 + c * 14, y: 56 + r * 12, width: "8", height: "6", rx: "2", fill: r === 1 && c === 2 ? "#f0636b" : "#d8dceb" }, `${r}${c}`)))
+      return /* @__PURE__ */ jsxs28("g", { children: [
+        /* @__PURE__ */ jsx31("rect", { x: "22", y: "24", width: "76", height: "74", rx: "14", fill: "#fff", stroke: "#e1e4ef" }),
+        /* @__PURE__ */ jsx31("path", { d: "M22 38 a14 14 0 0 1 14 -14 h48 a14 14 0 0 1 14 14 v8 h-76 z", fill: g("coral") }),
+        /* @__PURE__ */ jsx31("rect", { x: "38", y: "16", width: "6", height: "16", rx: "3", fill: "#8a91a6" }),
+        /* @__PURE__ */ jsx31("rect", { x: "76", y: "16", width: "6", height: "16", rx: "3", fill: "#8a91a6" }),
+        [0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => /* @__PURE__ */ jsx31("rect", { x: 34 + c * 14, y: 56 + r * 12, width: "8", height: "6", rx: "2", fill: r === 1 && c === 2 ? "#f0636b" : "#d8dceb" }, `${r}${c}`)))
       ] });
   }
 }
 
 // src/blocks/upnext/UpNext.tsx
-import { jsx as jsx31, jsxs as jsxs28 } from "react/jsx-runtime";
+import { jsx as jsx32, jsxs as jsxs29 } from "react/jsx-runtime";
 var dayOf2 = (iso) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y, m - 1, d);
 };
 function Card({ item, compact }) {
-  const { fill } = useContext5(BlockActions);
+  const { fill } = useContext6(BlockActions);
   const day = dayOf2(item.date);
-  return /* @__PURE__ */ jsxs28(
+  return /* @__PURE__ */ jsxs29(
     "button",
     {
       type: "button",
@@ -5311,27 +5423,27 @@ function Card({ item, compact }) {
       style: kindVars(item.kind),
       onClick: () => fill(item.ask ?? `Tell me about ${item.title}`),
       children: [
-        /* @__PURE__ */ jsxs28("span", { className: "hb-up-top", children: [
-          /* @__PURE__ */ jsxs28("span", { children: [
-            /* @__PURE__ */ jsxs28("span", { className: "hb-up-weekday", children: [
+        /* @__PURE__ */ jsxs29("span", { className: "hb-up-top", children: [
+          /* @__PURE__ */ jsxs29("span", { children: [
+            /* @__PURE__ */ jsxs29("span", { className: "hb-up-weekday", children: [
               day.toLocaleDateString("en-GB", { weekday: "short" }),
-              item.source && /* @__PURE__ */ jsx31("span", { className: "hb-up-source", title: item.source === "mail" ? "From mail" : "From calendar", children: /* @__PURE__ */ jsx31(Icon, { name: item.source === "mail" ? "mail" : "cal", size: 11, stroke: 2.4 }) })
+              item.source && /* @__PURE__ */ jsx32("span", { className: "hb-up-source", title: item.source === "mail" ? "From mail" : "From calendar", children: /* @__PURE__ */ jsx32(Icon, { name: item.source === "mail" ? "mail" : "cal", size: 11, stroke: 2.4 }) })
             ] }),
-            /* @__PURE__ */ jsx31("span", { className: "hb-up-day", children: day.getDate() })
+            /* @__PURE__ */ jsx32("span", { className: "hb-up-day", children: day.getDate() })
           ] }),
-          /* @__PURE__ */ jsx31(EventArt, { kind: item.kind, size: compact ? 36 : 56 })
+          /* @__PURE__ */ jsx32(EventArt, { kind: item.kind, size: compact ? 36 : 56 })
         ] }),
-        /* @__PURE__ */ jsx31("span", { className: "hb-up-title", children: item.title }),
-        item.state && item.stateText && /* @__PURE__ */ jsx31("span", { className: `hb-up-state hb-up-state-${item.state}`, children: item.stateText }),
-        (item.time || item.amount) && /* @__PURE__ */ jsx31("span", { className: "hb-up-meta", children: item.time ?? item.amount })
+        /* @__PURE__ */ jsx32("span", { className: "hb-up-title", children: item.title }),
+        item.state && item.stateText && /* @__PURE__ */ jsx32("span", { className: `hb-up-state hb-up-state-${item.state}`, children: item.stateText }),
+        (item.time || item.amount) && /* @__PURE__ */ jsx32("span", { className: "hb-up-meta", children: item.time ?? item.amount })
       ]
     }
   );
 }
 function UpNext({ title, items, compact }) {
-  return /* @__PURE__ */ jsxs28("div", { className: "hb-up", children: [
-    title && /* @__PURE__ */ jsx31("div", { className: "hb-up-heading", children: title }),
-    /* @__PURE__ */ jsx31("div", { className: compact ? "hb-up-row hb-up-compact" : "hb-up-row", children: items.map((item, i) => /* @__PURE__ */ jsx31(Card, { item, compact }, i)) })
+  return /* @__PURE__ */ jsxs29("div", { className: "hb-up", children: [
+    title && /* @__PURE__ */ jsx32("div", { className: "hb-up-heading", children: title }),
+    /* @__PURE__ */ jsx32("div", { className: compact ? "hb-up-row hb-up-compact" : "hb-up-row", children: items.map((item, i) => /* @__PURE__ */ jsx32(Card, { item, compact }, i)) })
   ] });
 }
 
@@ -5400,15 +5512,15 @@ function readUpNext(raw, here) {
 }
 
 // src/blocks/weather/Weather.tsx
-import { jsx as jsx32, jsxs as jsxs29 } from "react/jsx-runtime";
+import { jsx as jsx33, jsxs as jsxs30 } from "react/jsx-runtime";
 var deg = (v) => `${Math.round(v)}\xB0`;
 function Weather({ temp, place: place2, condition, high, low }) {
   const range = [high !== void 0 ? `High ${deg(high)}` : null, low !== void 0 ? `${deg(low)} tonight` : null].filter(Boolean).join(" \xB7 ");
-  return /* @__PURE__ */ jsxs29("div", { className: "hb-card hb-weather", children: [
-    /* @__PURE__ */ jsx32("span", { className: "hb-weather-temp", children: deg(temp) }),
-    /* @__PURE__ */ jsxs29("span", { className: "hb-weather-text", children: [
-      /* @__PURE__ */ jsx32("span", { className: "hb-weather-where", children: condition ? `${condition} in ${place2}` : place2 }),
-      range && /* @__PURE__ */ jsx32("span", { className: "hb-weather-range", children: range })
+  return /* @__PURE__ */ jsxs30("div", { className: "hb-card hb-weather", children: [
+    /* @__PURE__ */ jsx33("span", { className: "hb-weather-temp", children: deg(temp) }),
+    /* @__PURE__ */ jsxs30("span", { className: "hb-weather-text", children: [
+      /* @__PURE__ */ jsx33("span", { className: "hb-weather-where", children: condition ? `${condition} in ${place2}` : place2 }),
+      range && /* @__PURE__ */ jsx33("span", { className: "hb-weather-range", children: range })
     ] })
   ] });
 }
@@ -5432,10 +5544,10 @@ function readWeather(raw, here) {
 }
 
 // src/blocks/widget/Widget.tsx
-import { Fragment as Fragment10, useContext as useContext7, useId as useId3, useMemo as useMemo8, useState as useState15 } from "react";
+import { Fragment as Fragment10, useContext as useContext8, useId as useId3, useMemo as useMemo8, useState as useState16 } from "react";
 
 // src/blocks/kpis/Kpis.tsx
-import { jsx as jsx33, jsxs as jsxs30 } from "react/jsx-runtime";
+import { jsx as jsx34, jsxs as jsxs31 } from "react/jsx-runtime";
 function isYear(k) {
   return typeof k.value === "number" && !k.unit && Number.isInteger(k.value) && k.value >= 1800 && k.value <= 2100;
 }
@@ -5459,16 +5571,16 @@ function KpiCard({ item, trendColour }) {
   const isText = typeof item.value === "string";
   const empty = item.value === null;
   const valueClass = ["hb-kpi-value", isText ? "hb-kpi-value-text" : "", empty ? "hb-kpi-value-empty" : ""].filter(Boolean).join(" ");
-  return /* @__PURE__ */ jsxs30("div", { className: "hb-card hb-kpi", children: [
-    /* @__PURE__ */ jsx33("div", { className: "hb-kpi-label", children: item.label }),
-    /* @__PURE__ */ jsx33("div", { className: valueClass, title: full !== shown ? full : void 0, children: shown }),
-    change && /* @__PURE__ */ jsx33("div", { className: changeClass(item), children: change }),
-    item.trend && /* @__PURE__ */ jsx33(Sparkline, { values: item.trend, colour: trendColour })
+  return /* @__PURE__ */ jsxs31("div", { className: "hb-card hb-kpi", children: [
+    /* @__PURE__ */ jsx34("div", { className: "hb-kpi-label", children: item.label }),
+    /* @__PURE__ */ jsx34("div", { className: valueClass, title: full !== shown ? full : void 0, children: shown }),
+    change && /* @__PURE__ */ jsx34("div", { className: changeClass(item), children: change }),
+    item.trend && /* @__PURE__ */ jsx34(Sparkline, { values: item.trend, colour: trendColour })
   ] });
 }
 function Kpis({ items }) {
   const several = items.filter((k) => k.trend).length >= 2;
-  return /* @__PURE__ */ jsx33("div", { className: "hb-kpis", children: items.map((k, i) => /* @__PURE__ */ jsx33(KpiCard, { item: k, trendColour: several ? partColour(i) : void 0 }, i)) });
+  return /* @__PURE__ */ jsx34("div", { className: "hb-kpis", children: items.map((k, i) => /* @__PURE__ */ jsx34(KpiCard, { item: k, trendColour: several ? partColour(i) : void 0 }, i)) });
 }
 function changeClass(item) {
   const change = item.change ?? 0;
@@ -5479,7 +5591,7 @@ var SPARK_W = 120;
 var SPARK_H = 28;
 var SPARK_PAD = 2;
 function Sparkline({ values, colour }) {
-  return /* @__PURE__ */ jsx33("svg", { className: "hb-kpi-spark", viewBox: `0 0 ${SPARK_W} ${SPARK_H}`, preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx33("path", { d: sparkPath(values), style: colour ? { stroke: colour } : void 0 }) });
+  return /* @__PURE__ */ jsx34("svg", { className: "hb-kpi-spark", viewBox: `0 0 ${SPARK_W} ${SPARK_H}`, preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx34("path", { d: sparkPath(values), style: colour ? { stroke: colour } : void 0 }) });
 }
 function sparkPath(values) {
   const known = values.filter((v) => v !== null);
@@ -5506,37 +5618,37 @@ function round(n) {
 }
 
 // src/blocks/source/Source.tsx
-import { jsx as jsx34, jsxs as jsxs31 } from "react/jsx-runtime";
+import { jsx as jsx35, jsxs as jsxs32 } from "react/jsx-runtime";
 function Row({ item, index }) {
-  const name = item.url ? /* @__PURE__ */ jsx34("a", { href: item.url, target: "_blank", rel: "noreferrer", children: item.label }) : /* @__PURE__ */ jsx34("span", { children: item.label });
-  return /* @__PURE__ */ jsxs31("li", { className: "hb-source-row", children: [
-    /* @__PURE__ */ jsx34("span", { className: "hb-source-n", "aria-hidden": "true", children: index + 1 }),
+  const name = item.url ? /* @__PURE__ */ jsx35("a", { href: item.url, target: "_blank", rel: "noreferrer", children: item.label }) : /* @__PURE__ */ jsx35("span", { children: item.label });
+  return /* @__PURE__ */ jsxs32("li", { className: "hb-source-row", children: [
+    /* @__PURE__ */ jsx35("span", { className: "hb-source-n", "aria-hidden": "true", children: index + 1 }),
     name,
-    item.kind && /* @__PURE__ */ jsx34("span", { className: `hb-source-kind hb-source-kind-${item.kind}`, children: item.kind }),
-    item.accessed && /* @__PURE__ */ jsxs31("span", { className: "hb-source-accessed", children: [
+    item.kind && /* @__PURE__ */ jsx35("span", { className: `hb-source-kind hb-source-kind-${item.kind}`, children: item.kind }),
+    item.accessed && /* @__PURE__ */ jsxs32("span", { className: "hb-source-accessed", children: [
       "accessed ",
       item.accessed
     ] }),
-    item.note && /* @__PURE__ */ jsx34("span", { className: "hb-source-note", children: item.note })
+    item.note && /* @__PURE__ */ jsx35("span", { className: "hb-source-note", children: item.note })
   ] });
 }
 function Source({ text, url, title, items }) {
   if (items?.length) {
-    return /* @__PURE__ */ jsxs31("div", { className: "hb-source hb-source-list", children: [
-      title && /* @__PURE__ */ jsx34("div", { className: "hb-source-head", children: title }),
-      /* @__PURE__ */ jsx34("ol", { className: "hb-source-rows", children: items.map((item, i) => /* @__PURE__ */ jsx34(Row, { item, index: i }, `${item.label}-${i}`)) })
+    return /* @__PURE__ */ jsxs32("div", { className: "hb-source hb-source-list", children: [
+      title && /* @__PURE__ */ jsx35("div", { className: "hb-source-head", children: title }),
+      /* @__PURE__ */ jsx35("ol", { className: "hb-source-rows", children: items.map((item, i) => /* @__PURE__ */ jsx35(Row, { item, index: i }, `${item.label}-${i}`)) })
     ] });
   }
   if (!text) return null;
-  if (!url) return /* @__PURE__ */ jsx34("div", { className: "hb-source", children: text });
-  return /* @__PURE__ */ jsx34("div", { className: "hb-source", children: /* @__PURE__ */ jsx34("a", { href: url, target: "_blank", rel: "noreferrer", children: text }) });
+  if (!url) return /* @__PURE__ */ jsx35("div", { className: "hb-source", children: text });
+  return /* @__PURE__ */ jsx35("div", { className: "hb-source", children: /* @__PURE__ */ jsx35("a", { href: url, target: "_blank", rel: "noreferrer", children: text }) });
 }
 
 // src/blocks/table/Table.tsx
-import { useState as useState14 } from "react";
+import { useState as useState15 } from "react";
 
 // src/blocks/table/StructuredTable.tsx
-import { useContext as useContext6, useMemo as useMemo7, useRef as useRef10, useState as useState13 } from "react";
+import { useContext as useContext7, useMemo as useMemo7, useRef as useRef10, useState as useState14 } from "react";
 
 // src/blocks/table/sort.ts
 var GAP2 = "\u2013";
@@ -5674,7 +5786,7 @@ function pickedMessage(caption2, columns, rows2, picked) {
 }
 
 // src/blocks/table/StructuredTable.tsx
-import { jsx as jsx35, jsxs as jsxs32 } from "react/jsx-runtime";
+import { jsx as jsx36, jsxs as jsxs33 } from "react/jsx-runtime";
 var PAGE = 10;
 function aggregateValue(rows2, a) {
   const values = rows2.map((r) => r.cells[a.column]?.value).filter((v) => v !== void 0);
@@ -5692,12 +5804,12 @@ function sendLabel(chosen) {
   return chosen ? "Send" : "Select";
 }
 function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, page, aggregates, interactive }) {
-  const [query, setQuery] = useState13("");
-  const [at2, setAt] = useState13(page);
-  const [picked, setPicked] = useState13([]);
-  const [answer, setAnswer] = useState13(null);
+  const [query, setQuery] = useState14("");
+  const [at2, setAt] = useState14(page);
+  const [picked, setPicked] = useState14([]);
+  const [answer, setAnswer] = useState14(null);
   const taps = useRef10(0);
-  const { send } = useContext6(BlockActions);
+  const { send } = useContext7(BlockActions);
   const live = livePicks(rows2, columns, picked);
   if (live.length !== picked.length) setPicked(live);
   const searching = filterable || interactive;
@@ -5722,19 +5834,19 @@ function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, 
   const chosen = selectedRows(rows2, columns, picked);
   const message = pickedMessage(caption2, columns, rows2, picked);
   const span = columns.length + (interactive ? 1 : 0);
-  return /* @__PURE__ */ jsxs32("div", { className: `hb-card hb-table-card hb-table hb-table-structured${interactive ? " hb-table-interactive" : ""}`, children: [
-    /* @__PURE__ */ jsxs32("table", { className: "hb-table-grid", children: [
-      caption2 && /* @__PURE__ */ jsx35("caption", { className: "hb-table-caption", children: caption2 }),
-      /* @__PURE__ */ jsx35("thead", { children: /* @__PURE__ */ jsxs32("tr", { children: [
-        interactive && /* @__PURE__ */ jsx35("th", { className: "hb-pick", scope: "col", "aria-label": "Select" }),
-        columns.map((c) => /* @__PURE__ */ jsx35("th", { scope: "col", className: c.align ? `hb-align-${c.align}` : void 0, children: c.label }, c.id))
+  return /* @__PURE__ */ jsxs33("div", { className: `hb-card hb-table-card hb-table hb-table-structured${interactive ? " hb-table-interactive" : ""}`, children: [
+    /* @__PURE__ */ jsxs33("table", { className: "hb-table-grid", children: [
+      caption2 && /* @__PURE__ */ jsx36("caption", { className: "hb-table-caption", children: caption2 }),
+      /* @__PURE__ */ jsx36("thead", { children: /* @__PURE__ */ jsxs33("tr", { children: [
+        interactive && /* @__PURE__ */ jsx36("th", { className: "hb-pick", scope: "col", "aria-label": "Select" }),
+        columns.map((c) => /* @__PURE__ */ jsx36("th", { scope: "col", className: c.align ? `hb-align-${c.align}` : void 0, children: c.label }, c.id))
       ] }) }),
-      /* @__PURE__ */ jsxs32("tbody", { children: [
+      /* @__PURE__ */ jsxs33("tbody", { children: [
         slice.map((row, i) => {
           const key = rowKey(row, columns);
           const first = columns[0] ? shownCell(row.cells[columns[0].id], columns[0]) : "";
-          return /* @__PURE__ */ jsxs32("tr", { children: [
-            interactive && /* @__PURE__ */ jsx35("td", { className: "hb-pick", children: /* @__PURE__ */ jsx35(
+          return /* @__PURE__ */ jsxs33("tr", { children: [
+            interactive && /* @__PURE__ */ jsx36("td", { className: "hb-pick", children: /* @__PURE__ */ jsx36(
               "input",
               {
                 type: "checkbox",
@@ -5745,40 +5857,40 @@ function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, 
                 "aria-label": `Select row ${first || `#${(current - 1) * PAGE + i + 1}`}`
               }
             ) }),
-            columns.map((column, ci) => /* @__PURE__ */ jsxs32("td", { className: column.align ? `hb-align-${column.align}` : void 0, children: [
-              column.kind === "sources" ? /* @__PURE__ */ jsx35("span", { className: "hb-table-sources", children: row.sources.length ? row.sources.map(
-                (s, si) => s.url ? /* @__PURE__ */ jsx35("a", { href: s.url, target: "_blank", rel: "noreferrer", children: s.label }, si) : /* @__PURE__ */ jsx35("span", { children: s.label }, si)
-              ) : /* @__PURE__ */ jsx35("span", { className: "hb-table-empty", children: shownCell(void 0, column) }) }) : column.kind === "bar" ? /* @__PURE__ */ jsxs32("span", { className: "hb-table-bar", children: [
-                /* @__PURE__ */ jsx35(
+            columns.map((column, ci) => /* @__PURE__ */ jsxs33("td", { className: column.align ? `hb-align-${column.align}` : void 0, children: [
+              column.kind === "sources" ? /* @__PURE__ */ jsx36("span", { className: "hb-table-sources", children: row.sources.length ? row.sources.map(
+                (s, si) => s.url ? /* @__PURE__ */ jsx36("a", { href: s.url, target: "_blank", rel: "noreferrer", children: s.label }, si) : /* @__PURE__ */ jsx36("span", { children: s.label }, si)
+              ) : /* @__PURE__ */ jsx36("span", { className: "hb-table-empty", children: shownCell(void 0, column) }) }) : column.kind === "bar" ? /* @__PURE__ */ jsxs33("span", { className: "hb-table-bar", children: [
+                /* @__PURE__ */ jsx36(
                   "span",
                   {
                     className: "hb-table-bar-fill",
                     style: { width: `${Math.min(100, Math.max(0, (row.cells[column.id]?.value ?? 0) / (column.max ?? Math.max(1, ...rows2.map((r) => r.cells[column.id]?.value ?? 0))) * 100))}%` }
                   }
                 ),
-                /* @__PURE__ */ jsx35("span", { className: "hb-table-bar-value", children: shownCell(row.cells[column.id], column) })
-              ] }) : column.kind === "badge" ? /* @__PURE__ */ jsx35("span", { className: `hb-chip hb-chip-${row.cells[column.id]?.tone ?? column.tone ?? "plain"}`, children: shownCell(row.cells[column.id], column) }) : column.kind === "link" && row.cells[column.id]?.url ? /* @__PURE__ */ jsx35("a", { href: row.cells[column.id].url, target: "_blank", rel: "noreferrer", children: shownCell(row.cells[column.id], column) }) : /* @__PURE__ */ jsx35("span", { children: shownCell(row.cells[column.id], column) }),
-              ci === 0 && row.sources.length > 0 && column.kind !== "sources" && /* @__PURE__ */ jsx35("span", { className: "hb-table-source-hint", "aria-label": `Sources: ${row.sources.map((s) => s.label).join(", ")}`, children: "\u2022" })
+                /* @__PURE__ */ jsx36("span", { className: "hb-table-bar-value", children: shownCell(row.cells[column.id], column) })
+              ] }) : column.kind === "badge" ? /* @__PURE__ */ jsx36("span", { className: `hb-chip hb-chip-${row.cells[column.id]?.tone ?? column.tone ?? "plain"}`, children: shownCell(row.cells[column.id], column) }) : column.kind === "link" && row.cells[column.id]?.url ? /* @__PURE__ */ jsx36("a", { href: row.cells[column.id].url, target: "_blank", rel: "noreferrer", children: shownCell(row.cells[column.id], column) }) : /* @__PURE__ */ jsx36("span", { children: shownCell(row.cells[column.id], column) }),
+              ci === 0 && row.sources.length > 0 && column.kind !== "sources" && /* @__PURE__ */ jsx36("span", { className: "hb-table-source-hint", "aria-label": `Sources: ${row.sources.map((s) => s.label).join(", ")}`, children: "\u2022" })
             ] }, column.id))
           ] }, rowKeys.get(row) ?? rowKey(row, columns));
         }),
-        !slice.length && /* @__PURE__ */ jsx35("tr", { children: /* @__PURE__ */ jsx35("td", { colSpan: span, className: "hb-table-empty-cell", children: searching && query.trim() ? `Nothing matches \u201C${query.trim()}\u201D.` : "No rows match." }) })
+        !slice.length && /* @__PURE__ */ jsx36("tr", { children: /* @__PURE__ */ jsx36("td", { colSpan: span, className: "hb-table-empty-cell", children: searching && query.trim() ? `Nothing matches \u201C${query.trim()}\u201D.` : "No rows match." }) })
       ] }),
-      aggregates.length > 0 && /* @__PURE__ */ jsx35("tfoot", { children: /* @__PURE__ */ jsxs32("tr", { children: [
-        interactive && /* @__PURE__ */ jsx35("td", { className: "hb-pick" }),
+      aggregates.length > 0 && /* @__PURE__ */ jsx36("tfoot", { children: /* @__PURE__ */ jsxs33("tr", { children: [
+        interactive && /* @__PURE__ */ jsx36("td", { className: "hb-pick" }),
         columns.map((column, ci) => {
           const a = aggregates.find((item) => item.column === column.id);
-          if (!a) return /* @__PURE__ */ jsx35("td", {}, column.id);
+          if (!a) return /* @__PURE__ */ jsx36("td", {}, column.id);
           const value = aggregateValue(filtered, a);
-          return /* @__PURE__ */ jsxs32("td", { children: [
-            /* @__PURE__ */ jsx35("span", { className: "hb-table-aggregate-label", children: ci === 0 ? a.label : aggregateLabel(a.op) }),
+          return /* @__PURE__ */ jsxs33("td", { children: [
+            /* @__PURE__ */ jsx36("span", { className: "hb-table-aggregate-label", children: ci === 0 ? a.label : aggregateLabel(a.op) }),
             value !== null ? ` ${formatNumber(value)}` : ` ${shownCell(void 0, column)}`
           ] }, column.id);
         })
       ] }) })
     ] }),
-    (searching || pages > 1 || interactive) && /* @__PURE__ */ jsxs32("div", { className: "hb-table-tools", children: [
-      searching && /* @__PURE__ */ jsx35(
+    (searching || pages > 1 || interactive) && /* @__PURE__ */ jsxs33("div", { className: "hb-table-tools", children: [
+      searching && /* @__PURE__ */ jsx36(
         "input",
         {
           type: "search",
@@ -5792,7 +5904,7 @@ function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, 
           }
         }
       ),
-      interactive && /* @__PURE__ */ jsxs32(
+      interactive && /* @__PURE__ */ jsxs33(
         "button",
         {
           type: "button",
@@ -5807,33 +5919,33 @@ function StructuredTable({ caption: caption2, columns, rows: rows2, filterable, 
             });
           },
           children: [
-            /* @__PURE__ */ jsx35(Icon, { name: "spark", size: 14, stroke: 2.2 }),
-            /* @__PURE__ */ jsx35("span", { className: "hb-pill-label", children: sendLabel(chosen.length) })
+            /* @__PURE__ */ jsx36(Icon, { name: "spark", size: 14, stroke: 2.2 }),
+            /* @__PURE__ */ jsx36("span", { className: "hb-pill-label", children: sendLabel(chosen.length) })
           ]
         }
       ),
-      pages > 1 && /* @__PURE__ */ jsxs32("div", { className: "hb-table-pages", children: [
-        /* @__PURE__ */ jsx35("button", { type: "button", disabled: current === 1, onClick: () => setAt(Math.max(1, current - 1)), "aria-label": "Previous page", children: "\u2039" }),
-        /* @__PURE__ */ jsxs32("span", { children: [
+      pages > 1 && /* @__PURE__ */ jsxs33("div", { className: "hb-table-pages", children: [
+        /* @__PURE__ */ jsx36("button", { type: "button", disabled: current === 1, onClick: () => setAt(Math.max(1, current - 1)), "aria-label": "Previous page", children: "\u2039" }),
+        /* @__PURE__ */ jsxs33("span", { children: [
           "Page ",
           current,
           " of ",
           pages
         ] }),
-        /* @__PURE__ */ jsx35("button", { type: "button", disabled: current === pages, onClick: () => setAt(Math.min(pages, current + 1)), "aria-label": "Next page", children: "\u203A" })
+        /* @__PURE__ */ jsx36("button", { type: "button", disabled: current === pages, onClick: () => setAt(Math.min(pages, current + 1)), "aria-label": "Next page", children: "\u203A" })
       ] })
     ] }),
-    interactive && /* @__PURE__ */ jsx35("div", { className: "hb-table-status hb-table-sent", role: "status", "aria-live": "polite", children: answer && answer.text === message ? SENT_WORDS[answer.where] : "" })
+    interactive && /* @__PURE__ */ jsx36("div", { className: "hb-table-status hb-table-sent", role: "status", "aria-live": "polite", children: answer && answer.text === message ? SENT_WORDS[answer.where] : "" })
   ] });
 }
 
 // src/blocks/table/Table.tsx
-import { jsx as jsx36, jsxs as jsxs33 } from "react/jsx-runtime";
+import { jsx as jsx37, jsxs as jsxs34 } from "react/jsx-runtime";
 var MINI_BARS_FROM = 3;
 function Table(props) {
-  if ("structured" in props && props.structured) return /* @__PURE__ */ jsx36(StructuredTable, { ...props });
+  if ("structured" in props && props.structured) return /* @__PURE__ */ jsx37(StructuredTable, { ...props });
   const { columns, rows: rows2, highlight, caption: caption2 } = props;
-  const [sort, setSort] = useState14(null);
+  const [sort, setSort] = useState15(null);
   const order = sortedOrder(rows2, sort);
   const bestRow = highlight && "row" in highlight ? highlight.row : -1;
   const bestColumn = highlight && "column" in highlight ? highlight.column : -1;
@@ -5848,24 +5960,24 @@ function Table(props) {
     text.length > 28 ? "hb-wrap" : "",
     extra
   ].filter(Boolean).join(" ");
-  return /* @__PURE__ */ jsxs33("div", { className: "hb-card hb-table-card", children: [
-    caption2 && /* @__PURE__ */ jsx36("div", { className: "hb-chart-title hb-table-caption", children: /* @__PURE__ */ jsx36(InlineText, { text: caption2 }) }),
-    /* @__PURE__ */ jsx36("div", { className: "hb-table-scroll", children: /* @__PURE__ */ jsxs33("table", { className: columns.length >= 3 ? "hb-table hb-table-wide" : "hb-table", children: [
-      /* @__PURE__ */ jsx36("thead", { children: /* @__PURE__ */ jsx36("tr", { children: columns.map((name, c) => /* @__PURE__ */ jsx36("th", { "aria-sort": ariaSort(sort, c), className: cellClass(c, name, sort?.column === c ? "hb-sorted" : ""), children: /* @__PURE__ */ jsxs33("button", { type: "button", onClick: () => setSort(nextSort(sort, c)), children: [
-        /* @__PURE__ */ jsx36("span", { children: name }),
-        /* @__PURE__ */ jsx36("span", { className: "hb-sort", "aria-hidden": "true", children: sortMark(sort, c) }),
-        c === bestColumn && /* @__PURE__ */ jsx36("span", { className: "hb-chip hb-chip-soft", children: "Best" })
+  return /* @__PURE__ */ jsxs34("div", { className: "hb-card hb-table-card", children: [
+    caption2 && /* @__PURE__ */ jsx37("div", { className: "hb-chart-title hb-table-caption", children: /* @__PURE__ */ jsx37(InlineText, { text: caption2 }) }),
+    /* @__PURE__ */ jsx37("div", { className: "hb-table-scroll", children: /* @__PURE__ */ jsxs34("table", { className: columns.length >= 3 ? "hb-table hb-table-wide" : "hb-table", children: [
+      /* @__PURE__ */ jsx37("thead", { children: /* @__PURE__ */ jsx37("tr", { children: columns.map((name, c) => /* @__PURE__ */ jsx37("th", { "aria-sort": ariaSort(sort, c), className: cellClass(c, name, sort?.column === c ? "hb-sorted" : ""), children: /* @__PURE__ */ jsxs34("button", { type: "button", onClick: () => setSort(nextSort(sort, c)), children: [
+        /* @__PURE__ */ jsx37("span", { children: name }),
+        /* @__PURE__ */ jsx37("span", { className: "hb-sort", "aria-hidden": "true", children: sortMark(sort, c) }),
+        c === bestColumn && /* @__PURE__ */ jsx37("span", { className: "hb-chip hb-chip-soft", children: "Best" })
       ] }) }, c)) }) }),
-      /* @__PURE__ */ jsxs33("tbody", { children: [
-        !rows2.length && /* @__PURE__ */ jsx36("tr", { children: /* @__PURE__ */ jsx36("td", { className: "hb-table-empty", colSpan: columns.length, children: "No rows to show." }) }),
-        order.map((r) => /* @__PURE__ */ jsx36("tr", { className: r === bestRow ? "hb-best" : void 0, children: rows2[r].map((cell, c) => {
+      /* @__PURE__ */ jsxs34("tbody", { children: [
+        !rows2.length && /* @__PURE__ */ jsx37("tr", { children: /* @__PURE__ */ jsx37("td", { className: "hb-table-empty", colSpan: columns.length, children: "No rows to show." }) }),
+        order.map((r) => /* @__PURE__ */ jsx37("tr", { className: r === bestRow ? "hb-best" : void 0, children: rows2[r].map((cell, c) => {
           const big = bigNumber(cell);
           const direction = change[c] ? changeOf(cell) : null;
           const bar = change[c] && withBars ? cellNumber(cell) : null;
-          return /* @__PURE__ */ jsxs33("td", { className: cellClass(c, cell, direction ? `hb-${direction}` : ""), title: big?.full, children: [
-            bar !== null && /* @__PURE__ */ jsx36(MiniBar, { value: bar, largest: largest[c] }),
-            big ? big.short : /* @__PURE__ */ jsx36(InlineText, { text: cell }),
-            c === 0 && r === bestRow && /* @__PURE__ */ jsx36("span", { className: "hb-chip hb-chip-soft", children: "Best" })
+          return /* @__PURE__ */ jsxs34("td", { className: cellClass(c, cell, direction ? `hb-${direction}` : ""), title: big?.full, children: [
+            bar !== null && /* @__PURE__ */ jsx37(MiniBar, { value: bar, largest: largest[c] }),
+            big ? big.short : /* @__PURE__ */ jsx37(InlineText, { text: cell }),
+            c === 0 && r === bestRow && /* @__PURE__ */ jsx37("span", { className: "hb-chip hb-chip-soft", children: "Best" })
           ] }, c);
         }) }, r))
       ] })
@@ -5874,9 +5986,9 @@ function Table(props) {
 }
 function MiniBar({ value, largest }) {
   const { left, width } = miniBar(value, largest);
-  return /* @__PURE__ */ jsxs33("span", { className: "hb-mini", "aria-hidden": "true", children: [
-    /* @__PURE__ */ jsx36("span", { className: "hb-mini-zero" }),
-    /* @__PURE__ */ jsx36("span", { className: "hb-mini-bar", style: { left: `${left}%`, width: `${width}%` } })
+  return /* @__PURE__ */ jsxs34("span", { className: "hb-mini", "aria-hidden": "true", children: [
+    /* @__PURE__ */ jsx37("span", { className: "hb-mini-zero" }),
+    /* @__PURE__ */ jsx37("span", { className: "hb-mini-bar", style: { left: `${left}%`, width: `${width}%` } })
   ] });
 }
 function largestChange(rows2, column) {
@@ -6072,7 +6184,7 @@ function readChart(raw, here) {
   if (type === "box") return wrap(readBox(raw, here));
   if (type === "treemap") return wrap(readTreemap(raw, here));
   const points = type === "scatter" || type === "waterfall";
-  const spec = points ? readPoints(raw, type, here) : readSpec(raw);
+  const spec = points ? readPoints(raw, type, here) : readSpec(raw, here);
   if (!spec) return points ? null : here.drop("chart needs x labels and at least one series");
   if (type === "bubble") readNames(raw, spec);
   if (type === "bullet") readScale(raw, spec);
@@ -6084,7 +6196,68 @@ function caption(value, max) {
   if (!text) return void 0;
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}\u2026` : text;
 }
-function readSpec(d) {
+function readDetails(value, count2, here, axis = "x", unit = "labels") {
+  if (value === void 0) return void 0;
+  const target = axis === "x" ? "x labels" : `${axis} ${unit}`;
+  if (!Array.isArray(value)) {
+    here.at("details").drop(`details needs a list aligned with ${target}`);
+    return void 0;
+  }
+  if (value.length !== count2) {
+    const aligned = axis === "x" ? `x has ${count2} labels` : `${axis} has ${count2} ${unit}`;
+    here.at("details").drop(`details has ${value.length} entries but ${aligned}`);
+    return void 0;
+  }
+  let total = 0;
+  let chartOverflow = false;
+  return value.map((entry2, i) => {
+    if (entry2 === null) return [];
+    if (!Array.isArray(entry2)) {
+      here.at("details").at(i).drop("entry needs a list or null");
+      return [];
+    }
+    if (entry2.length > 20) here.at("details").at(i).drop("entry takes at most 20 items");
+    const items = [];
+    for (const [j, raw] of entry2.slice(0, 20).entries()) {
+      if (total >= 200) {
+        if (!chartOverflow) here.at("details").drop("details takes at most 200 items");
+        chartOverflow = true;
+        break;
+      }
+      total++;
+      if (typeof raw === "string") {
+        const label3 = str(raw, 80);
+        if (label3) items.push(label3);
+        else here.at("details").at(i).at(j).drop("item needs a label of at most 80 characters");
+        continue;
+      }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        here.at("details").at(i).at(j).drop("item needs text or an object with a label");
+        continue;
+      }
+      const label2 = str(raw.label, 80);
+      if (!label2) {
+        here.at("details").at(i).at(j).at("label").drop("item needs a label of at most 80 characters");
+        continue;
+      }
+      const note = str(raw.note, 120);
+      let run = str(raw.run, 300);
+      if (run && actsBeforeTheModel(run)) {
+        here.at("details").at(i).at(j).at("run").drop(NO_SEND);
+        run = void 0;
+      }
+      items.push({ label: label2, ...note ? { note } : {}, ...run ? { run } : {} });
+    }
+    return items;
+  });
+}
+function pieDetailIndices(xCount, data) {
+  const visible = data.map((value, i) => value !== null && value > 0 && i < xCount ? i : -1).filter((i) => i >= 0);
+  if (visible.length <= MAX_SLICES) return visible.map((i) => [i]);
+  const kept = new Set([...visible].sort((a, b) => (data[b] ?? 0) - (data[a] ?? 0) || a - b).slice(0, MAX_SLICES - 1));
+  return [...visible.filter((i) => kept.has(i)).map((i) => [i]), visible.filter((i) => !kept.has(i))];
+}
+function readSpec(d, here) {
   const rawSeries = Array.isArray(d.series) ? d.series : [];
   const type = chartKind(d.kind);
   const unit = typeof d.unit === "string" ? d.unit : void 0;
@@ -6109,13 +6282,16 @@ function readSpec(d) {
   }
   if (!x.length) return null;
   if (!series.length || series.every((s) => s.data.every((v) => v === null))) return null;
+  let details2 = readDetails(d.details, x.length, here);
   if (type === "pie" || type === "donut") {
+    const detailIndices = details2 ? pieDetailIndices(x.length, series[0].data) : null;
     const slices = pieSlices(x, series[0].data);
     if (!slices.x.length) return null;
+    if (details2 && detailIndices) details2 = detailIndices.map((indices) => indices.flatMap((i) => details2?.[i] ?? []));
     x = slices.x;
     series = [{ ...series[0], data: slices.data }];
   }
-  const spec = specOf(d, type, x, series, unit);
+  const spec = specOf(d, type, x, series, unit, details2);
   if (type === "pie" || type === "donut") readWheel(spec, d, x);
   return spec;
 }
@@ -6128,15 +6304,22 @@ function readPoints(d, type, here) {
   if (!rawSeries.length) {
     return here.drop(type === "scatter" ? "scatter needs series with points" : "waterfall needs series with points");
   }
-  const series = keepFirst(rawSeries, maxSeries(type), here, `${type} series`).map((s, k) => type === "scatter" ? readScatterSeries(s, k, here) : readWaterfallSeries(s, here));
+  const pointOffsets = [];
+  let pointCount = 0;
+  for (const s of rawSeries) {
+    pointOffsets.push(pointCount);
+    pointCount += Array.isArray(s?.points) ? s.points.length : 0;
+  }
+  const details2 = readDetails(d.details, pointCount, here, type, type === "scatter" ? "points" : "steps");
+  const series = keepFirst(rawSeries, maxSeries(type), here, `${type} series`).map((s, k) => type === "scatter" ? readScatterSeries(s, k, here, pointOffsets[k] ?? 0, details2 !== void 0) : readWaterfallSeries(s, here, details2 !== void 0));
   if (type === "scatter") {
     if (!scatterPoints(series).length) return here.drop("scatter needs a point with a number on both scales");
-    return specOf(d, type, [], series, d.unit);
+    return specOf(d, type, [], series, d.unit, details2);
   }
   const points = series[0].points ?? [];
   if (waterfallBars(points).every((bar) => bar === null)) return here.drop("waterfall needs a point with a value or a total");
   const x = points.map((p, i) => p.label ?? (p.total ? `Total ${i + 1}` : `Step ${i + 1}`));
-  return specOf(d, type, x, series, d.unit);
+  return specOf(d, type, x, series, d.unit, details2);
 }
 function readGauge(d, here) {
   const rawSeries = Array.isArray(d.series) ? d.series : [];
@@ -6144,25 +6327,32 @@ function readGauge(d, here) {
   const data = first && Array.isArray(first.data) ? first.data : null;
   const value = data ? data.map((v) => num(v)).find((v) => v !== null) ?? null : null;
   if (value === null) return here.drop("a gauge needs one number");
-  const spec = specOf(d, "gauge", [], [{ data: [value] }], d.unit);
+  const details2 = readDetails(d.details, 1, here, "gauge", "readings");
+  const spec = specOf(d, "gauge", [], [{ data: [value] }], d.unit, details2);
   readScale(d, spec);
   return spec;
 }
 function readBox(d, here) {
   const rawSeries = Array.isArray(d.series) ? d.series : [];
   const labels2 = Array.isArray(d.x) ? d.x.map(String) : [];
-  const groups = rawSeries.filter((s) => s && Array.isArray(s.data)).map((s, k) => ({
+  const detailCount = Array.isArray(d.x) ? labels2.length : rawSeries.length;
+  const details2 = readDetails(d.details, detailCount, here, Array.isArray(d.x) ? "x" : "box", "groups");
+  const eligible = rawSeries.map((s, sourceIndex) => ({ s, sourceIndex })).filter(({ s }) => s && Array.isArray(s.data));
+  const groups = eligible.map(({ s, sourceIndex }, k) => ({
     name: typeof s.name === "string" ? s.name : void 0,
     data: s.data.map((v) => num(v)).filter((v) => v !== null),
-    label: labels2[k]
+    label: labels2[k],
+    sourceIndex
   })).filter((g) => g.data.length).slice(0, maxSeries("box"));
   if (!groups.length) return here.drop("a box plot needs a group with numbers");
+  const groupDetails = details2 ? groups.map((g) => details2[g.sourceIndex] ?? []) : void 0;
   return specOf(
     d,
     "box",
     groups.map((g, k) => g.label ?? g.name ?? `Group ${k + 1}`),
     groups.map((g) => ({ name: g.name, data: g.data })),
-    d.unit
+    d.unit,
+    groupDetails
   );
 }
 function readTreemap(d, here) {
@@ -6184,7 +6374,8 @@ function readTreemap(d, here) {
     sizeBy = "move";
   }
   if (!weights || !weights.some((v) => v !== null && v > 0)) return here.drop("a treemap needs a positive size or a change");
-  const spec = specOf(d, "treemap", x, [{ name: typeof first?.name === "string" ? first.name : void 0, data: weights }], d.unit);
+  const details2 = readDetails(d.details, x.length, here);
+  const spec = specOf(d, "treemap", x, [{ name: typeof first?.name === "string" ? first.name : void 0, data: weights }], d.unit, details2);
   if (change) {
     spec.change = change;
     spec.changeUnit = typeof d.changeUnit === "string" ? d.changeUnit : sizeBy && typeof d.unit === "string" ? d.unit : "%";
@@ -6210,7 +6401,7 @@ function readScale(d, spec) {
     if (bands.length) spec.bands = bands;
   }
 }
-function specOf(d, type, x, series, unit) {
+function specOf(d, type, x, series, unit, details2) {
   const spec = {
     type,
     title: typeof d.title === "string" ? d.title : void 0,
@@ -6219,6 +6410,7 @@ function specOf(d, type, x, series, unit) {
     unit: typeof unit === "string" ? unit : void 0,
     source: typeof d.source === "string" ? d.source : void 0
   };
+  if (details2 !== void 0) spec.details = details2;
   if (typeof d.figure === "boolean") spec.figure = d.figure;
   if (d.tone === "change") spec.tone = "change";
   const caveat = caption(d.caveat, 120);
@@ -6250,6 +6442,7 @@ function sortByFirstSeries(spec) {
   });
   spec.x = order.map((i) => spec.x[i]);
   spec.series = spec.series.map((s) => ({ ...s, data: order.map((i) => s.data[i] ?? null) }));
+  if (spec.details) spec.details = order.map((i) => spec.details?.[i] ?? []);
 }
 function readWheel(spec, d, drawnX) {
   const centre = d.center;
@@ -6275,30 +6468,30 @@ function readSeries(s, k, type, chartUnit) {
   const right = isOnRightScale(type, k, unit, s.axis, chartUnit);
   return { name, data, unit, right };
 }
-function readScatterSeries(s, k, here) {
+function readScatterSeries(s, k, here, detailOffset, hasDetails) {
   const raw = Array.isArray(s?.points) ? s.points : [];
   const points = keepFirst(raw, SCATTER_POINTS, here.at(`series.${k}`), "points").flatMap((p, i) => {
-    const point = readScatterPoint(p, here.at(`series.${k}.points.${i}`));
+    const point = readScatterPoint(p, here.at(`series.${k}.points.${i}`), hasDetails ? detailOffset + i : void 0);
     return point ? [point] : [];
   });
   return { name: typeof s?.name === "string" ? s.name : void 0, data: [], points };
 }
-function readScatterPoint(raw, here) {
+function readScatterPoint(raw, here, detailIndex) {
   const x = num(raw?.x);
   if (x === null) return here.drop("a point needs a number on both scales");
-  return clean({ x, y: num(raw?.y), label: str(raw?.label, 40) });
+  return clean({ x, y: num(raw?.y), label: str(raw?.label, 40), detailIndex });
 }
-function readWaterfallSeries(s, here) {
+function readWaterfallSeries(s, here, hasDetails) {
   const raw = Array.isArray(s?.points) ? s.points : [];
   const points = raw.flatMap((p, i) => {
-    const point = readWaterfallPoint(p, here.at(`points.${i}`));
+    const point = readWaterfallPoint(p, here.at(`points.${i}`), hasDetails ? i : void 0);
     return point ? [point] : [];
   });
   return { name: typeof s?.name === "string" ? s.name : void 0, data: [], points };
 }
-function readWaterfallPoint(raw, here) {
+function readWaterfallPoint(raw, here, detailIndex) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return here.drop("a point is an object with a label and a value");
-  return clean({ label: str(raw.label, 40), value: num(raw.value), total: raw.total === true ? true : void 0 });
+  return clean({ label: str(raw.label, 40), value: num(raw.value), total: raw.total === true ? true : void 0, detailIndex });
 }
 function readSpanSeries(s, x) {
   const points = Array.isArray(s.points) ? s.points : null;
@@ -7232,14 +7425,14 @@ function initialState(state) {
 }
 
 // src/blocks/widget/Widget.tsx
-import { Fragment as Fragment11, jsx as jsx37, jsxs as jsxs34 } from "react/jsx-runtime";
+import { Fragment as Fragment11, jsx as jsx38, jsxs as jsxs35 } from "react/jsx-runtime";
 function Widget({ block }) {
-  return /* @__PURE__ */ jsx37(WidgetState, { block }, block.id);
+  return /* @__PURE__ */ jsx38(WidgetState, { block }, block.id);
 }
 function WidgetState({ block }) {
-  const { fill } = useContext7(BlockActions);
+  const { fill } = useContext8(BlockActions);
   const uid = `hb-widget-${useId3().replace(/[^A-Za-z0-9_-]/g, "")}`;
-  const [values, setValues] = useState15(() => initialState(block.state));
+  const [values, setValues] = useState16(() => initialState(block.state));
   const computed = useMemo8(() => evaluateComputed(block.computed, { data: block.data, state: values }), [block, values]);
   const resolve = (name) => Object.hasOwn(block.computed, name) ? { value: computed.values[name], error: computed.errors[name] ?? null } : void 0;
   const context = {
@@ -7252,10 +7445,10 @@ function WidgetState({ block }) {
     reset: () => setValues(initialState(block.state)),
     fill
   };
-  return /* @__PURE__ */ jsx37("div", { className: "hb-widget", role: "group", "aria-label": block.title, children: drawNodes(block.view, context, null, []) });
+  return /* @__PURE__ */ jsx38("div", { className: "hb-widget", role: "group", "aria-label": block.title, children: drawNodes(block.view, context, null, []) });
 }
 function drawNodes(nodes, context, item, path) {
-  return nodes.map((node) => /* @__PURE__ */ jsx37(Fragment10, { children: drawNode(node, context, item, path) }, `${path.join("/")}/${node.id}`));
+  return nodes.map((node) => /* @__PURE__ */ jsx38(Fragment10, { children: drawNode(node, context, item, path) }, `${path.join("/")}/${node.id}`));
 }
 function drawNode(node, context, item, path) {
   const scope = { data: context.block.data, state: context.values, computed: context.computed, item };
@@ -7265,14 +7458,14 @@ function drawNode(node, context, item, path) {
     case "stack":
     case "row":
     case "surface":
-      return /* @__PURE__ */ jsx37("div", { className: `hb-widget-${node.kind} hb-widget-gap-${node.gap ?? "md"}`, children: drawNodes(node.children, context, item, here) });
+      return /* @__PURE__ */ jsx38("div", { className: `hb-widget-${node.kind} hb-widget-gap-${node.gap ?? "md"}`, children: drawNodes(node.children, context, item, here) });
     case "grid":
-      return /* @__PURE__ */ jsx37("div", { className: `hb-widget-grid hb-widget-grid-${node.columns} hb-widget-gap-${node.gap ?? "md"}`, children: drawNodes(node.children, context, item, here) });
+      return /* @__PURE__ */ jsx38("div", { className: `hb-widget-grid hb-widget-grid-${node.columns} hb-widget-gap-${node.gap ?? "md"}`, children: drawNodes(node.children, context, item, here) });
     case "text": {
       const result = node.text !== void 0 ? { value: node.text, error: null } : evalHere(node.expr);
-      return /* @__PURE__ */ jsxs34("div", { className: `hb-widget-text hb-widget-tone-${node.tone ?? "plain"}`, children: [
-        /* @__PURE__ */ jsx37(InlineText, { text: shownText(result.value) }),
-        result.error && /* @__PURE__ */ jsxs34("span", { className: "hb-widget-note", role: "note", children: [
+      return /* @__PURE__ */ jsxs35("div", { className: `hb-widget-text hb-widget-tone-${node.tone ?? "plain"}`, children: [
+        /* @__PURE__ */ jsx38(InlineText, { text: shownText(result.value) }),
+        result.error && /* @__PURE__ */ jsxs35("span", { className: "hb-widget-note", role: "note", children: [
           " ",
           result.error
         ] })
@@ -7280,51 +7473,51 @@ function drawNode(node, context, item, path) {
     }
     case "number": {
       const result = evalHere(node.expr);
-      return /* @__PURE__ */ jsxs34("div", { className: `hb-widget-figure hb-widget-tone-${node.tone ?? "plain"}`, children: [
-        node.label && /* @__PURE__ */ jsx37("div", { className: "hb-widget-figure-label", children: node.label }),
-        /* @__PURE__ */ jsx37("div", { className: "hb-widget-figure-value", children: result.error ? "unavailable" : typeof result.value === "number" ? formatWithUnit(result.value, node.unit) : shownText(result.value) }),
-        result.error && /* @__PURE__ */ jsx37("div", { className: "hb-widget-note", role: "note", children: result.error })
+      return /* @__PURE__ */ jsxs35("div", { className: `hb-widget-figure hb-widget-tone-${node.tone ?? "plain"}`, children: [
+        node.label && /* @__PURE__ */ jsx38("div", { className: "hb-widget-figure-label", children: node.label }),
+        /* @__PURE__ */ jsx38("div", { className: "hb-widget-figure-value", children: result.error ? "unavailable" : typeof result.value === "number" ? formatWithUnit(result.value, node.unit) : shownText(result.value) }),
+        result.error && /* @__PURE__ */ jsx38("div", { className: "hb-widget-note", role: "note", children: result.error })
       ] });
     }
     case "badge": {
       const result = node.text !== void 0 ? { value: node.text, error: null } : evalHere(node.expr);
-      return /* @__PURE__ */ jsxs34("div", { className: "hb-widget-badge", children: [
-        /* @__PURE__ */ jsx37("span", { className: `hb-chip ${chipClass(node.tone)}`, children: shownText(result.value) }),
-        result.error && /* @__PURE__ */ jsxs34("span", { className: "hb-widget-note", role: "note", children: [
+      return /* @__PURE__ */ jsxs35("div", { className: "hb-widget-badge", children: [
+        /* @__PURE__ */ jsx38("span", { className: `hb-chip ${chipClass(node.tone)}`, children: shownText(result.value) }),
+        result.error && /* @__PURE__ */ jsxs35("span", { className: "hb-widget-note", role: "note", children: [
           " ",
           result.error
         ] })
       ] });
     }
     case "divider":
-      return /* @__PURE__ */ jsx37("div", { className: "hb-divider", role: "separator" });
+      return /* @__PURE__ */ jsx38("div", { className: "hb-divider", role: "separator" });
     case "image":
-      return /* @__PURE__ */ jsx37("figure", { className: "hb-image", children: /* @__PURE__ */ jsx37("img", { src: node.url, alt: node.alt, loading: "lazy", referrerPolicy: "no-referrer" }) });
+      return /* @__PURE__ */ jsx38("figure", { className: "hb-image", children: /* @__PURE__ */ jsx38("img", { src: node.url, alt: node.alt, loading: "lazy", referrerPolicy: "no-referrer" }) });
     case "link":
-      return /* @__PURE__ */ jsx37(LinkLine, { type: "link", text: node.text, url: node.url });
+      return /* @__PURE__ */ jsx38(LinkLine, { type: "link", text: node.text, url: node.url });
     case "input":
       return drawInput(node.state, node.control, node.label, context, here);
     case "button":
-      return /* @__PURE__ */ jsx37("div", { className: "hb-widget-button", children: /* @__PURE__ */ jsx37("button", { type: "button", className: "hb-pill", onClick: () => runAction(node.action, context, item, scope), children: node.label }) });
+      return /* @__PURE__ */ jsx38("div", { className: "hb-widget-button", children: /* @__PURE__ */ jsx38("button", { type: "button", className: "hb-pill", onClick: () => runAction(node.action, context, item, scope), children: node.label }) });
     case "when": {
       const result = evalHere(node.test);
       const branch = result.value === true ? node.then : result.value === false ? node.else : [];
-      return /* @__PURE__ */ jsxs34(Fragment11, { children: [
+      return /* @__PURE__ */ jsxs35(Fragment11, { children: [
         drawNodes(branch, context, item, here),
-        result.error && /* @__PURE__ */ jsx37("div", { className: "hb-widget-note", role: "note", children: result.error })
+        result.error && /* @__PURE__ */ jsx38("div", { className: "hb-widget-note", role: "note", children: result.error })
       ] });
     }
     case "repeat": {
       const items = repeatItems(context.block, node);
-      if (!items.length) return /* @__PURE__ */ jsx37(Fragment11, { children: drawNodes(node.empty, context, item, here) });
-      return /* @__PURE__ */ jsx37("div", { className: "hb-widget-repeat", children: items.map((entry2, i) => {
+      if (!items.length) return /* @__PURE__ */ jsx38(Fragment11, { children: drawNodes(node.empty, context, item, here) });
+      return /* @__PURE__ */ jsx38("div", { className: "hb-widget-repeat", children: items.map((entry2, i) => {
         const key = itemKey(node, entry2) ?? String(i);
         const next = entry2 !== null && typeof entry2 === "object" && !Array.isArray(entry2) ? entry2 : null;
-        return /* @__PURE__ */ jsx37(Fragment10, { children: drawNodes(node.template, context, next, [...here, key]) }, key);
+        return /* @__PURE__ */ jsx38(Fragment10, { children: drawNodes(node.template, context, next, [...here, key]) }, key);
       }) });
     }
     case "block":
-      return /* @__PURE__ */ jsx37(Embedded, { spec: node.spec, bindings: node.bindings, scope, resolve: context.resolve });
+      return /* @__PURE__ */ jsx38(Embedded, { spec: node.spec, bindings: node.bindings, scope, resolve: context.resolve });
   }
 }
 function drawInput(name, control, label2, context, here) {
@@ -7333,19 +7526,19 @@ function drawInput(name, control, label2, context, here) {
   const value = context.values[name];
   if (!decl) return null;
   if (control === "checkbox" && decl.type === "boolean") {
-    return /* @__PURE__ */ jsxs34("label", { className: "hb-widget-field hb-widget-check", htmlFor: id, children: [
-      /* @__PURE__ */ jsx37("input", { id, type: "checkbox", checked: value === true, onChange: (e) => context.set(name, e.target.checked) }),
-      /* @__PURE__ */ jsx37("span", { className: "hb-widget-label", children: label2 })
+    return /* @__PURE__ */ jsxs35("label", { className: "hb-widget-field hb-widget-check", htmlFor: id, children: [
+      /* @__PURE__ */ jsx38("input", { id, type: "checkbox", checked: value === true, onChange: (e) => context.set(name, e.target.checked) }),
+      /* @__PURE__ */ jsx38("span", { className: "hb-widget-label", children: label2 })
     ] });
   }
   if (decl.type === "number" && (control === "number" || control === "slider")) {
     const current = snapNumber(decl, typeof value === "number" ? value : decl.initial);
-    return /* @__PURE__ */ jsxs34("label", { className: "hb-widget-field", htmlFor: id, children: [
-      /* @__PURE__ */ jsxs34("span", { className: "hb-widget-field-head", children: [
-        /* @__PURE__ */ jsx37("span", { className: "hb-widget-label", children: label2 }),
-        /* @__PURE__ */ jsx37("span", { className: "hb-widget-value", children: formatNumber(current) })
+    return /* @__PURE__ */ jsxs35("label", { className: "hb-widget-field", htmlFor: id, children: [
+      /* @__PURE__ */ jsxs35("span", { className: "hb-widget-field-head", children: [
+        /* @__PURE__ */ jsx38("span", { className: "hb-widget-label", children: label2 }),
+        /* @__PURE__ */ jsx38("span", { className: "hb-widget-value", children: formatNumber(current) })
       ] }),
-      /* @__PURE__ */ jsx37(
+      /* @__PURE__ */ jsx38(
         "input",
         {
           id,
@@ -7364,15 +7557,15 @@ function drawInput(name, control, label2, context, here) {
     ] });
   }
   if (decl.type === "string" && control === "select") {
-    return /* @__PURE__ */ jsxs34("label", { className: "hb-widget-field", htmlFor: id, children: [
-      /* @__PURE__ */ jsx37("span", { className: "hb-widget-label", children: label2 }),
-      /* @__PURE__ */ jsx37("select", { id, className: "hb-input", value: typeof value === "string" ? value : decl.initial, onChange: (e) => context.set(name, e.target.value), children: (decl.options ?? []).map((option) => /* @__PURE__ */ jsx37("option", { value: option, children: option }, option)) })
+    return /* @__PURE__ */ jsxs35("label", { className: "hb-widget-field", htmlFor: id, children: [
+      /* @__PURE__ */ jsx38("span", { className: "hb-widget-label", children: label2 }),
+      /* @__PURE__ */ jsx38("select", { id, className: "hb-input", value: typeof value === "string" ? value : decl.initial, onChange: (e) => context.set(name, e.target.value), children: (decl.options ?? []).map((option) => /* @__PURE__ */ jsx38("option", { value: option, children: option }, option)) })
     ] });
   }
   if (decl.type === "string") {
-    return /* @__PURE__ */ jsxs34("label", { className: "hb-widget-field", htmlFor: id, children: [
-      /* @__PURE__ */ jsx37("span", { className: "hb-widget-label", children: label2 }),
-      /* @__PURE__ */ jsx37(
+    return /* @__PURE__ */ jsxs35("label", { className: "hb-widget-field", htmlFor: id, children: [
+      /* @__PURE__ */ jsx38("span", { className: "hb-widget-label", children: label2 }),
+      /* @__PURE__ */ jsx38(
         "input",
         {
           id,
@@ -7436,23 +7629,23 @@ function chipClass(tone4) {
 function Embedded({ spec, bindings, scope, resolve }) {
   const { spec: bound2, errors } = applyBindings(spec, bindings, scope, resolve);
   const block = readEmbed(spec.type, bound2);
-  return /* @__PURE__ */ jsxs34(Fragment11, { children: [
+  return /* @__PURE__ */ jsxs35(Fragment11, { children: [
     block && drawn(block),
-    errors.map((why) => /* @__PURE__ */ jsx37("div", { className: "hb-widget-note", role: "note", children: why }, why))
+    errors.map((why) => /* @__PURE__ */ jsx38("div", { className: "hb-widget-note", role: "note", children: why }, why))
   ] });
 }
 function drawn(block) {
   switch (block.type) {
     case "stat":
-      return /* @__PURE__ */ jsx37(KpiCard, { item: block });
+      return /* @__PURE__ */ jsx38(KpiCard, { item: block });
     case "bar":
-      return /* @__PURE__ */ jsx37(Bar, { ...block });
+      return /* @__PURE__ */ jsx38(Bar, { ...block });
     case "chart":
-      return /* @__PURE__ */ jsx37(Chart, { spec: block.spec });
+      return /* @__PURE__ */ jsx38(Chart, { spec: block.spec });
     case "table":
-      return /* @__PURE__ */ jsx37(Table, { ...block });
+      return /* @__PURE__ */ jsx38(Table, { ...block });
     case "source":
-      return /* @__PURE__ */ jsx37(Source, { ...block });
+      return /* @__PURE__ */ jsx38(Source, { ...block });
   }
 }
 
@@ -7486,8 +7679,8 @@ function readCallout(raw, here) {
 }
 
 // src/blocks/cards/Cards.tsx
-import { useContext as useContext8 } from "react";
-import { jsx as jsx38, jsxs as jsxs35 } from "react/jsx-runtime";
+import { useContext as useContext9 } from "react";
+import { jsx as jsx39, jsxs as jsxs36 } from "react/jsx-runtime";
 var STATUS_TONE = { active: "good", done: "good", parked: "warn", archived: "neutral" };
 var RING_STROKE = {
   good: "var(--hb-good)",
@@ -7501,51 +7694,51 @@ function spanFillsRow(layout) {
 function Cards({ items, columns, shelves }) {
   const layout = columns === 1 ? 1 : columns === 2 ? 2 : columns === 3 ? 3 : "auto";
   if (shelves && shelves.length) {
-    return /* @__PURE__ */ jsx38("div", { className: "hb-cards-shelves", children: shelves.map((shelf, i) => /* @__PURE__ */ jsx38(Shelf, { shelf, layout }, i)) });
+    return /* @__PURE__ */ jsx39("div", { className: "hb-cards-shelves", children: shelves.map((shelf, i) => /* @__PURE__ */ jsx39(Shelf, { shelf, layout }, i)) });
   }
-  return /* @__PURE__ */ jsx38(Wall, { cards: items ?? [], layout });
+  return /* @__PURE__ */ jsx39(Wall, { cards: items ?? [], layout });
 }
 function Wall({ cards, layout }) {
   const hero = spanFillsRow(layout) && cards.some((card) => card.span === 2);
-  const grid = /* @__PURE__ */ jsx38("div", { className: hero ? `hb-cards hb-cards-${layout} hb-cards-hero` : `hb-cards hb-cards-${layout}`, children: cards.map((card, i) => /* @__PURE__ */ jsx38(Card2, { card, layout }, i)) });
-  return layout === 3 || hero ? /* @__PURE__ */ jsx38("div", { className: "hb-cards-frame", children: grid }) : grid;
+  const grid = /* @__PURE__ */ jsx39("div", { className: hero ? `hb-cards hb-cards-${layout} hb-cards-hero` : `hb-cards hb-cards-${layout}`, children: cards.map((card, i) => /* @__PURE__ */ jsx39(Card2, { card, layout }, i)) });
+  return layout === 3 || hero ? /* @__PURE__ */ jsx39("div", { className: "hb-cards-frame", children: grid }) : grid;
 }
 function Shelf({ shelf, layout }) {
-  return /* @__PURE__ */ jsxs35("section", { className: "hb-card-shelf", "aria-label": shelf.label, children: [
-    /* @__PURE__ */ jsx38("h4", { className: "hb-card-shelf-label", children: shelf.label }),
-    /* @__PURE__ */ jsx38(Wall, { cards: shelf.items, layout })
+  return /* @__PURE__ */ jsxs36("section", { className: "hb-card-shelf", "aria-label": shelf.label, children: [
+    /* @__PURE__ */ jsx39("h4", { className: "hb-card-shelf-label", children: shelf.label }),
+    /* @__PURE__ */ jsx39(Wall, { cards: shelf.items, layout })
   ] });
 }
 function Card2({ card, layout }) {
-  const { send } = useContext8(BlockActions);
+  const { send } = useContext9(BlockActions);
   const band = card.ring || card.metrics && card.metrics.length;
   const action = card.action;
   const secondary = card.secondary;
   const wide = card.span === 2 && spanFillsRow(layout);
-  return /* @__PURE__ */ jsxs35("article", { className: wide ? "hb-card hb-card-wide" : "hb-card", "aria-label": cardLabel(card), children: [
-    /* @__PURE__ */ jsxs35("header", { className: "hb-card-head", children: [
-      /* @__PURE__ */ jsx38("div", { className: "hb-card-titles", children: /* @__PURE__ */ jsx38("h3", { className: "hb-card-title", children: card.title }) }),
-      card.status && /* @__PURE__ */ jsx38("span", { className: `hb-card-chip hb-tone-${STATUS_TONE[card.status] ?? "neutral"}`, children: card.status }),
-      card.tags && card.tags.length > 0 && /* @__PURE__ */ jsx38("ul", { className: "hb-card-tags", "aria-label": "tags", children: card.tags.map((tag, i) => /* @__PURE__ */ jsx38("li", { className: "hb-card-tag", children: tag }, i)) })
+  return /* @__PURE__ */ jsxs36("article", { className: wide ? "hb-card hb-card-wide" : "hb-card", "aria-label": cardLabel(card), children: [
+    /* @__PURE__ */ jsxs36("header", { className: "hb-card-head", children: [
+      /* @__PURE__ */ jsx39("div", { className: "hb-card-titles", children: /* @__PURE__ */ jsx39("h3", { className: "hb-card-title", children: card.title }) }),
+      card.status && /* @__PURE__ */ jsx39("span", { className: `hb-card-chip hb-tone-${STATUS_TONE[card.status] ?? "neutral"}`, children: card.status }),
+      card.tags && card.tags.length > 0 && /* @__PURE__ */ jsx39("ul", { className: "hb-card-tags", "aria-label": "tags", children: card.tags.map((tag, i) => /* @__PURE__ */ jsx39("li", { className: "hb-card-tag", children: tag }, i)) })
     ] }),
-    band && /* @__PURE__ */ jsxs35("div", { className: "hb-card-band", children: [
-      card.ring && /* @__PURE__ */ jsx38(Ring, { ring: card.ring }),
-      card.metrics && card.metrics.length > 0 && /* @__PURE__ */ jsx38("dl", { className: "hb-card-metrics", children: card.metrics.map((m, i) => /* @__PURE__ */ jsxs35("div", { className: "hb-card-metric", children: [
-        /* @__PURE__ */ jsx38("dt", { children: m.label }),
-        /* @__PURE__ */ jsxs35("dd", { className: isUnknownWord(m.value) ? "hb-tone-neutral" : `hb-tone-${m.tone ?? "neutral"}`, children: [
-          /* @__PURE__ */ jsx38("span", { className: "hb-card-value", children: m.value }),
-          m.trend && m.trend.length > 1 && /* @__PURE__ */ jsx38(Sparkline2, { values: m.trend })
+    band && /* @__PURE__ */ jsxs36("div", { className: "hb-card-band", children: [
+      card.ring && /* @__PURE__ */ jsx39(Ring, { ring: card.ring }),
+      card.metrics && card.metrics.length > 0 && /* @__PURE__ */ jsx39("dl", { className: "hb-card-metrics", children: card.metrics.map((m, i) => /* @__PURE__ */ jsxs36("div", { className: "hb-card-metric", children: [
+        /* @__PURE__ */ jsx39("dt", { children: m.label }),
+        /* @__PURE__ */ jsxs36("dd", { className: isUnknownWord(m.value) ? "hb-tone-neutral" : `hb-tone-${m.tone ?? "neutral"}`, children: [
+          /* @__PURE__ */ jsx39("span", { className: "hb-card-value", children: m.value }),
+          m.trend && m.trend.length > 1 && /* @__PURE__ */ jsx39(Sparkline2, { values: m.trend })
         ] })
       ] }, i)) })
     ] }),
-    /* @__PURE__ */ jsx38(Facts, { card }),
-    /* @__PURE__ */ jsx38(NeedsLine, { card }),
-    (card.freshness || card.stale || action || secondary) && /* @__PURE__ */ jsxs35("footer", { className: "hb-card-foot", children: [
-      /* @__PURE__ */ jsx38("span", { className: card.stale ? "hb-card-fresh hb-card-fresh-dim" : "hb-card-fresh", children: card.freshness ?? "" }),
-      card.stale && /* @__PURE__ */ jsx38("span", { className: "hb-card-stale", children: "stale" }),
-      (action || secondary) && /* @__PURE__ */ jsxs35("span", { className: "hb-card-acts", children: [
-        action && (action.run ? /* @__PURE__ */ jsx38("button", { type: "button", className: "hb-card-action", onClick: () => send(action.run), children: action.label }) : action.url ? /* @__PURE__ */ jsx38("a", { className: "hb-card-action", href: action.url, target: "_blank", rel: "noreferrer", children: action.label }) : null),
-        secondary && (secondary.run ? /* @__PURE__ */ jsx38("button", { type: "button", className: "hb-card-secondary", onClick: () => send(secondary.run), children: secondary.label }) : secondary.url ? /* @__PURE__ */ jsx38("a", { className: "hb-card-secondary", href: secondary.url, target: "_blank", rel: "noreferrer", children: secondary.label }) : null)
+    /* @__PURE__ */ jsx39(Facts, { card }),
+    /* @__PURE__ */ jsx39(NeedsLine, { card }),
+    (card.freshness || card.stale || action || secondary) && /* @__PURE__ */ jsxs36("footer", { className: "hb-card-foot", children: [
+      /* @__PURE__ */ jsx39("span", { className: card.stale ? "hb-card-fresh hb-card-fresh-dim" : "hb-card-fresh", children: card.freshness ?? "" }),
+      card.stale && /* @__PURE__ */ jsx39("span", { className: "hb-card-stale", children: "stale" }),
+      (action || secondary) && /* @__PURE__ */ jsxs36("span", { className: "hb-card-acts", children: [
+        action && (action.run ? /* @__PURE__ */ jsx39("button", { type: "button", className: "hb-card-action", onClick: () => send(action.run), children: action.label }) : action.url ? /* @__PURE__ */ jsx39("a", { className: "hb-card-action", href: action.url, target: "_blank", rel: "noreferrer", children: action.label }) : null),
+        secondary && (secondary.run ? /* @__PURE__ */ jsx39("button", { type: "button", className: "hb-card-secondary", onClick: () => send(secondary.run), children: secondary.label }) : secondary.url ? /* @__PURE__ */ jsx39("a", { className: "hb-card-secondary", href: secondary.url, target: "_blank", rel: "noreferrer", children: secondary.label }) : null)
       ] })
     ] })
   ] });
@@ -7560,9 +7753,9 @@ function Facts({ card }) {
   ];
   const shown = rows2.filter(([, v]) => v);
   if (!shown.length) return null;
-  return /* @__PURE__ */ jsx38("dl", { className: "hb-card-facts", children: shown.map(([k, v]) => /* @__PURE__ */ jsxs35("div", { children: [
-    /* @__PURE__ */ jsx38("dt", { children: k }),
-    /* @__PURE__ */ jsx38("dd", { className: k === "trend" ? trendTone(v) : void 0, children: v })
+  return /* @__PURE__ */ jsx39("dl", { className: "hb-card-facts", children: shown.map(([k, v]) => /* @__PURE__ */ jsxs36("div", { children: [
+    /* @__PURE__ */ jsx39("dt", { children: k }),
+    /* @__PURE__ */ jsx39("dd", { className: k === "trend" ? trendTone(v) : void 0, children: v })
   ] }, k)) });
 }
 function trendTone(v) {
@@ -7573,14 +7766,14 @@ function trendTone(v) {
 }
 function NeedsLine({ card }) {
   if (card.needs?.text) {
-    return /* @__PURE__ */ jsxs35("p", { className: `hb-card-needs hb-tone-${card.needs.tone ?? "warn"}`, children: [
-      /* @__PURE__ */ jsx38("span", { className: "hb-card-dot" }),
+    return /* @__PURE__ */ jsxs36("p", { className: `hb-card-needs hb-tone-${card.needs.tone ?? "warn"}`, children: [
+      /* @__PURE__ */ jsx39("span", { className: "hb-card-dot" }),
       card.needs.text
     ] });
   }
   if (!cardIsUnknown(card)) return null;
-  return /* @__PURE__ */ jsxs35("p", { className: "hb-card-needs hb-tone-neutral", children: [
-    /* @__PURE__ */ jsx38("span", { className: "hb-card-dot" }),
+  return /* @__PURE__ */ jsxs36("p", { className: "hb-card-needs hb-tone-neutral", children: [
+    /* @__PURE__ */ jsx39("span", { className: "hb-card-dot" }),
     "unknown"
   ] });
 }
@@ -7593,8 +7786,8 @@ function Ring({ ring }) {
   const stroke = RING_STROKE[ring.tone ?? "neutral"] ?? "var(--hb-accent)";
   const small = ring.size === "sm";
   const box = RING_BOX[small ? "sm" : "md"];
-  return /* @__PURE__ */ jsxs35("div", { className: small ? "hb-card-ring-wrap hb-card-ring-wrap-sm" : "hb-card-ring-wrap", children: [
-    /* @__PURE__ */ jsxs35(
+  return /* @__PURE__ */ jsxs36("div", { className: small ? "hb-card-ring-wrap hb-card-ring-wrap-sm" : "hb-card-ring-wrap", children: [
+    /* @__PURE__ */ jsxs36(
       "svg",
       {
         className: small ? "hb-card-ring hb-card-ring-sm" : "hb-card-ring",
@@ -7604,10 +7797,10 @@ function Ring({ ring }) {
         role: "img",
         "aria-label": ringLabel(ring),
         children: [
-          /* @__PURE__ */ jsx38("title", { children: ringLabel(ring) }),
+          /* @__PURE__ */ jsx39("title", { children: ringLabel(ring) }),
           ring.stages.map((_, i) => {
             const current = ring.at === i;
-            return /* @__PURE__ */ jsx38(
+            return /* @__PURE__ */ jsx39(
               "circle",
               {
                 cx: "20",
@@ -7627,7 +7820,7 @@ function Ring({ ring }) {
         ]
       }
     ),
-    /* @__PURE__ */ jsx38("span", { className: "hb-card-ring-caption", title: centre, children: centre })
+    /* @__PURE__ */ jsx39("span", { className: "hb-card-ring-caption", title: centre, children: centre })
   ] });
 }
 var SPARK_W2 = 64;
@@ -7645,7 +7838,7 @@ function round2(n) {
   return Math.round(n * 10) / 10;
 }
 function Sparkline2({ values }) {
-  return /* @__PURE__ */ jsx38("svg", { className: "hb-card-spark", viewBox: `0 0 ${SPARK_W2} ${SPARK_H2}`, preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx38("path", { d: sparkPath2(values) }) });
+  return /* @__PURE__ */ jsx39("svg", { className: "hb-card-spark", viewBox: `0 0 ${SPARK_W2} ${SPARK_H2}`, preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx39("path", { d: sparkPath2(values) }) });
 }
 function isUnknownWord(value) {
   return value.trim().toLowerCase() === "unknown";
@@ -7812,34 +8005,34 @@ function readAction2(v) {
 }
 
 // src/blocks/tasks/Tasks.tsx
-import { useContext as useContext9 } from "react";
-import { Fragment as Fragment12, jsx as jsx39, jsxs as jsxs36 } from "react/jsx-runtime";
+import { useContext as useContext10 } from "react";
+import { Fragment as Fragment12, jsx as jsx40, jsxs as jsxs37 } from "react/jsx-runtime";
 var GLYPH = { todo: "\u25CB", doing: "\u25D0", blocked: "\u2715", done: "\u25CF" };
 var STATUS_TONE2 = { todo: "neutral", doing: "good", blocked: "bad", done: "good" };
 var PRIORITY_TONE = { low: "neutral", med: "warn", high: "bad" };
 function Tasks({ items, title }) {
-  const { send } = useContext9(BlockActions);
-  return /* @__PURE__ */ jsxs36("figure", { className: "hb-tasks", children: [
-    title && /* @__PURE__ */ jsx39("figcaption", { className: "hb-chart-title", children: title }),
-    /* @__PURE__ */ jsx39("ul", { className: "hb-task-list", children: items.map((task, i) => /* @__PURE__ */ jsx39(Task, { task, onRun: task.run ? () => send(task.run) : void 0 }, i)) })
+  const { send } = useContext10(BlockActions);
+  return /* @__PURE__ */ jsxs37("figure", { className: "hb-tasks", children: [
+    title && /* @__PURE__ */ jsx40("figcaption", { className: "hb-chart-title", children: title }),
+    /* @__PURE__ */ jsx40("ul", { className: "hb-task-list", children: items.map((task, i) => /* @__PURE__ */ jsx40(Task, { task, onRun: task.run ? () => send(task.run) : void 0 }, i)) })
   ] });
 }
 function Task({ task, onRun }) {
   const status3 = task.status ?? "todo";
-  const body = /* @__PURE__ */ jsxs36(Fragment12, { children: [
-    /* @__PURE__ */ jsx39("span", { className: `hb-task-box hb-tone-${STATUS_TONE2[status3]}`, "aria-hidden": "true", children: GLYPH[status3] }),
-    /* @__PURE__ */ jsxs36("span", { className: "hb-task-text", children: [
-      /* @__PURE__ */ jsx39("span", { className: `hb-task-title${status3 === "done" ? " hb-task-done" : ""}`, children: task.title }),
-      (task.owner || task.due || task.priority) && /* @__PURE__ */ jsxs36("span", { className: "hb-task-meta", children: [
-        task.owner && /* @__PURE__ */ jsx39("span", { className: "hb-task-owner", children: task.owner }),
-        task.due && /* @__PURE__ */ jsx39("span", { className: "hb-task-due", children: task.due }),
-        task.priority && /* @__PURE__ */ jsx39("span", { className: `hb-task-prio hb-tone-${PRIORITY_TONE[task.priority]}`, children: task.priority })
+  const body = /* @__PURE__ */ jsxs37(Fragment12, { children: [
+    /* @__PURE__ */ jsx40("span", { className: `hb-task-box hb-tone-${STATUS_TONE2[status3]}`, "aria-hidden": "true", children: GLYPH[status3] }),
+    /* @__PURE__ */ jsxs37("span", { className: "hb-task-text", children: [
+      /* @__PURE__ */ jsx40("span", { className: `hb-task-title${status3 === "done" ? " hb-task-done" : ""}`, children: task.title }),
+      (task.owner || task.due || task.priority) && /* @__PURE__ */ jsxs37("span", { className: "hb-task-meta", children: [
+        task.owner && /* @__PURE__ */ jsx40("span", { className: "hb-task-owner", children: task.owner }),
+        task.due && /* @__PURE__ */ jsx40("span", { className: "hb-task-due", children: task.due }),
+        task.priority && /* @__PURE__ */ jsx40("span", { className: `hb-task-prio hb-tone-${PRIORITY_TONE[task.priority]}`, children: task.priority })
       ] }),
-      task.note && /* @__PURE__ */ jsx39("span", { className: "hb-task-note", children: task.note })
+      task.note && /* @__PURE__ */ jsx40("span", { className: "hb-task-note", children: task.note })
     ] })
   ] });
   const label2 = `${task.title}, ${status3}${task.owner ? `, ${task.owner}` : ""}`;
-  return /* @__PURE__ */ jsx39("li", { className: "hb-task", "aria-label": label2, children: onRun ? /* @__PURE__ */ jsx39("button", { type: "button", className: "hb-task-hit", onClick: onRun, children: body }) : /* @__PURE__ */ jsx39("div", { className: "hb-task-hit hb-task-static", children: body }) });
+  return /* @__PURE__ */ jsx40("li", { className: "hb-task", "aria-label": label2, children: onRun ? /* @__PURE__ */ jsx40("button", { type: "button", className: "hb-task-hit", onClick: onRun, children: body }) : /* @__PURE__ */ jsx40("div", { className: "hb-task-hit hb-task-static", children: body }) });
 }
 
 // src/blocks/tasks/read.ts
@@ -7885,13 +8078,13 @@ function readTasks(raw, here) {
 }
 
 // src/blocks/result/Result.tsx
-import { jsx as jsx40, jsxs as jsxs37 } from "react/jsx-runtime";
+import { jsx as jsx41, jsxs as jsxs38 } from "react/jsx-runtime";
 function Result2({ title, body, sources, model }) {
-  return /* @__PURE__ */ jsxs37("figure", { className: "hb-result", children: [
-    title && /* @__PURE__ */ jsx40("figcaption", { className: "hb-result-title", children: title }),
-    /* @__PURE__ */ jsx40("p", { className: "hb-result-body", children: body }),
-    sources && sources.length > 0 && /* @__PURE__ */ jsx40("ul", { className: "hb-result-sources", children: sources.map((s, i) => /* @__PURE__ */ jsx40("li", { children: s.url ? /* @__PURE__ */ jsx40("a", { href: s.url, target: "_blank", rel: "noreferrer", children: s.label }) : s.label }, i)) }),
-    model && /* @__PURE__ */ jsxs37("div", { className: "hb-result-model", children: [
+  return /* @__PURE__ */ jsxs38("figure", { className: "hb-result", children: [
+    title && /* @__PURE__ */ jsx41("figcaption", { className: "hb-result-title", children: title }),
+    /* @__PURE__ */ jsx41("p", { className: "hb-result-body", children: body }),
+    sources && sources.length > 0 && /* @__PURE__ */ jsx41("ul", { className: "hb-result-sources", children: sources.map((s, i) => /* @__PURE__ */ jsx41("li", { children: s.url ? /* @__PURE__ */ jsx41("a", { href: s.url, target: "_blank", rel: "noreferrer", children: s.label }) : s.label }, i)) }),
+    model && /* @__PURE__ */ jsxs38("div", { className: "hb-result-model", children: [
       "by ",
       model
     ] })
@@ -7917,18 +8110,18 @@ function readResult(raw, here) {
 }
 
 // src/blocks/suggestions/Suggestions.tsx
-import { useContext as useContext10 } from "react";
-import { jsx as jsx41, jsxs as jsxs38 } from "react/jsx-runtime";
+import { useContext as useContext11 } from "react";
+import { jsx as jsx42, jsxs as jsxs39 } from "react/jsx-runtime";
 function Suggestions({ items, title }) {
-  const { send } = useContext10(BlockActions);
-  return /* @__PURE__ */ jsxs38("figure", { className: "hb-suggestions", children: [
-    title && /* @__PURE__ */ jsx41("figcaption", { className: "hb-chart-title", children: title }),
-    /* @__PURE__ */ jsx41("ul", { className: "hb-sug-list", children: items.map((s, i) => /* @__PURE__ */ jsxs38("li", { className: "hb-sug", children: [
-      /* @__PURE__ */ jsx41("span", { className: "hb-sug-text", children: s.text }),
-      s.reason && /* @__PURE__ */ jsx41("span", { className: "hb-sug-reason", children: s.reason }),
-      (s.accept || s.skip) && /* @__PURE__ */ jsxs38("span", { className: "hb-sug-actions", children: [
-        s.accept && /* @__PURE__ */ jsx41("button", { type: "button", className: "hb-sug-btn hb-sug-accept", onClick: () => send(s.accept), children: "Accept" }),
-        s.skip && /* @__PURE__ */ jsx41("button", { type: "button", className: "hb-sug-btn hb-sug-skip", onClick: () => send(s.skip), children: "Skip" })
+  const { send } = useContext11(BlockActions);
+  return /* @__PURE__ */ jsxs39("figure", { className: "hb-suggestions", children: [
+    title && /* @__PURE__ */ jsx42("figcaption", { className: "hb-chart-title", children: title }),
+    /* @__PURE__ */ jsx42("ul", { className: "hb-sug-list", children: items.map((s, i) => /* @__PURE__ */ jsxs39("li", { className: "hb-sug", children: [
+      /* @__PURE__ */ jsx42("span", { className: "hb-sug-text", children: s.text }),
+      s.reason && /* @__PURE__ */ jsx42("span", { className: "hb-sug-reason", children: s.reason }),
+      (s.accept || s.skip) && /* @__PURE__ */ jsxs39("span", { className: "hb-sug-actions", children: [
+        s.accept && /* @__PURE__ */ jsx42("button", { type: "button", className: "hb-sug-btn hb-sug-accept", onClick: () => send(s.accept), children: "Accept" }),
+        s.skip && /* @__PURE__ */ jsx42("button", { type: "button", className: "hb-sug-btn hb-sug-skip", onClick: () => send(s.skip), children: "Skip" })
       ] })
     ] }, i)) })
   ] });
@@ -7962,7 +8155,7 @@ function readSuggestions(raw, here) {
 
 // src/blocks/checklist/Checklist.tsx
 import { useId as useId4 } from "react";
-import { jsx as jsx42, jsxs as jsxs39 } from "react/jsx-runtime";
+import { jsx as jsx43, jsxs as jsxs40 } from "react/jsx-runtime";
 var STATE_WORDS = {
   pending: void 0,
   active: "In progress",
@@ -7994,7 +8187,7 @@ function Checklist({ title, numbered, items, ticked, path, density: density2 }) 
     const sourceId = item.sourceIds?.length ? `${uid}-source-${index}` : void 0;
     const describedBy = [wordId, ownerId, noteId, sourceId].filter(Boolean).join(" ") || void 0;
     const classes = ["hb-check", on ? "hb-check-on" : state ? `hb-check-${state}` : "", pointer === index ? "hb-check-pointer" : ""];
-    return /* @__PURE__ */ jsx42("div", { className: "hb-checklist-row", children: /* @__PURE__ */ jsxs39(
+    return /* @__PURE__ */ jsx43("div", { className: "hb-checklist-row", children: /* @__PURE__ */ jsxs40(
       "button",
       {
         type: "button",
@@ -8006,15 +8199,15 @@ function Checklist({ title, numbered, items, ticked, path, density: density2 }) 
         onClick: () => tap(index),
         className: classes.join(" ").trim(),
         children: [
-          /* @__PURE__ */ jsx42("span", { className: "hb-check-mark", children: on ? /* @__PURE__ */ jsx42(Icon, { name: "check", size: 13, stroke: 3 }) : numbered ? index + 1 : null }),
-          /* @__PURE__ */ jsxs39("span", { className: "hb-check-text", children: [
-            /* @__PURE__ */ jsxs39("span", { className: "hb-check-line", children: [
-              /* @__PURE__ */ jsx42("span", { className: "hb-check-label", id: labelId, children: /* @__PURE__ */ jsx42(InlineText, { text: item.text }) }),
-              word && /* @__PURE__ */ jsx42("span", { className: "hb-check-state", id: wordId, children: word }),
-              item.owner && /* @__PURE__ */ jsx42("span", { className: "hb-check-owner", id: ownerId, children: item.owner })
+          /* @__PURE__ */ jsx43("span", { className: "hb-check-mark", children: on ? /* @__PURE__ */ jsx43(Icon, { name: "check", size: 13, stroke: 3 }) : numbered ? index + 1 : null }),
+          /* @__PURE__ */ jsxs40("span", { className: "hb-check-text", children: [
+            /* @__PURE__ */ jsxs40("span", { className: "hb-check-line", children: [
+              /* @__PURE__ */ jsx43("span", { className: "hb-check-label", id: labelId, children: /* @__PURE__ */ jsx43(InlineText, { text: item.text }) }),
+              word && /* @__PURE__ */ jsx43("span", { className: "hb-check-state", id: wordId, children: word }),
+              item.owner && /* @__PURE__ */ jsx43("span", { className: "hb-check-owner", id: ownerId, children: item.owner })
             ] }),
-            item.note && /* @__PURE__ */ jsx42("span", { className: "hb-check-note", id: noteId, children: item.note }),
-            item.sourceIds?.length && /* @__PURE__ */ jsxs39("span", { className: "hb-check-source", id: sourceId, children: [
+            item.note && /* @__PURE__ */ jsx43("span", { className: "hb-check-note", id: noteId, children: item.note }),
+            item.sourceIds?.length && /* @__PURE__ */ jsxs40("span", { className: "hb-check-source", id: sourceId, children: [
               "sources ",
               item.sourceIds.join(", ")
             ] })
@@ -8023,13 +8216,13 @@ function Checklist({ title, numbered, items, ticked, path, density: density2 }) 
       }
     ) }, index);
   }
-  return /* @__PURE__ */ jsxs39("div", { className: "hb-card hb-checklist", children: [
-    /* @__PURE__ */ jsxs39("div", { className: "hb-checklist-head", children: [
-      title && /* @__PURE__ */ jsx42("span", { className: "hb-card-title", children: /* @__PURE__ */ jsx42(InlineText, { text: title }) }),
-      /* @__PURE__ */ jsx42("span", { className: allDone ? "hb-checklist-count hb-checklist-count-done" : "hb-checklist-count", "aria-live": "polite", children: countText(done, items.length, blocked, skipped) })
+  return /* @__PURE__ */ jsxs40("div", { className: "hb-card hb-checklist", children: [
+    /* @__PURE__ */ jsxs40("div", { className: "hb-checklist-head", children: [
+      title && /* @__PURE__ */ jsx43("span", { className: "hb-card-title", children: /* @__PURE__ */ jsx43(InlineText, { text: title }) }),
+      /* @__PURE__ */ jsx43("span", { className: allDone ? "hb-checklist-count hb-checklist-count-done" : "hb-checklist-count", "aria-live": "polite", children: countText(done, items.length, blocked, skipped) })
     ] }),
-    /* @__PURE__ */ jsx42("div", { className: "hb-checklist-track", "aria-hidden": "true", children: /* @__PURE__ */ jsx42("span", { className: "hb-checklist-fill", style: { transform: `scaleX(${done / (items.length || 1)})` } }) }),
-    density2 === "compact" && /* @__PURE__ */ jsx42("div", { className: "hb-checklist-compact", role: "group", "aria-label": title ?? "Phases", children: items.map((item, index) => {
+    /* @__PURE__ */ jsx43("div", { className: "hb-checklist-track", "aria-hidden": "true", children: /* @__PURE__ */ jsx43("span", { className: "hb-checklist-fill", style: { transform: `scaleX(${done / (items.length || 1)})` } }) }),
+    density2 === "compact" && /* @__PURE__ */ jsx43("div", { className: "hb-checklist-compact", role: "group", "aria-label": title ?? "Phases", children: items.map((item, index) => {
       const on = ticks.includes(index);
       const state = on ? void 0 : item.state;
       const classes = [
@@ -8037,7 +8230,7 @@ function Checklist({ title, numbered, items, ticked, path, density: density2 }) 
         on ? "hb-check-on" : state ? `hb-check-${state}` : "",
         pointer === index ? "hb-check-pointer" : ""
       ];
-      return /* @__PURE__ */ jsx42(
+      return /* @__PURE__ */ jsx43(
         "button",
         {
           type: "button",
@@ -8048,16 +8241,16 @@ function Checklist({ title, numbered, items, ticked, path, density: density2 }) 
           title: segmentName(item, on),
           onClick: () => tap(index),
           className: classes.join(" ").trim(),
-          children: /* @__PURE__ */ jsx42("span", { className: "hb-sr", children: segmentName(item, on) })
+          children: /* @__PURE__ */ jsx43("span", { className: "hb-sr", children: segmentName(item, on) })
         },
         index
       );
     }) }),
     density2 !== "compact" && segmentsOf(items).map(
-      (segment, si) => segment.label ? /* @__PURE__ */ jsxs39("div", { className: "hb-checklist-group", role: "group", "aria-labelledby": `${uid}-group-${si}`, children: [
-        /* @__PURE__ */ jsx42("div", { className: "hb-checklist-group-label", id: `${uid}-group-${si}`, children: /* @__PURE__ */ jsx42(InlineText, { text: segment.label }) }),
+      (segment, si) => segment.label ? /* @__PURE__ */ jsxs40("div", { className: "hb-checklist-group", role: "group", "aria-labelledby": `${uid}-group-${si}`, children: [
+        /* @__PURE__ */ jsx43("div", { className: "hb-checklist-group-label", id: `${uid}-group-${si}`, children: /* @__PURE__ */ jsx43(InlineText, { text: segment.label }) }),
         segment.rows.map(({ item, index }) => row(item, index))
-      ] }, si) : /* @__PURE__ */ jsx42("div", { className: "hb-checklist-plain", children: segment.rows.map(({ item, index }) => row(item, index)) }, si)
+      ] }, si) : /* @__PURE__ */ jsx43("div", { className: "hb-checklist-plain", children: segment.rows.map(({ item, index }) => row(item, index)) }, si)
     )
   ] });
 }
@@ -8198,7 +8391,7 @@ function readState2(raw, here) {
 }
 
 // src/blocks/flip/Flip.tsx
-import { useState as useState16 } from "react";
+import { useState as useState17 } from "react";
 
 // src/blocks/flip/columns.ts
 function flipColumns(cards) {
@@ -8208,40 +8401,40 @@ function flipColumns(cards) {
 }
 
 // src/blocks/flip/Flip.tsx
-import { jsx as jsx43, jsxs as jsxs40 } from "react/jsx-runtime";
+import { jsx as jsx44, jsxs as jsxs41 } from "react/jsx-runtime";
 function Flip({ title, cards }) {
-  const [turned, setTurned] = useState16(() => cards.map(() => false));
+  const [turned, setTurned] = useState17(() => cards.map(() => false));
   const toggle = (i) => setTurned((was) => was.map((t, k) => k === i ? !t : t));
   const tall = cards.some((c) => c.image);
-  return /* @__PURE__ */ jsxs40("div", { className: "hb-flip", children: [
-    title && /* @__PURE__ */ jsx43("div", { className: "hb-card-title", children: title }),
-    /* @__PURE__ */ jsx43(
+  return /* @__PURE__ */ jsxs41("div", { className: "hb-flip", children: [
+    title && /* @__PURE__ */ jsx44("div", { className: "hb-card-title", children: title }),
+    /* @__PURE__ */ jsx44(
       "div",
       {
         className: tall ? "hb-flip-grid hb-flip-tall" : "hb-flip-grid",
         style: { "--hb-flip-cols": flipColumns(cards.length) },
-        children: cards.map((c, i) => /* @__PURE__ */ jsx43(Card3, { card: c, place: `${i + 1} of ${cards.length}`, turned: turned[i] === true, onTurn: () => toggle(i) }, i))
+        children: cards.map((c, i) => /* @__PURE__ */ jsx44(Card3, { card: c, place: `${i + 1} of ${cards.length}`, turned: turned[i] === true, onTurn: () => toggle(i) }, i))
       }
     )
   ] });
 }
 function Card3({ card, place: place2, turned, onTurn }) {
-  const [photoFailed, setPhotoFailed] = useState16(false);
+  const [photoFailed, setPhotoFailed] = useState17(false);
   const photo = card.image && !photoFailed ? card.image : void 0;
   const label2 = turned ? `${card.front}: ${card.back}` : `${card.front}, tap to see the answer`;
-  return /* @__PURE__ */ jsx43("button", { type: "button", className: "hb-flip-card", onClick: onTurn, "aria-pressed": turned, "aria-label": label2, children: /* @__PURE__ */ jsxs40("span", { className: turned ? "hb-flip-inner hb-flip-turned" : "hb-flip-inner", children: [
-    /* @__PURE__ */ jsxs40("span", { className: "hb-flip-face hb-flip-front", children: [
-      /* @__PURE__ */ jsx43("span", { className: "hb-flip-label", children: place2 }),
-      /* @__PURE__ */ jsx43("span", { className: "hb-flip-question", children: /* @__PURE__ */ jsx43(InlineText, { text: card.front }) }),
-      /* @__PURE__ */ jsxs40("span", { className: "hb-flip-foot", children: [
-        /* @__PURE__ */ jsx43("span", { children: "Tap to turn" }),
-        /* @__PURE__ */ jsx43("span", { "aria-hidden": "true", children: "\u21BB" })
+  return /* @__PURE__ */ jsx44("button", { type: "button", className: "hb-flip-card", onClick: onTurn, "aria-pressed": turned, "aria-label": label2, children: /* @__PURE__ */ jsxs41("span", { className: turned ? "hb-flip-inner hb-flip-turned" : "hb-flip-inner", children: [
+    /* @__PURE__ */ jsxs41("span", { className: "hb-flip-face hb-flip-front", children: [
+      /* @__PURE__ */ jsx44("span", { className: "hb-flip-label", children: place2 }),
+      /* @__PURE__ */ jsx44("span", { className: "hb-flip-question", children: /* @__PURE__ */ jsx44(InlineText, { text: card.front }) }),
+      /* @__PURE__ */ jsxs41("span", { className: "hb-flip-foot", children: [
+        /* @__PURE__ */ jsx44("span", { children: "Tap to turn" }),
+        /* @__PURE__ */ jsx44("span", { "aria-hidden": "true", children: "\u21BB" })
       ] })
     ] }),
-    /* @__PURE__ */ jsxs40("span", { className: "hb-flip-face hb-flip-back", children: [
-      photo && /* @__PURE__ */ jsx43("img", { src: photo, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
-      /* @__PURE__ */ jsx43("span", { className: "hb-flip-label", children: "Answer" }),
-      /* @__PURE__ */ jsx43("span", { className: "hb-flip-answer", children: /* @__PURE__ */ jsx43(InlineText, { text: card.back }) })
+    /* @__PURE__ */ jsxs41("span", { className: "hb-flip-face hb-flip-back", children: [
+      photo && /* @__PURE__ */ jsx44("img", { src: photo, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
+      /* @__PURE__ */ jsx44("span", { className: "hb-flip-label", children: "Answer" }),
+      /* @__PURE__ */ jsx44("span", { className: "hb-flip-answer", children: /* @__PURE__ */ jsx44(InlineText, { text: card.back }) })
     ] })
   ] }) });
 }
@@ -8266,16 +8459,16 @@ function readFlip(raw, here) {
 }
 
 // src/blocks/flow/Flow.tsx
-import { Fragment as Fragment13, useId as useId5, useLayoutEffect as useLayoutEffect3, useMemo as useMemo9, useRef as useRef11, useState as useState17 } from "react";
+import { Fragment as Fragment13, useId as useId5, useLayoutEffect as useLayoutEffect3, useMemo as useMemo9, useRef as useRef11, useState as useState18 } from "react";
 
 // src/lib/motion.ts
-import { createContext as createContext4, useContext as useContext11 } from "react";
+import { createContext as createContext4, useContext as useContext12 } from "react";
 var MotionScope = createContext4("full");
 function lessMotion() {
   return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 function useLessMotion() {
-  const word = useContext11(MotionScope);
+  const word = useContext12(MotionScope);
   return lessMotion() || word === "reduced";
 }
 
@@ -8336,7 +8529,7 @@ function isMoving(nodes, steps) {
 }
 
 // src/blocks/flow/Flow.tsx
-import { Fragment as Fragment14, jsx as jsx44, jsxs as jsxs41 } from "react/jsx-runtime";
+import { Fragment as Fragment14, jsx as jsx45, jsxs as jsxs42 } from "react/jsx-runtime";
 var NODE_MIN = 88;
 var ARROW = 24;
 var FRAME = 16;
@@ -8364,7 +8557,7 @@ function Flow({ id, title, direction, nodes, groups = [] }) {
   const packet = useRef11(null);
   const boxes = useRef11([]);
   const width = useWidth(box);
-  const [open, setOpen] = useState17(null);
+  const [open, setOpen] = useState18(null);
   const walk = useWalk(id);
   const steps = walk?.steps ?? NO_STEPS;
   const target = useMemo9(() => flowState(nodes, groups, steps, walk?.at ?? 0), [nodes, groups, steps, walk?.at]);
@@ -8375,9 +8568,9 @@ function Flow({ id, title, direction, nodes, groups = [] }) {
   const panelId = useId5();
   const down = direction === "down" || !fitsAcross(nodes.length, groups.length, width, holds);
   const shown = open === null ? void 0 : nodes[open];
-  const node = (n, i, arrow) => /* @__PURE__ */ jsxs41("li", { className: "hb-flow-step", children: [
-    arrow && /* @__PURE__ */ jsx44(Arrow, {}),
-    /* @__PURE__ */ jsx44(
+  const node = (n, i, arrow) => /* @__PURE__ */ jsxs42("li", { className: "hb-flow-step", children: [
+    arrow && /* @__PURE__ */ jsx45(Arrow, {}),
+    /* @__PURE__ */ jsx45(
       NodeBox,
       {
         node: n,
@@ -8396,32 +8589,32 @@ function Flow({ id, title, direction, nodes, groups = [] }) {
   function onKeyDown(e) {
     if (e.key === "Escape" && open !== null) setOpen(null);
   }
-  return /* @__PURE__ */ jsxs41("div", { className: "hb-card hb-flow", onKeyDown, children: [
-    title && /* @__PURE__ */ jsx44("div", { className: "hb-card-title", children: title }),
-    /* @__PURE__ */ jsxs41("div", { ref: box, className: "hb-flow-box", children: [
-      /* @__PURE__ */ jsx44("ol", { className: `hb-flow-chain ${down ? "hb-flow-down" : "hb-flow-right"}`, children: pieces(nodes.length, groups).map(({ start, end, group }) => group ? /* @__PURE__ */ jsxs41("li", { className: "hb-flow-step", style: { flexGrow: end - start + 1 }, children: [
-        start > 0 && /* @__PURE__ */ jsx44(Arrow, {}),
-        /* @__PURE__ */ jsxs41("div", { className: "hb-flow-group", children: [
-          /* @__PURE__ */ jsxs41("div", { className: "hb-flow-group-head", children: [
-            /* @__PURE__ */ jsx44("span", { className: "hb-flow-group-label", children: group.label }),
-            group.count !== void 0 && /* @__PURE__ */ jsx44(Counter, { layer: state.layers[groups.indexOf(group)], count: group.count })
+  return /* @__PURE__ */ jsxs42("div", { className: "hb-card hb-flow", onKeyDown, children: [
+    title && /* @__PURE__ */ jsx45("div", { className: "hb-card-title", children: title }),
+    /* @__PURE__ */ jsxs42("div", { ref: box, className: "hb-flow-box", children: [
+      /* @__PURE__ */ jsx45("ol", { className: `hb-flow-chain ${down ? "hb-flow-down" : "hb-flow-right"}`, children: pieces(nodes.length, groups).map(({ start, end, group }) => group ? /* @__PURE__ */ jsxs42("li", { className: "hb-flow-step", style: { flexGrow: end - start + 1 }, children: [
+        start > 0 && /* @__PURE__ */ jsx45(Arrow, {}),
+        /* @__PURE__ */ jsxs42("div", { className: "hb-flow-group", children: [
+          /* @__PURE__ */ jsxs42("div", { className: "hb-flow-group-head", children: [
+            /* @__PURE__ */ jsx45("span", { className: "hb-flow-group-label", children: group.label }),
+            group.count !== void 0 && /* @__PURE__ */ jsx45(Counter, { layer: state.layers[groups.indexOf(group)], count: group.count })
           ] }),
-          /* @__PURE__ */ jsx44("ol", { className: "hb-flow-chain", children: nodes.slice(start, end + 1).map((n, k) => node(n, start + k, k > 0)) })
+          /* @__PURE__ */ jsx45("ol", { className: "hb-flow-chain", children: nodes.slice(start, end + 1).map((n, k) => node(n, start + k, k > 0)) })
         ] })
-      ] }, start) : /* @__PURE__ */ jsx44(Fragment13, { children: node(nodes[start], start, start > 0) }, start)) }),
-      moving && walk && /* @__PURE__ */ jsx44("div", { ref: packet, className: "hb-flow-packet", "aria-hidden": "true" })
+      ] }, start) : /* @__PURE__ */ jsx45(Fragment13, { children: node(nodes[start], start, start > 0) }, start)) }),
+      moving && walk && /* @__PURE__ */ jsx45("div", { ref: packet, className: "hb-flow-packet", "aria-hidden": "true" })
     ] }),
-    shown?.note && /* @__PURE__ */ jsxs41("div", { id: panelId, className: "hb-flow-panel", role: "region", "aria-label": shown.label, children: [
-      /* @__PURE__ */ jsx44("div", { className: "hb-flow-panel-title", children: shown.label }),
-      /* @__PURE__ */ jsx44("p", { className: "hb-flow-note", children: /* @__PURE__ */ jsx44(InlineText, { text: shown.note }) })
+    shown?.note && /* @__PURE__ */ jsxs42("div", { id: panelId, className: "hb-flow-panel", role: "region", "aria-label": shown.label, children: [
+      /* @__PURE__ */ jsx45("div", { className: "hb-flow-panel-title", children: shown.label }),
+      /* @__PURE__ */ jsx45("p", { className: "hb-flow-note", children: /* @__PURE__ */ jsx45(InlineText, { text: shown.note }) })
     ] })
   ] });
 }
 function Counter({ layer, count: count2 }) {
-  return /* @__PURE__ */ jsx44("span", { className: "hb-chip hb-chip-soft hb-flow-count", children: layer ? `layer ${layer} of ${count2}` : `\xD7 ${count2}` });
+  return /* @__PURE__ */ jsx45("span", { className: "hb-chip hb-chip-soft hb-flow-count", children: layer ? `layer ${layer} of ${count2}` : `\xD7 ${count2}` });
 }
 function useTravel(walk, nodes, groups, target, packet, boxes, frame) {
-  const [travelling, setTravelling] = useState17(null);
+  const [travelling, setTravelling] = useState18(null);
   const less = useLessMotion();
   useLayoutEffect3(() => {
     const step = walk && walk.from !== null && walk.at === walk.from + 1 ? walk.steps[walk.at] : void 0;
@@ -8482,16 +8675,16 @@ function useTravel(walk, nodes, groups, target, packet, boxes, frame) {
 }
 function NodeBox({ node, chips, lit, idle, open, panelId, boxRef, onTap }) {
   const className = `hb-flow-node${lit ? " hb-flow-lit" : ""}${open ? " hb-flow-open" : ""}${idle ? " hb-flow-idle" : ""}`;
-  const holds = chips.length > 0 && /* @__PURE__ */ jsx44(Chips, { chips }, JSON.stringify(chips));
-  const inside2 = /* @__PURE__ */ jsxs41(Fragment14, { children: [
-    node.icon && /* @__PURE__ */ jsx44("span", { className: "hb-flow-icon", children: /* @__PURE__ */ jsx44(Icon, { name: node.icon, size: 14 }) }),
-    /* @__PURE__ */ jsx44("span", { className: "hb-flow-label", children: node.label })
+  const holds = chips.length > 0 && /* @__PURE__ */ jsx45(Chips, { chips }, JSON.stringify(chips));
+  const inside2 = /* @__PURE__ */ jsxs42(Fragment14, { children: [
+    node.icon && /* @__PURE__ */ jsx45("span", { className: "hb-flow-icon", children: /* @__PURE__ */ jsx45(Icon, { name: node.icon, size: 14 }) }),
+    /* @__PURE__ */ jsx45("span", { className: "hb-flow-label", children: node.label })
   ] });
-  if (!node.note) return /* @__PURE__ */ jsxs41("div", { ref: boxRef, className, "aria-current": lit ? "step" : void 0, children: [
+  if (!node.note) return /* @__PURE__ */ jsxs42("div", { ref: boxRef, className, "aria-current": lit ? "step" : void 0, children: [
     inside2,
     holds
   ] });
-  return /* @__PURE__ */ jsxs41(
+  return /* @__PURE__ */ jsxs42(
     "button",
     {
       ref: boxRef,
@@ -8503,17 +8696,17 @@ function NodeBox({ node, chips, lit, idle, open, panelId, boxRef, onTap }) {
       onClick: onTap,
       children: [
         inside2,
-        /* @__PURE__ */ jsx44("span", { className: "hb-flow-more", "aria-hidden": "true", children: open ? "\u2212" : "+" }),
+        /* @__PURE__ */ jsx45("span", { className: "hb-flow-more", "aria-hidden": "true", children: open ? "\u2212" : "+" }),
         holds
       ]
     }
   );
 }
 function Chips({ chips }) {
-  return /* @__PURE__ */ jsx44("span", { className: "hb-flow-holds", children: chips.map((c, k) => /* @__PURE__ */ jsx44("span", { className: c.accent ? "hb-flow-chip hb-flow-chip-accent" : "hb-flow-chip", children: c.text }, k)) });
+  return /* @__PURE__ */ jsx45("span", { className: "hb-flow-holds", children: chips.map((c, k) => /* @__PURE__ */ jsx45("span", { className: c.accent ? "hb-flow-chip hb-flow-chip-accent" : "hb-flow-chip", children: c.text }, k)) });
 }
 function Arrow() {
-  return /* @__PURE__ */ jsx44("span", { className: "hb-flow-arrow", "aria-hidden": "true", children: /* @__PURE__ */ jsx44(
+  return /* @__PURE__ */ jsx45("span", { className: "hb-flow-arrow", "aria-hidden": "true", children: /* @__PURE__ */ jsx45(
     "svg",
     {
       width: "16",
@@ -8524,7 +8717,7 @@ function Arrow() {
       strokeWidth: "2",
       strokeLinecap: "round",
       strokeLinejoin: "round",
-      children: /* @__PURE__ */ jsx44("path", { d: "M4 12h15M13 6l6 6-6 6" })
+      children: /* @__PURE__ */ jsx45("path", { d: "M4 12h15M13 6l6 6-6 6" })
     }
   ) });
 }
@@ -8601,7 +8794,7 @@ function readChips(raw, here) {
 }
 
 // src/blocks/form/Form.tsx
-import { useContext as useContext12 } from "react";
+import { useContext as useContext13 } from "react";
 
 // src/blocks/form/read.ts
 var MAX_FIELDS = 12;
@@ -8819,9 +9012,9 @@ function fitting(field, value) {
 }
 
 // src/blocks/form/Form.tsx
-import { jsx as jsx45, jsxs as jsxs42 } from "react/jsx-runtime";
+import { jsx as jsx46, jsxs as jsxs43 } from "react/jsx-runtime";
 function Form(form) {
-  const { send } = useContext12(BlockActions);
+  const { send } = useContext13(BlockActions);
   const [draft, writeDraft] = useStoredValue({
     door: "identity",
     field: "~v",
@@ -8845,7 +9038,7 @@ function Form(form) {
     setRecord(sentRecord(values));
     send(answerMessage(form, values));
   }
-  return /* @__PURE__ */ jsxs42(
+  return /* @__PURE__ */ jsxs43(
     "form",
     {
       className: sent ? "hb-card hb-form hb-form-sent" : "hb-card hb-form",
@@ -8855,10 +9048,10 @@ function Form(form) {
         onSend();
       },
       children: [
-        form.title && /* @__PURE__ */ jsx45("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx45(InlineText, { text: form.title }) }),
-        /* @__PURE__ */ jsx45("fieldset", { disabled: sent, children: form.fields.map((field, i) => /* @__PURE__ */ jsxs42("div", { children: [
-          startsGroup(form.fields, i) && /* @__PURE__ */ jsx45("div", { className: "hb-form-group", children: /* @__PURE__ */ jsx45(InlineText, { text: field.group }) }),
-          /* @__PURE__ */ jsx45(
+        form.title && /* @__PURE__ */ jsx46("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx46(InlineText, { text: form.title }) }),
+        /* @__PURE__ */ jsx46("fieldset", { disabled: sent, children: form.fields.map((field, i) => /* @__PURE__ */ jsxs43("div", { children: [
+          startsGroup(form.fields, i) && /* @__PURE__ */ jsx46("div", { className: "hb-form-group", children: /* @__PURE__ */ jsx46(InlineText, { text: field.group }) }),
+          /* @__PURE__ */ jsx46(
             FieldView,
             {
               field,
@@ -8867,9 +9060,9 @@ function Form(form) {
             }
           )
         ] }, field.id)) }),
-        /* @__PURE__ */ jsxs42("div", { className: "hb-form-foot", children: [
-          sent && /* @__PURE__ */ jsx45("span", { className: "hb-form-done", children: "\u2713 Sent" }),
-          /* @__PURE__ */ jsx45("button", { type: "submit", className: "hb-pill hb-pill-solid", disabled: !ready, children: form.submit })
+        /* @__PURE__ */ jsxs43("div", { className: "hb-form-foot", children: [
+          sent && /* @__PURE__ */ jsx46("span", { className: "hb-form-done", children: "\u2713 Sent" }),
+          /* @__PURE__ */ jsx46("button", { type: "submit", className: "hb-pill hb-pill-solid", disabled: !ready, children: form.submit })
         ] })
       ]
     }
@@ -8878,12 +9071,12 @@ function Form(form) {
 function FieldView({ field, value, onChange }) {
   if (field.kind === "slider") {
     const at2 = typeof value === "number" ? value : field.value;
-    return /* @__PURE__ */ jsxs42("label", { className: "hb-form-field", children: [
-      /* @__PURE__ */ jsxs42("span", { className: "hb-calc-head", children: [
-        /* @__PURE__ */ jsx45("span", { className: "hb-calc-label", children: /* @__PURE__ */ jsx45(InlineText, { text: field.label }) }),
-        /* @__PURE__ */ jsx45("span", { className: "hb-calc-value", children: formatWithUnit(at2, field.unit) })
+    return /* @__PURE__ */ jsxs43("label", { className: "hb-form-field", children: [
+      /* @__PURE__ */ jsxs43("span", { className: "hb-calc-head", children: [
+        /* @__PURE__ */ jsx46("span", { className: "hb-calc-label", children: /* @__PURE__ */ jsx46(InlineText, { text: field.label }) }),
+        /* @__PURE__ */ jsx46("span", { className: "hb-calc-value", children: formatWithUnit(at2, field.unit) })
       ] }),
-      /* @__PURE__ */ jsx45(
+      /* @__PURE__ */ jsx46(
         "input",
         {
           type: "range",
@@ -8895,32 +9088,32 @@ function FieldView({ field, value, onChange }) {
           onChange: (e) => onChange(Number(e.target.value))
         }
       ),
-      field.ends && /* @__PURE__ */ jsxs42("span", { className: "hb-form-ends", children: [
-        /* @__PURE__ */ jsx45("span", { children: field.ends[0] }),
-        /* @__PURE__ */ jsx45("span", { children: field.ends[1] })
+      field.ends && /* @__PURE__ */ jsxs43("span", { className: "hb-form-ends", children: [
+        /* @__PURE__ */ jsx46("span", { children: field.ends[0] }),
+        /* @__PURE__ */ jsx46("span", { children: field.ends[1] })
       ] })
     ] });
   }
   if (field.kind === "text") {
     const text = typeof value === "string" ? value : "";
     const props = { className: "hb-input", value: text, maxLength: TEXT_VALUE, placeholder: field.placeholder };
-    return /* @__PURE__ */ jsxs42("label", { className: "hb-form-field", children: [
-      /* @__PURE__ */ jsx45("span", { className: "hb-form-label", children: /* @__PURE__ */ jsx45(InlineText, { text: field.label }) }),
-      field.multiline ? /* @__PURE__ */ jsx45("textarea", { ...props, rows: 3, onChange: (e) => onChange(e.target.value) }) : /* @__PURE__ */ jsx45("input", { type: "text", ...props, onChange: (e) => onChange(e.target.value) })
+    return /* @__PURE__ */ jsxs43("label", { className: "hb-form-field", children: [
+      /* @__PURE__ */ jsx46("span", { className: "hb-form-label", children: /* @__PURE__ */ jsx46(InlineText, { text: field.label }) }),
+      field.multiline ? /* @__PURE__ */ jsx46("textarea", { ...props, rows: 3, onChange: (e) => onChange(e.target.value) }) : /* @__PURE__ */ jsx46("input", { type: "text", ...props, onChange: (e) => onChange(e.target.value) })
     ] });
   }
   if (field.kind === "select") {
     const chosen = field.options.find((o) => o.value === value);
-    return /* @__PURE__ */ jsxs42("label", { className: "hb-form-field", children: [
-      /* @__PURE__ */ jsx45("span", { className: "hb-form-label", children: /* @__PURE__ */ jsx45(InlineText, { text: field.label }) }),
-      /* @__PURE__ */ jsxs42("select", { className: "hb-input", value: chosen ? chosen.value : "", onChange: (e) => onChange(e.target.value), children: [
-        !chosen && /* @__PURE__ */ jsx45("option", { value: "", disabled: true, children: "Choose\u2026" }),
-        field.options.map((o) => /* @__PURE__ */ jsx45("option", { value: o.value, children: o.label }, o.value))
+    return /* @__PURE__ */ jsxs43("label", { className: "hb-form-field", children: [
+      /* @__PURE__ */ jsx46("span", { className: "hb-form-label", children: /* @__PURE__ */ jsx46(InlineText, { text: field.label }) }),
+      /* @__PURE__ */ jsxs43("select", { className: "hb-input", value: chosen ? chosen.value : "", onChange: (e) => onChange(e.target.value), children: [
+        !chosen && /* @__PURE__ */ jsx46("option", { value: "", disabled: true, children: "Choose\u2026" }),
+        field.options.map((o) => /* @__PURE__ */ jsx46("option", { value: o.value, children: o.label }, o.value))
       ] }),
-      chosen?.note && /* @__PURE__ */ jsx45("span", { className: "hb-form-note", children: chosen.note })
+      chosen?.note && /* @__PURE__ */ jsx46("span", { className: "hb-form-note", children: chosen.note })
     ] });
   }
-  return /* @__PURE__ */ jsx45(Pills, { field, value, onChange });
+  return /* @__PURE__ */ jsx46(Pills, { field, value, onChange });
 }
 function Pills({ field, value, onChange }) {
   const isRadio = field.kind === "radio";
@@ -8930,11 +9123,11 @@ function Pills({ field, value, onChange }) {
     const ticked = picked.includes(option.value) ? picked.filter((v) => v !== option.value) : [...picked, option.value];
     onChange(field.options.map((o) => o.value).filter((v) => ticked.includes(v)));
   }
-  return /* @__PURE__ */ jsxs42("div", { className: "hb-form-field", role: isRadio ? "radiogroup" : "group", "aria-label": field.label, children: [
-    /* @__PURE__ */ jsx45("span", { className: "hb-form-label", children: /* @__PURE__ */ jsx45(InlineText, { text: field.label }) }),
-    /* @__PURE__ */ jsx45("div", { className: "hb-options", children: field.options.map((o) => {
+  return /* @__PURE__ */ jsxs43("div", { className: "hb-form-field", role: isRadio ? "radiogroup" : "group", "aria-label": field.label, children: [
+    /* @__PURE__ */ jsx46("span", { className: "hb-form-label", children: /* @__PURE__ */ jsx46(InlineText, { text: field.label }) }),
+    /* @__PURE__ */ jsx46("div", { className: "hb-options", children: field.options.map((o) => {
       const on = picked.includes(o.value);
-      return /* @__PURE__ */ jsxs42(
+      return /* @__PURE__ */ jsxs43(
         "button",
         {
           type: "button",
@@ -8944,7 +9137,7 @@ function Pills({ field, value, onChange }) {
           className: on ? "hb-option hb-option-on" : "hb-option",
           children: [
             o.label,
-            o.note && /* @__PURE__ */ jsx45("span", { className: "hb-option-note", children: o.note })
+            o.note && /* @__PURE__ */ jsx46("span", { className: "hb-option-note", children: o.note })
           ]
         },
         o.value
@@ -8954,7 +9147,7 @@ function Pills({ field, value, onChange }) {
 }
 
 // src/blocks/heatmap/Heatmap.tsx
-import { Fragment as Fragment15, useState as useState18 } from "react";
+import { Fragment as Fragment15, useState as useState19 } from "react";
 
 // src/blocks/heatmap/heatmapColour.ts
 var FAINT = 10;
@@ -8997,15 +9190,15 @@ function cellText2(value, unit) {
 }
 
 // src/blocks/heatmap/Heatmap.tsx
-import { jsx as jsx46, jsxs as jsxs43 } from "react/jsx-runtime";
+import { jsx as jsx47, jsxs as jsxs44 } from "react/jsx-runtime";
 var SHOW_NUMBERS_UP_TO = 6;
 function Heatmap({ title, rows: rows2, cols, values, unit, scale }) {
-  const [picked, setPicked] = useState18(null);
+  const [picked, setPicked] = useState19(null);
   const range = rangeOf(values);
   const numbersInCells = cols.length <= SHOW_NUMBERS_UP_TO;
-  return /* @__PURE__ */ jsxs43("div", { className: "hb-card hb-heatmap", children: [
-    title && /* @__PURE__ */ jsx46("div", { className: "hb-card-title", children: title }),
-    /* @__PURE__ */ jsxs43(
+  return /* @__PURE__ */ jsxs44("div", { className: "hb-card hb-heatmap", children: [
+    title && /* @__PURE__ */ jsx47("div", { className: "hb-card-title", children: title }),
+    /* @__PURE__ */ jsxs44(
       "div",
       {
         className: "hb-heat-grid",
@@ -9013,13 +9206,13 @@ function Heatmap({ title, rows: rows2, cols, values, unit, scale }) {
         role: "table",
         "aria-label": title ?? "Heat map",
         children: [
-          /* @__PURE__ */ jsx46("span", {}),
-          cols.map((c, j) => /* @__PURE__ */ jsx46("span", { className: "hb-heat-col", role: "columnheader", children: c }, j)),
-          rows2.map((r, i) => /* @__PURE__ */ jsxs43(Fragment15, { children: [
-            /* @__PURE__ */ jsx46("span", { className: "hb-heat-row", role: "rowheader", children: r }),
+          /* @__PURE__ */ jsx47("span", {}),
+          cols.map((c, j) => /* @__PURE__ */ jsx47("span", { className: "hb-heat-col", role: "columnheader", children: c }, j)),
+          rows2.map((r, i) => /* @__PURE__ */ jsxs44(Fragment15, { children: [
+            /* @__PURE__ */ jsx47("span", { className: "hb-heat-row", role: "rowheader", children: r }),
             cols.map((c, j) => {
               const v = values[i][j];
-              return /* @__PURE__ */ jsx46(
+              return /* @__PURE__ */ jsx47(
                 "button",
                 {
                   type: "button",
@@ -9036,12 +9229,12 @@ function Heatmap({ title, rows: rows2, cols, values, unit, scale }) {
         ]
       }
     ),
-    picked && /* @__PURE__ */ jsxs43("div", { className: "hb-heat-picked", children: [
+    picked && /* @__PURE__ */ jsxs44("div", { className: "hb-heat-picked", children: [
       rows2[picked.row],
       " \xB7 ",
       cols[picked.col],
       ": ",
-      /* @__PURE__ */ jsx46("b", { children: cellText2(values[picked.row][picked.col], unit) })
+      /* @__PURE__ */ jsx47("b", { children: cellText2(values[picked.row][picked.col], unit) })
     ] })
   ] });
 }
@@ -9098,7 +9291,7 @@ function scaleOf(asked, values) {
 }
 
 // src/blocks/images/Images.tsx
-import { useEffect as useEffect3, useRef as useRef12, useState as useState19 } from "react";
+import { useEffect as useEffect3, useRef as useRef12, useState as useState20 } from "react";
 
 // src/blocks/images/localImage.ts
 var MAX_PATH = 500;
@@ -9133,12 +9326,12 @@ function readGeneratedImageDataUrl(path) {
 }
 
 // src/blocks/images/Images.tsx
-import { jsx as jsx47, jsxs as jsxs44 } from "react/jsx-runtime";
+import { jsx as jsx48, jsxs as jsxs45 } from "react/jsx-runtime";
 var GRID_FROM = 4;
 function Images({ block }) {
-  const [failed, setFailed] = useState19(/* @__PURE__ */ new Set());
-  const [dataUrls, setDataUrls] = useState19({});
-  const [open, setOpen] = useState19(null);
+  const [failed, setFailed] = useState20(/* @__PURE__ */ new Set());
+  const [dataUrls, setDataUrls] = useState20({});
+  const [open, setOpen] = useState20(null);
   const srcOf = (p) => isGeneratedImagePath(p.url) ? dataUrls[p.url] : p.url;
   const fail2 = (url) => setFailed((before) => new Set(before).add(url));
   const asked = useRef12(/* @__PURE__ */ new Set());
@@ -9158,7 +9351,7 @@ function Images({ block }) {
   }).filter((s) => s !== null);
   if (!shown.length) return null;
   const grid = shown.length >= GRID_FROM;
-  const download = (p, src) => /* @__PURE__ */ jsx47(
+  const download = (p, src) => /* @__PURE__ */ jsx48(
     "a",
     {
       className: "hb-photo-download",
@@ -9166,31 +9359,31 @@ function Images({ block }) {
       download: p.caption || "photo",
       "aria-label": `Download ${p.caption ?? "photo"}`,
       onClick: (e) => e.stopPropagation(),
-      children: /* @__PURE__ */ jsx47("span", { "aria-hidden": "true", children: "\u2193" })
+      children: /* @__PURE__ */ jsx48("span", { "aria-hidden": "true", children: "\u2193" })
     }
   );
-  return /* @__PURE__ */ jsxs44("figure", { className: grid ? "hb-photos hb-photos-grid" : "hb-photos", children: [
-    block.title && /* @__PURE__ */ jsx47("figcaption", { className: "hb-chart-title", children: block.title }),
-    /* @__PURE__ */ jsx47("div", { className: "hb-photo-strip", children: shown.map(({ photo, src }) => grid ? /* @__PURE__ */ jsxs44("div", { className: "hb-photo", children: [
-      /* @__PURE__ */ jsx47("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen({ photo, src }), "aria-label": photo.caption ?? "Open photo", children: /* @__PURE__ */ jsx47("img", { src, alt: photo.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(photo.url) }) }),
-      /* @__PURE__ */ jsxs44("div", { className: "hb-photo-text", children: [
-        /* @__PURE__ */ jsxs44("button", { type: "button", className: "hb-photo-label", onClick: () => setOpen({ photo, src }), children: [
-          photo.caption && /* @__PURE__ */ jsx47("span", { className: "hb-photo-caption", children: photo.caption }),
-          photo.source && /* @__PURE__ */ jsx47("span", { className: "hb-photo-source", children: photo.source })
+  return /* @__PURE__ */ jsxs45("figure", { className: grid ? "hb-photos hb-photos-grid" : "hb-photos", children: [
+    block.title && /* @__PURE__ */ jsx48("figcaption", { className: "hb-chart-title", children: block.title }),
+    /* @__PURE__ */ jsx48("div", { className: "hb-photo-strip", children: shown.map(({ photo, src }) => grid ? /* @__PURE__ */ jsxs45("div", { className: "hb-photo", children: [
+      /* @__PURE__ */ jsx48("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen({ photo, src }), "aria-label": photo.caption ?? "Open photo", children: /* @__PURE__ */ jsx48("img", { src, alt: photo.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(photo.url) }) }),
+      /* @__PURE__ */ jsxs45("div", { className: "hb-photo-text", children: [
+        /* @__PURE__ */ jsxs45("button", { type: "button", className: "hb-photo-label", onClick: () => setOpen({ photo, src }), children: [
+          photo.caption && /* @__PURE__ */ jsx48("span", { className: "hb-photo-caption", children: photo.caption }),
+          photo.source && /* @__PURE__ */ jsx48("span", { className: "hb-photo-source", children: photo.source })
         ] }),
         download(photo, src)
       ] })
-    ] }, photo.url) : /* @__PURE__ */ jsxs44("div", { className: "hb-photo", children: [
-      /* @__PURE__ */ jsxs44("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen({ photo, src }), "aria-label": photo.caption ?? "Open photo", children: [
-        /* @__PURE__ */ jsx47("img", { src, alt: photo.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(photo.url) }),
-        (photo.caption || photo.source) && /* @__PURE__ */ jsxs44("span", { className: "hb-photo-text", children: [
-          photo.caption && /* @__PURE__ */ jsx47("span", { className: "hb-photo-caption", children: photo.caption }),
-          photo.source && /* @__PURE__ */ jsx47("span", { className: "hb-photo-source", children: photo.source })
+    ] }, photo.url) : /* @__PURE__ */ jsxs45("div", { className: "hb-photo", children: [
+      /* @__PURE__ */ jsxs45("button", { type: "button", className: "hb-photo-open", onClick: () => setOpen({ photo, src }), "aria-label": photo.caption ?? "Open photo", children: [
+        /* @__PURE__ */ jsx48("img", { src, alt: photo.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => fail2(photo.url) }),
+        (photo.caption || photo.source) && /* @__PURE__ */ jsxs45("span", { className: "hb-photo-text", children: [
+          photo.caption && /* @__PURE__ */ jsx48("span", { className: "hb-photo-caption", children: photo.caption }),
+          photo.source && /* @__PURE__ */ jsx48("span", { className: "hb-photo-source", children: photo.source })
         ] })
       ] }),
       download(photo, src)
     ] }, photo.url)) }),
-    open && /* @__PURE__ */ jsx47(Overlay, { shown: open, onClose: () => setOpen(null) })
+    open && /* @__PURE__ */ jsx48(Overlay, { shown: open, onClose: () => setOpen(null) })
   ] });
 }
 function Overlay({ shown, onClose }) {
@@ -9208,11 +9401,11 @@ function Overlay({ shown, onClose }) {
       popLayer(layer);
     };
   }, [onClose]);
-  return /* @__PURE__ */ jsxs44("div", { className: "hb-photo-overlay", role: "dialog", "aria-label": photo.caption ?? "Photo", onClick: onClose, children: [
-    /* @__PURE__ */ jsx47("img", { src, alt: photo.caption ?? "", referrerPolicy: "no-referrer" }),
-    (photo.caption || photo.source) && /* @__PURE__ */ jsxs44("div", { className: "hb-photo-overlay-text", children: [
+  return /* @__PURE__ */ jsxs45("div", { className: "hb-photo-overlay", role: "dialog", "aria-label": photo.caption ?? "Photo", onClick: onClose, children: [
+    /* @__PURE__ */ jsx48("img", { src, alt: photo.caption ?? "", referrerPolicy: "no-referrer" }),
+    (photo.caption || photo.source) && /* @__PURE__ */ jsxs45("div", { className: "hb-photo-overlay-text", children: [
       photo.caption,
-      photo.source && /* @__PURE__ */ jsxs44("span", { children: [
+      photo.source && /* @__PURE__ */ jsxs45("span", { children: [
         " \xB7 ",
         photo.source
       ] })
@@ -9238,7 +9431,7 @@ function readImages(raw, here) {
 }
 
 // src/blocks/layout/Containers.tsx
-import { isValidElement as isValidElement2, useState as useState20 } from "react";
+import { isValidElement as isValidElement2, useState as useState21 } from "react";
 
 // src/core/drawSlot.tsx
 import { isValidElement, useLayoutEffect as useLayoutEffect4, useRef as useRef13 } from "react";
@@ -9262,7 +9455,7 @@ function settleSlots(slots) {
 }
 
 // src/core/drawSlot.tsx
-import { jsx as jsx48 } from "react/jsx-runtime";
+import { jsx as jsx49 } from "react/jsx-runtime";
 function slotKey(child, i) {
   const k = isValidElement(child) ? child.key : null;
   return `s:${k ?? i}`;
@@ -9278,41 +9471,41 @@ function DrawSlot({ child }) {
     observer.observe(node, { childList: true });
     return () => observer.disconnect();
   }, []);
-  return /* @__PURE__ */ jsx48("div", { ref, className: "hb-slot", style: { display: "contents" }, children: child });
+  return /* @__PURE__ */ jsx49("div", { ref, className: "hb-slot", style: { display: "contents" }, children: child });
 }
 function slotList2(nodes) {
   const items = Array.isArray(nodes) ? nodes : [nodes];
-  return items.map((child, i) => /* @__PURE__ */ jsx48(DrawSlot, { child }, slotKey(child, i)));
+  return items.map((child, i) => /* @__PURE__ */ jsx49(DrawSlot, { child }, slotKey(child, i)));
 }
 
 // src/blocks/layout/Containers.tsx
-import { jsx as jsx49, jsxs as jsxs45 } from "react/jsx-runtime";
+import { jsx as jsx50, jsxs as jsxs46 } from "react/jsx-runtime";
 function cellKey(child, i) {
   const k = isValidElement2(child) ? child.key : null;
   return `c:${k ?? i}`;
 }
 var OWN_WIDTH_KINDS = ["badge", "button", "link"];
 function Row2({ kinds, children }) {
-  return /* @__PURE__ */ jsx49("div", { className: "hb-row", children: children.map((child, i) => /* @__PURE__ */ jsx49("div", { className: OWN_WIDTH_KINDS.includes(kinds[i]) ? "hb-row-cell hb-row-cell-own" : "hb-row-cell", children: child }, cellKey(child, i))) });
+  return /* @__PURE__ */ jsx50("div", { className: "hb-row", children: children.map((child, i) => /* @__PURE__ */ jsx50("div", { className: OWN_WIDTH_KINDS.includes(kinds[i]) ? "hb-row-cell hb-row-cell-own" : "hb-row-cell", children: child }, cellKey(child, i))) });
 }
 function Grid({ children }) {
-  return /* @__PURE__ */ jsx49("div", { className: "hb-grid", children: children.map((child, i) => /* @__PURE__ */ jsx49("div", { className: "hb-grid-cell", children: child }, cellKey(child, i))) });
+  return /* @__PURE__ */ jsx50("div", { className: "hb-grid", children: children.map((child, i) => /* @__PURE__ */ jsx50("div", { className: "hb-grid-cell", children: child }, cellKey(child, i))) });
 }
 function Columns({ children }) {
-  return /* @__PURE__ */ jsx49("div", { className: "hb-columns", children: children.map((child, i) => /* @__PURE__ */ jsx49("div", { className: "hb-column", children: child }, cellKey(child, i))) });
+  return /* @__PURE__ */ jsx50("div", { className: "hb-columns", children: children.map((child, i) => /* @__PURE__ */ jsx50("div", { className: "hb-column", children: child }, cellKey(child, i))) });
 }
 function Section({ title, collapsed, children }) {
-  const [open, setOpen] = useState20(!collapsed);
+  const [open, setOpen] = useState21(!collapsed);
   if (!collapsed) {
-    return /* @__PURE__ */ jsxs45("div", { className: "hb-card hb-section", children: [
-      title && /* @__PURE__ */ jsx49("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx49(InlineText, { text: title }) }),
-      /* @__PURE__ */ jsx49("div", { className: "hb-section-body", children: slotList2(children) })
+    return /* @__PURE__ */ jsxs46("div", { className: "hb-card hb-section", children: [
+      title && /* @__PURE__ */ jsx50("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx50(InlineText, { text: title }) }),
+      /* @__PURE__ */ jsx50("div", { className: "hb-section-body", children: slotList2(children) })
     ] });
   }
-  return /* @__PURE__ */ jsxs45("div", { className: "hb-card hb-section", children: [
-    /* @__PURE__ */ jsxs45("button", { type: "button", className: "hb-section-toggle", onClick: () => setOpen(!open), "aria-expanded": open, children: [
-      /* @__PURE__ */ jsx49("span", { className: "hb-card-title", children: /* @__PURE__ */ jsx49(InlineText, { text: title ?? "" }) }),
-      /* @__PURE__ */ jsx49(
+  return /* @__PURE__ */ jsxs46("div", { className: "hb-card hb-section", children: [
+    /* @__PURE__ */ jsxs46("button", { type: "button", className: "hb-section-toggle", onClick: () => setOpen(!open), "aria-expanded": open, children: [
+      /* @__PURE__ */ jsx50("span", { className: "hb-card-title", children: /* @__PURE__ */ jsx50(InlineText, { text: title ?? "" }) }),
+      /* @__PURE__ */ jsx50(
         "svg",
         {
           className: open ? "hb-chevron hb-chevron-open" : "hb-chevron",
@@ -9325,11 +9518,11 @@ function Section({ title, collapsed, children }) {
           strokeLinecap: "round",
           strokeLinejoin: "round",
           "aria-hidden": "true",
-          children: /* @__PURE__ */ jsx49("path", { d: "M9 6l6 6-6 6" })
+          children: /* @__PURE__ */ jsx50("path", { d: "M9 6l6 6-6 6" })
         }
       )
     ] }),
-    open && /* @__PURE__ */ jsx49("div", { className: "hb-section-body hb-appear", children: slotList2(children) })
+    open && /* @__PURE__ */ jsx50("div", { className: "hb-section-body hb-appear", children: slotList2(children) })
   ] });
 }
 
@@ -9451,7 +9644,7 @@ function readTabChildren(list, here, depth, readChild) {
 
 // src/blocks/layout/Tabs.tsx
 import { useId as useId6, useRef as useRef14 } from "react";
-import { jsx as jsx50, jsxs as jsxs46 } from "react/jsx-runtime";
+import { jsx as jsx51, jsxs as jsxs47 } from "react/jsx-runtime";
 function tabAfterKey(current, count2, key, rail = false) {
   if (key === "ArrowRight" || rail && key === "ArrowDown") return (current + 1) % count2;
   if (key === "ArrowLeft" || rail && key === "ArrowUp") return (current - 1 + count2) % count2;
@@ -9475,8 +9668,8 @@ function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
     buttons.current[next]?.focus();
   };
   const bar = rail ? { "aria-orientation": "vertical" } : {};
-  const tree = /* @__PURE__ */ jsxs46("div", { className: rail ? "hb-tabs hb-tabs-rail" : "hb-tabs", children: [
-    /* @__PURE__ */ jsx50("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, ...bar, children: labels2.map((label2, i) => /* @__PURE__ */ jsxs46(
+  const tree = /* @__PURE__ */ jsxs47("div", { className: rail ? "hb-tabs hb-tabs-rail" : "hb-tabs", children: [
+    /* @__PURE__ */ jsx51("div", { className: "hb-tab-bar", role: "tablist", onKeyDown: onKey, ...bar, children: labels2.map((label2, i) => /* @__PURE__ */ jsxs47(
       "button",
       {
         type: "button",
@@ -9492,19 +9685,19 @@ function Tabs({ labels: labels2, badges = [], rail = false, panel }) {
         onClick: () => pick(i),
         "aria-label": badges[i] ? `${label2}, ${badges[i]} open` : void 0,
         children: [
-          /* @__PURE__ */ jsx50(InlineText, { text: label2 }),
-          badges[i] ? /* @__PURE__ */ jsx50("span", { className: "hb-tab-badge", "aria-hidden": "true", children: badges[i] }) : null
+          /* @__PURE__ */ jsx51(InlineText, { text: label2 }),
+          badges[i] ? /* @__PURE__ */ jsx51("span", { className: "hb-tab-badge", "aria-hidden": "true", children: badges[i] }) : null
         ]
       },
       i
     )) }),
-    /* @__PURE__ */ jsx50("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: slotList2(panel(picked)) }, picked)
+    /* @__PURE__ */ jsx51("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: slotList2(panel(picked)) }, picked)
   ] });
-  return rail ? /* @__PURE__ */ jsx50("div", { className: "hb-rail", children: tree }) : tree;
+  return rail ? /* @__PURE__ */ jsx51("div", { className: "hb-rail", children: tree }) : tree;
 }
 
 // src/blocks/list/List.tsx
-import { useContext as useContext13, useState as useState21 } from "react";
+import { useContext as useContext14, useState as useState22 } from "react";
 
 // src/blocks/list/rowAvatar.ts
 var AVATAR_COLOURS = [1, 3, 8, 4, 6];
@@ -9530,46 +9723,46 @@ function avatarColour(title) {
 }
 
 // src/blocks/list/List.tsx
-import { Fragment as Fragment16, jsx as jsx51, jsxs as jsxs47 } from "react/jsx-runtime";
+import { Fragment as Fragment16, jsx as jsx52, jsxs as jsxs48 } from "react/jsx-runtime";
 function List({ title, ranked, items, max }) {
   const hasBars = items.some((item) => item.bar !== void 0);
   const ceiling = max ?? Math.max(0, ...items.map((item) => item.bar ?? 0));
-  return /* @__PURE__ */ jsxs47("div", { className: hasBars ? "hb-card hb-list hb-list-bars" : "hb-card hb-list", children: [
-    title && /* @__PURE__ */ jsx51("div", { className: "hb-list-heading", children: /* @__PURE__ */ jsx51(InlineText, { text: title }) }),
-    items.map((item, i) => /* @__PURE__ */ jsx51(ListRow, { item, rank: ranked ? i + 1 : null, ceiling }, i))
+  return /* @__PURE__ */ jsxs48("div", { className: hasBars ? "hb-card hb-list hb-list-bars" : "hb-card hb-list", children: [
+    title && /* @__PURE__ */ jsx52("div", { className: "hb-list-heading", children: /* @__PURE__ */ jsx52(InlineText, { text: title }) }),
+    items.map((item, i) => /* @__PURE__ */ jsx52(ListRow, { item, rank: ranked ? i + 1 : null, ceiling }, i))
   ] });
 }
 function ListRow({ item, rank, ceiling }) {
-  const { send } = useContext13(BlockActions);
-  const [photoFailed, setPhotoFailed] = useState21(false);
+  const { send } = useContext14(BlockActions);
+  const [photoFailed, setPhotoFailed] = useState22(false);
   const lead = rowLead(item, rank !== null, photoFailed);
   const width = ceiling > 0 ? Math.max(0, Math.min(1, (item.bar ?? 0) / ceiling)) * 100 : 0;
-  const body = /* @__PURE__ */ jsxs47(Fragment16, { children: [
-    rank !== null && /* @__PURE__ */ jsx51("span", { className: "hb-list-rank", children: rank }),
-    lead === "image" && /* @__PURE__ */ jsx51("img", { className: "hb-list-photo", src: item.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
-    lead === "icon" && item.icon && /* @__PURE__ */ jsx51("span", { className: "hb-list-icon", children: /* @__PURE__ */ jsx51(Icon, { name: item.icon, size: 17, stroke: 2.2 }) }),
-    lead === "initial" && /* @__PURE__ */ jsx51("span", { className: "hb-list-initial", style: { background: avatarColour(item.title) }, "aria-hidden": "true", children: initialOf(item.title) }),
-    /* @__PURE__ */ jsxs47("span", { className: "hb-list-body", children: [
-      /* @__PURE__ */ jsx51("span", { className: "hb-list-title", children: /* @__PURE__ */ jsx51(InlineText, { text: item.title }) }),
-      item.subtitle && /* @__PURE__ */ jsx51("span", { className: "hb-list-subtitle", children: /* @__PURE__ */ jsx51(InlineText, { text: item.subtitle }) })
+  const body = /* @__PURE__ */ jsxs48(Fragment16, { children: [
+    rank !== null && /* @__PURE__ */ jsx52("span", { className: "hb-list-rank", children: rank }),
+    lead === "image" && /* @__PURE__ */ jsx52("img", { className: "hb-list-photo", src: item.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
+    lead === "icon" && item.icon && /* @__PURE__ */ jsx52("span", { className: "hb-list-icon", children: /* @__PURE__ */ jsx52(Icon, { name: item.icon, size: 17, stroke: 2.2 }) }),
+    lead === "initial" && /* @__PURE__ */ jsx52("span", { className: "hb-list-initial", style: { background: avatarColour(item.title) }, "aria-hidden": "true", children: initialOf(item.title) }),
+    /* @__PURE__ */ jsxs48("span", { className: "hb-list-body", children: [
+      /* @__PURE__ */ jsx52("span", { className: "hb-list-title", children: /* @__PURE__ */ jsx52(InlineText, { text: item.title }) }),
+      item.subtitle && /* @__PURE__ */ jsx52("span", { className: "hb-list-subtitle", children: /* @__PURE__ */ jsx52(InlineText, { text: item.subtitle }) })
     ] }),
-    (item.bar !== void 0 || item.value) && /* @__PURE__ */ jsxs47("span", { className: "hb-list-tail", children: [
-      item.bar !== void 0 && /* @__PURE__ */ jsx51("span", { className: "hb-list-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx51("span", { className: "hb-list-bar-fill", style: { width: `${width}%` } }) }),
-      item.value && /* @__PURE__ */ jsx51("span", { className: "hb-list-value", children: /* @__PURE__ */ jsx51(InlineText, { text: item.value }) })
+    (item.bar !== void 0 || item.value) && /* @__PURE__ */ jsxs48("span", { className: "hb-list-tail", children: [
+      item.bar !== void 0 && /* @__PURE__ */ jsx52("span", { className: "hb-list-bar", "aria-hidden": "true", children: /* @__PURE__ */ jsx52("span", { className: "hb-list-bar-fill", style: { width: `${width}%` } }) }),
+      item.value && /* @__PURE__ */ jsx52("span", { className: "hb-list-value", children: /* @__PURE__ */ jsx52(InlineText, { text: item.value }) })
     ] }),
-    (item.run || item.url) && /* @__PURE__ */ jsx51(Chevron, {})
+    (item.run || item.url) && /* @__PURE__ */ jsx52(Chevron, {})
   ] });
   if (item.run) {
     const run = item.run;
-    return /* @__PURE__ */ jsx51("button", { type: "button", className: "hb-list-row hb-list-link hb-list-button", title: run, onClick: () => send(run), children: body });
+    return /* @__PURE__ */ jsx52("button", { type: "button", className: "hb-list-row hb-list-link hb-list-button", title: run, onClick: () => send(run), children: body });
   }
   if (item.url) {
-    return /* @__PURE__ */ jsx51("a", { className: "hb-list-row hb-list-link", href: item.url, target: "_blank", rel: "noreferrer", children: body });
+    return /* @__PURE__ */ jsx52("a", { className: "hb-list-row hb-list-link", href: item.url, target: "_blank", rel: "noreferrer", children: body });
   }
-  return /* @__PURE__ */ jsx51("div", { className: "hb-list-row", children: body });
+  return /* @__PURE__ */ jsx52("div", { className: "hb-list-row", children: body });
 }
 function Chevron() {
-  return /* @__PURE__ */ jsx51(
+  return /* @__PURE__ */ jsx52(
     "svg",
     {
       className: "hb-list-chevron",
@@ -9582,16 +9775,16 @@ function Chevron() {
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx51("path", { d: "M9 6l6 6-6 6" })
+      children: /* @__PURE__ */ jsx52("path", { d: "M9 6l6 6-6 6" })
     }
   );
 }
 
 // src/blocks/layers/Layers.tsx
-import { useEffect as useEffect5, useRef as useRef15, useState as useState23 } from "react";
+import { useEffect as useEffect5, useRef as useRef15, useState as useState24 } from "react";
 
 // src/lib/canvas.ts
-import { useEffect as useEffect4, useState as useState22 } from "react";
+import { useEffect as useEffect4, useState as useState23 } from "react";
 function fitCanvas(canvas, height) {
   const ctx = canvas.getContext?.("2d");
   if (!ctx) return null;
@@ -9611,7 +9804,7 @@ function colourOf2(el, token) {
   return colour;
 }
 function useTheme() {
-  const [version2, setVersion] = useState22(0);
+  const [version2, setVersion] = useState23(0);
   useEffect4(() => {
     const bump = () => setVersion((v) => v + 1);
     const watcher = typeof MutationObserver === "undefined" ? null : new MutationObserver(bump);
@@ -9680,7 +9873,7 @@ function slabAt(shapes, x, y) {
 }
 
 // src/blocks/layers/Layers.tsx
-import { jsx as jsx52, jsxs as jsxs48 } from "react/jsx-runtime";
+import { jsx as jsx53, jsxs as jsxs49 } from "react/jsx-runtime";
 var TURN = 40;
 var START_YAW = 28;
 var PITCH = 30;
@@ -9698,8 +9891,8 @@ function Layers({ title, caption: caption2, layers }) {
   const canvas = useRef15(null);
   const shapes = useRef15([]);
   const drag = useRef15(null);
-  const [at2, setAt] = useState23(0);
-  const [yaw, setYaw] = useState23(START_YAW);
+  const [at2, setAt] = useState24(0);
+  const [yaw, setYaw] = useState24(START_YAW);
   const open = useOpening(at2, layers.length);
   const width = useWidth(canvas);
   const theme = useTheme();
@@ -9749,11 +9942,11 @@ function Layers({ title, caption: caption2, layers }) {
     go(at2 + (e.key === "ArrowRight" ? 1 : -1));
   }
   const plainNote = layer.note ? ` ${layer.note.replace(/\*\*/g, "")}` : "";
-  return /* @__PURE__ */ jsxs48("div", { className: "hb-card hb-layers", children: [
-    title && /* @__PURE__ */ jsx52("div", { className: "hb-card-title", children: title }),
-    /* @__PURE__ */ jsxs48("div", { className: "hb-layers-body", children: [
-      /* @__PURE__ */ jsxs48("div", { className: "hb-layers-stage", children: [
-        /* @__PURE__ */ jsx52(
+  return /* @__PURE__ */ jsxs49("div", { className: "hb-card hb-layers", children: [
+    title && /* @__PURE__ */ jsx53("div", { className: "hb-card-title", children: title }),
+    /* @__PURE__ */ jsxs49("div", { className: "hb-layers-body", children: [
+      /* @__PURE__ */ jsxs49("div", { className: "hb-layers-stage", children: [
+        /* @__PURE__ */ jsx53(
           "canvas",
           {
             ref: canvas,
@@ -9770,26 +9963,26 @@ function Layers({ title, caption: caption2, layers }) {
             onKeyDown: onCanvasKey
           }
         ),
-        /* @__PURE__ */ jsx52("p", { className: "hb-layers-hint", children: "Drag the drawing, or use \u2190 \u2192 on it, to turn it; \u2191 \u2193 change the slab." }),
-        caption2 && /* @__PURE__ */ jsx52("p", { className: "hb-layers-caption", children: caption2 })
+        /* @__PURE__ */ jsx53("p", { className: "hb-layers-hint", children: "Drag the drawing, or use \u2190 \u2192 on it, to turn it; \u2191 \u2193 change the slab." }),
+        caption2 && /* @__PURE__ */ jsx53("p", { className: "hb-layers-caption", children: caption2 })
       ] }),
-      /* @__PURE__ */ jsxs48("div", { className: "hb-layers-side", onKeyDown: onSideKey, children: [
-        /* @__PURE__ */ jsxs48("div", { className: "hb-steps-head", children: [
-          /* @__PURE__ */ jsx52("div", { className: "hb-steps-title", children: layer.label }),
-          /* @__PURE__ */ jsx52("span", { className: "hb-steps-place", children: `${at2 + 1} of ${layers.length}` })
+      /* @__PURE__ */ jsxs49("div", { className: "hb-layers-side", onKeyDown: onSideKey, children: [
+        /* @__PURE__ */ jsxs49("div", { className: "hb-steps-head", children: [
+          /* @__PURE__ */ jsx53("div", { className: "hb-steps-title", children: layer.label }),
+          /* @__PURE__ */ jsx53("span", { className: "hb-steps-place", children: `${at2 + 1} of ${layers.length}` })
         ] }),
-        /* @__PURE__ */ jsx52("div", { className: "hb-steps-body", "aria-live": "polite", children: layer.note && /* @__PURE__ */ jsx52("p", { className: "hb-steps-text", children: /* @__PURE__ */ jsx52(InlineText, { text: layer.note }) }) }),
-        /* @__PURE__ */ jsx52("div", { className: "hb-steps-foot", children: /* @__PURE__ */ jsxs48("div", { className: "hb-steps-moves", children: [
-          /* @__PURE__ */ jsx52("button", { type: "button", className: "hb-pill", disabled: at2 === 0, onClick: () => go(at2 - 1), children: "Back" }),
-          /* @__PURE__ */ jsx52("button", { type: "button", className: "hb-pill hb-pill-solid", disabled: at2 === layers.length - 1, onClick: () => go(at2 + 1), children: "Next" })
+        /* @__PURE__ */ jsx53("div", { className: "hb-steps-body", "aria-live": "polite", children: layer.note && /* @__PURE__ */ jsx53("p", { className: "hb-steps-text", children: /* @__PURE__ */ jsx53(InlineText, { text: layer.note }) }) }),
+        /* @__PURE__ */ jsx53("div", { className: "hb-steps-foot", children: /* @__PURE__ */ jsxs49("div", { className: "hb-steps-moves", children: [
+          /* @__PURE__ */ jsx53("button", { type: "button", className: "hb-pill", disabled: at2 === 0, onClick: () => go(at2 - 1), children: "Back" }),
+          /* @__PURE__ */ jsx53("button", { type: "button", className: "hb-pill hb-pill-solid", disabled: at2 === layers.length - 1, onClick: () => go(at2 + 1), children: "Next" })
         ] }) }),
-        /* @__PURE__ */ jsx52("ol", { className: "hb-layers-list", "aria-label": "Slabs", children: layers.map((l, i) => /* @__PURE__ */ jsx52("li", { children: /* @__PURE__ */ jsx52("button", { type: "button", className: "hb-layers-slab", "aria-pressed": i === at2, onClick: () => go(i), children: l.label }) }, i)) })
+        /* @__PURE__ */ jsx53("ol", { className: "hb-layers-list", "aria-label": "Slabs", children: layers.map((l, i) => /* @__PURE__ */ jsx53("li", { children: /* @__PURE__ */ jsx53("button", { type: "button", className: "hb-layers-slab", "aria-pressed": i === at2, onClick: () => go(i), children: l.label }) }, i)) })
       ] })
     ] })
   ] });
 }
 function useOpening(at2, n) {
-  const [open, setOpen] = useState23(() => Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0));
+  const [open, setOpen] = useState24(() => Array.from({ length: n }, (_, i) => i === at2 ? 1 : 0));
   const now = useRef15(open);
   now.current = open;
   const less = useLessMotion();
@@ -9926,7 +10119,7 @@ function valueOf2(item, bar) {
 }
 
 // src/blocks/progress/Progress.tsx
-import { Fragment as Fragment17, jsx as jsx53, jsxs as jsxs49 } from "react/jsx-runtime";
+import { Fragment as Fragment17, jsx as jsx54, jsxs as jsxs50 } from "react/jsx-runtime";
 function trackShare(value, goal, steps) {
   if (value === null || goal === null) return 0;
   if (!steps.length) return Math.max(0, Math.min(1, value / goal));
@@ -9983,28 +10176,28 @@ function Progress({ title, value, goal, unit, steps, shape = "line", show_percen
   const share = ring ? place(value, goal) : trackShare(value, goal, checkpoints);
   const percent = percentOf(value, goal);
   const active = zoneTone(value, marks, tone4 ?? "good", goal ?? Infinity);
-  return /* @__PURE__ */ jsxs49("div", { className: `hb-card hb-progress hb-progress-tone-${active}`, children: [
-    /* @__PURE__ */ jsxs49("div", { className: "hb-progress-head", children: [
-      /* @__PURE__ */ jsx53("span", { className: "hb-progress-icon", children: /* @__PURE__ */ jsx53(Icon, { name: "trophy", size: 19, stroke: 2.2 }) }),
-      /* @__PURE__ */ jsx53("span", { className: "hb-card-title", children: title }),
-      /* @__PURE__ */ jsxs49("span", { className: "hb-progress-amount", children: [
-        /* @__PURE__ */ jsx53(Icon, { name: "flame", size: 15, stroke: 2.2 }),
+  return /* @__PURE__ */ jsxs50("div", { className: `hb-card hb-progress hb-progress-tone-${active}`, children: [
+    /* @__PURE__ */ jsxs50("div", { className: "hb-progress-head", children: [
+      /* @__PURE__ */ jsx54("span", { className: "hb-progress-icon", children: /* @__PURE__ */ jsx54(Icon, { name: "trophy", size: 19, stroke: 2.2 }) }),
+      /* @__PURE__ */ jsx54("span", { className: "hb-card-title", children: title }),
+      /* @__PURE__ */ jsxs50("span", { className: "hb-progress-amount", children: [
+        /* @__PURE__ */ jsx54(Icon, { name: "flame", size: 15, stroke: 2.2 }),
         amountOf(value, goal, unit)
       ] }),
-      show_percent && !ring && /* @__PURE__ */ jsxs49("span", { className: "hb-progress-pct", children: [
+      show_percent && !ring && /* @__PURE__ */ jsxs50("span", { className: "hb-progress-pct", children: [
         percent,
         "%"
       ] })
     ] }),
-    ring ? /* @__PURE__ */ jsx53(Ring2, { shape, share, percent: show_percent ? percent : null, marks, segments, goal }) : segments.length ? /* @__PURE__ */ jsx53(Segments, { segments, goal, unit }) : checkpoints.length ? /* @__PURE__ */ jsx53(Checkpoints, { steps: checkpoints, value, share, unit }) : /* @__PURE__ */ jsx53(Bar2, { share, marks, goal, unit })
+    ring ? /* @__PURE__ */ jsx54(Ring2, { shape, share, percent: show_percent ? percent : null, marks, segments, goal }) : segments.length ? /* @__PURE__ */ jsx54(Segments, { segments, goal, unit }) : checkpoints.length ? /* @__PURE__ */ jsx54(Checkpoints, { steps: checkpoints, value, share, unit }) : /* @__PURE__ */ jsx54(Bar2, { share, marks, goal, unit })
   ] });
 }
 function Bar2({ share, marks, goal, unit }) {
   const bands = bandsOf(marks, goal);
   const track = `hb-progress-track${marks.length ? " hb-progress-track-zoned" : ""}`;
-  const body = /* @__PURE__ */ jsxs49(Fragment17, { children: [
-    /* @__PURE__ */ jsxs49("div", { className: track, children: [
-      bands.map((b, k) => /* @__PURE__ */ jsx53(
+  const body = /* @__PURE__ */ jsxs50(Fragment17, { children: [
+    /* @__PURE__ */ jsxs50("div", { className: track, children: [
+      bands.map((b, k) => /* @__PURE__ */ jsx54(
         "span",
         {
           className: `hb-progress-band hb-progress-band-${b.tone}`,
@@ -10012,17 +10205,17 @@ function Bar2({ share, marks, goal, unit }) {
         },
         k
       )),
-      /* @__PURE__ */ jsx53("span", { className: "hb-progress-fill", style: { width: pctOf(share) } })
+      /* @__PURE__ */ jsx54("span", { className: "hb-progress-fill", style: { width: pctOf(share) } })
     ] }),
-    marks.map((m, k) => /* @__PURE__ */ jsx53("span", { className: "hb-progress-mark", style: { left: pctOf(place(m.at, goal)) } }, k)),
-    /* @__PURE__ */ jsx53(MarkLabels, { marks, goal, unit })
+    marks.map((m, k) => /* @__PURE__ */ jsx54("span", { className: "hb-progress-mark", style: { left: pctOf(place(m.at, goal)) } }, k)),
+    /* @__PURE__ */ jsx54(MarkLabels, { marks, goal, unit })
   ] });
-  return marks.length ? /* @__PURE__ */ jsx53("div", { className: "hb-progress-line", children: body }) : body;
+  return marks.length ? /* @__PURE__ */ jsx54("div", { className: "hb-progress-line", children: body }) : body;
 }
 function MarkLabels({ marks, goal, unit }) {
   const labelled = marks.filter((m) => m.label !== void 0);
   if (!labelled.length) return null;
-  return /* @__PURE__ */ jsx53("div", { className: "hb-progress-mark-labels", children: labelled.map((m, k) => /* @__PURE__ */ jsx53("span", { style: { left: pctOf(Math.min(0.96, Math.max(0.04, place(m.at, goal)))) }, children: typeof m.label === "number" ? fmt(m.label, unit) : m.label }, k)) });
+  return /* @__PURE__ */ jsx54("div", { className: "hb-progress-mark-labels", children: labelled.map((m, k) => /* @__PURE__ */ jsx54("span", { style: { left: pctOf(Math.min(0.96, Math.max(0.04, place(m.at, goal)))) }, children: typeof m.label === "number" ? fmt(m.label, unit) : m.label }, k)) });
 }
 function Segments({ segments, goal, unit }) {
   let at2 = 0;
@@ -10031,8 +10224,8 @@ function Segments({ segments, goal, unit }) {
     at2 = Math.min(1, at2 + (goal === null ? 0 : Math.max(0, s.value / goal)));
     return { key: k, left: from, width: at2 - from, label: s.label, value: s.value, tone: s.tone ?? "good" };
   });
-  return /* @__PURE__ */ jsxs49(Fragment17, { children: [
-    /* @__PURE__ */ jsx53("div", { className: "hb-progress-track hb-progress-track-zoned hb-progress-track-parts", children: parts2.filter((p) => p.width > 0).map((p) => /* @__PURE__ */ jsx53(
+  return /* @__PURE__ */ jsxs50(Fragment17, { children: [
+    /* @__PURE__ */ jsx54("div", { className: "hb-progress-track hb-progress-track-zoned hb-progress-track-parts", children: parts2.filter((p) => p.width > 0).map((p) => /* @__PURE__ */ jsx54(
       "span",
       {
         className: `hb-progress-seg hb-progress-seg-${p.tone}`,
@@ -10040,10 +10233,10 @@ function Segments({ segments, goal, unit }) {
       },
       p.key
     )) }),
-    parts2.some((p) => p.label) && /* @__PURE__ */ jsx53("div", { className: "hb-legend", children: parts2.filter((p) => p.label).map((p) => /* @__PURE__ */ jsxs49("span", { className: "hb-legend-item", children: [
-      /* @__PURE__ */ jsx53("i", { className: `hb-legend-dot hb-progress-dot-${p.tone}` }),
+    parts2.some((p) => p.label) && /* @__PURE__ */ jsx54("div", { className: "hb-legend", children: parts2.filter((p) => p.label).map((p) => /* @__PURE__ */ jsxs50("span", { className: "hb-legend-item", children: [
+      /* @__PURE__ */ jsx54("i", { className: `hb-legend-dot hb-progress-dot-${p.tone}` }),
       p.label,
-      /* @__PURE__ */ jsx53("span", { className: "hb-legend-value", children: fmt(p.value, unit) })
+      /* @__PURE__ */ jsx54("span", { className: "hb-legend-value", children: fmt(p.value, unit) })
     ] }, p.key)) })
   ] });
 }
@@ -10051,16 +10244,16 @@ function Checkpoints({ steps, value, share, unit }) {
   const n = steps.length;
   const edge = `${50 / n}%`;
   const span = (n - 1) / n * 100;
-  return /* @__PURE__ */ jsxs49(Fragment17, { children: [
-    /* @__PURE__ */ jsxs49("div", { className: "hb-progress-nodes", children: [
-      /* @__PURE__ */ jsx53("span", { className: "hb-progress-track hb-progress-track-steps", style: { left: edge, right: edge } }),
-      /* @__PURE__ */ jsx53("span", { className: "hb-progress-fill hb-progress-fill-steps", style: { left: edge, width: `${span * share}%` } }),
+  return /* @__PURE__ */ jsxs50(Fragment17, { children: [
+    /* @__PURE__ */ jsxs50("div", { className: "hb-progress-nodes", children: [
+      /* @__PURE__ */ jsx54("span", { className: "hb-progress-track hb-progress-track-steps", style: { left: edge, right: edge } }),
+      /* @__PURE__ */ jsx54("span", { className: "hb-progress-fill hb-progress-fill-steps", style: { left: edge, width: `${span * share}%` } }),
       steps.map((s, k) => {
         const done = value !== null && value >= s.at;
-        return /* @__PURE__ */ jsx53("span", { className: done ? "hb-progress-node hb-progress-node-done" : "hb-progress-node", style: { left: `${(k + 0.5) / n * 100}%` }, children: /* @__PURE__ */ jsx53(Icon, { name: done ? "check" : "lock", size: 12, stroke: 2.6 }) }, k);
+        return /* @__PURE__ */ jsx54("span", { className: done ? "hb-progress-node hb-progress-node-done" : "hb-progress-node", style: { left: `${(k + 0.5) / n * 100}%` }, children: /* @__PURE__ */ jsx54(Icon, { name: done ? "check" : "lock", size: 12, stroke: 2.6 }) }, k);
       })
     ] }),
-    /* @__PURE__ */ jsx53("div", { className: "hb-progress-labels", style: { gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }, children: steps.map((s, k) => /* @__PURE__ */ jsx53("span", { children: typeof s.label === "number" ? fmt(s.label, unit) : s.label }, k)) })
+    /* @__PURE__ */ jsx54("div", { className: "hb-progress-labels", style: { gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }, children: steps.map((s, k) => /* @__PURE__ */ jsx54("span", { children: typeof s.label === "number" ? fmt(s.label, unit) : s.label }, k)) })
   ] });
 }
 var RING_R = 50;
@@ -10078,17 +10271,17 @@ function startTurn(shape) {
 }
 function Ring2({ shape, share, percent, marks, segments, goal }) {
   const length = ringLength(shape);
-  const track = shape === "dashboard" ? /* @__PURE__ */ jsx53("path", { className: "hb-progress-ring-track", d: "M 25 95 A 50 50 0 1 1 95 95" }) : /* @__PURE__ */ jsx53("circle", { className: "hb-progress-ring-track", cx: "60", cy: "60", r: RING_R });
+  const track = shape === "dashboard" ? /* @__PURE__ */ jsx54("path", { className: "hb-progress-ring-track", d: "M 25 95 A 50 50 0 1 1 95 95" }) : /* @__PURE__ */ jsx54("circle", { className: "hb-progress-ring-track", cx: "60", cy: "60", r: RING_R });
   let at2 = 0;
   const parts2 = segments.map((s) => {
     const from = at2;
     at2 = Math.min(1, at2 + (goal === null ? 0 : Math.max(0, s.value / goal)));
     return { from, to: at2, tone: s.tone ?? "good" };
   });
-  return /* @__PURE__ */ jsxs49("div", { className: `hb-progress-ring${shape === "dashboard" ? " hb-progress-ring-dash" : ""}`, children: [
-    /* @__PURE__ */ jsxs49("svg", { viewBox: "0 0 120 120", "aria-hidden": "true", children: [
+  return /* @__PURE__ */ jsxs50("div", { className: `hb-progress-ring${shape === "dashboard" ? " hb-progress-ring-dash" : ""}`, children: [
+    /* @__PURE__ */ jsxs50("svg", { viewBox: "0 0 120 120", "aria-hidden": "true", children: [
       track,
-      parts2.length ? parts2.filter((p) => p.to > p.from).map((p, k) => /* @__PURE__ */ jsx53(
+      parts2.length ? parts2.filter((p) => p.to > p.from).map((p, k) => /* @__PURE__ */ jsx54(
         "circle",
         {
           className: `hb-progress-ring-fill hb-progress-ring-${p.tone}`,
@@ -10100,7 +10293,7 @@ function Ring2({ shape, share, percent, marks, segments, goal }) {
           strokeDashoffset: -length * p.from
         },
         k
-      )) : /* @__PURE__ */ jsx53(
+      )) : /* @__PURE__ */ jsx54(
         "circle",
         {
           className: "hb-progress-ring-fill",
@@ -10114,10 +10307,10 @@ function Ring2({ shape, share, percent, marks, segments, goal }) {
       marks.map((m, k) => {
         const [x1, y1] = spot(place(m.at, goal), RING_R - 9, shape);
         const [x2, y2] = spot(place(m.at, goal), RING_R + 9, shape);
-        return /* @__PURE__ */ jsx53("line", { className: "hb-progress-ring-mark", x1, y1, x2, y2 }, k);
+        return /* @__PURE__ */ jsx54("line", { className: "hb-progress-ring-mark", x1, y1, x2, y2 }, k);
       })
     ] }),
-    percent !== null && /* @__PURE__ */ jsxs49("span", { className: "hb-progress-ring-pct", children: [
+    percent !== null && /* @__PURE__ */ jsxs50("span", { className: "hb-progress-ring-pct", children: [
       percent,
       "%"
     ] })
@@ -10212,21 +10405,21 @@ function readProgress(raw, here) {
 }
 
 // src/blocks/phases/Phases.tsx
-import { jsx as jsx54, jsxs as jsxs50 } from "react/jsx-runtime";
+import { jsx as jsx55, jsxs as jsxs51 } from "react/jsx-runtime";
 var MARKS = { done: "\u2713", doing: "\u25CF", next: "\u2192", waiting: "\u23F8", blocked: "\u26D4" };
 function Phases({ title, steps, here }) {
-  return /* @__PURE__ */ jsxs50("div", { className: "hb-card hb-phases", "data-steps": steps.length, children: [
-    title && /* @__PURE__ */ jsx54("div", { className: "hb-card-title", children: title }),
-    /* @__PURE__ */ jsx54("ol", { className: "hb-phase-path", "data-here": here, children: steps.map((s, i) => /* @__PURE__ */ jsxs50("li", { className: `hb-phase hb-phase-${s.state}`, "data-role": `i:${i}`, "data-state": s.state, children: [
-      here === i && /* @__PURE__ */ jsx54("span", { className: "hb-phase-here", "data-role": "here", children: "You are here" }),
-      i > 0 && /* @__PURE__ */ jsx54("span", { className: "hb-phase-line hb-phase-line-before", "data-role": `i:${i}|in`, "aria-hidden": "true" }),
-      i < steps.length - 1 && /* @__PURE__ */ jsx54("span", { className: "hb-phase-line hb-phase-line-after", "data-role": `i:${i}|out`, "aria-hidden": "true" }),
-      /* @__PURE__ */ jsx54("span", { className: "hb-phase-node", "aria-hidden": "true", children: MARKS[s.state] }),
-      /* @__PURE__ */ jsxs50("div", { className: "hb-phase-body", children: [
-        /* @__PURE__ */ jsx54("div", { className: "hb-phase-word", children: s.state }),
-        /* @__PURE__ */ jsx54("div", { className: "hb-phase-label", children: s.label }),
-        s.date && /* @__PURE__ */ jsx54("div", { className: "hb-phase-date", children: s.date }),
-        s.note && /* @__PURE__ */ jsx54("div", { className: "hb-phase-note", children: s.note })
+  return /* @__PURE__ */ jsxs51("div", { className: "hb-card hb-phases", "data-steps": steps.length, children: [
+    title && /* @__PURE__ */ jsx55("div", { className: "hb-card-title", children: title }),
+    /* @__PURE__ */ jsx55("ol", { className: "hb-phase-path", "data-here": here, children: steps.map((s, i) => /* @__PURE__ */ jsxs51("li", { className: `hb-phase hb-phase-${s.state}`, "data-role": `i:${i}`, "data-state": s.state, children: [
+      here === i && /* @__PURE__ */ jsx55("span", { className: "hb-phase-here", "data-role": "here", children: "You are here" }),
+      i > 0 && /* @__PURE__ */ jsx55("span", { className: "hb-phase-line hb-phase-line-before", "data-role": `i:${i}|in`, "aria-hidden": "true" }),
+      i < steps.length - 1 && /* @__PURE__ */ jsx55("span", { className: "hb-phase-line hb-phase-line-after", "data-role": `i:${i}|out`, "aria-hidden": "true" }),
+      /* @__PURE__ */ jsx55("span", { className: "hb-phase-node", "aria-hidden": "true", children: MARKS[s.state] }),
+      /* @__PURE__ */ jsxs51("div", { className: "hb-phase-body", children: [
+        /* @__PURE__ */ jsx55("div", { className: "hb-phase-word", children: s.state }),
+        /* @__PURE__ */ jsx55("div", { className: "hb-phase-label", children: s.label }),
+        s.date && /* @__PURE__ */ jsx55("div", { className: "hb-phase-date", children: s.date }),
+        s.note && /* @__PURE__ */ jsx55("div", { className: "hb-phase-note", children: s.note })
       ] })
     ] }, i)) })
   ] });
@@ -10353,7 +10546,7 @@ function readPile(p, names, here) {
 }
 
 // src/blocks/simulate/Simulate.tsx
-import { useEffect as useEffect7, useMemo as useMemo10, useRef as useRef18, useState as useState24 } from "react";
+import { useEffect as useEffect7, useMemo as useMemo10, useRef as useRef18, useState as useState25 } from "react";
 
 // src/blocks/simulate/Piles.tsx
 import { useEffect as useEffect6, useRef as useRef16 } from "react";
@@ -10386,15 +10579,15 @@ function dotColour(n, start, counts, k) {
 }
 
 // src/blocks/simulate/Piles.tsx
-import { Fragment as Fragment18, jsx as jsx55, jsxs as jsxs51 } from "react/jsx-runtime";
+import { Fragment as Fragment18, jsx as jsx56, jsxs as jsxs52 } from "react/jsx-runtime";
 var GROW_MS = 280;
 var DOT = 14;
 function Piles({ piles, amounts, start, per, most, playing, unit, label: label2 }) {
   const counts = amounts.map((a) => Math.max(0, Math.round((a ?? 0) / per)));
   const startDots = Math.max(0, Math.round(start / per));
   const tallest = Math.max(1, ...most.map((m) => Math.round(m / per)));
-  return /* @__PURE__ */ jsxs51(Fragment18, { children: [
-    /* @__PURE__ */ jsx55("div", { className: "hb-sim-piles", children: piles.map((pile, k) => /* @__PURE__ */ jsx55(
+  return /* @__PURE__ */ jsxs52(Fragment18, { children: [
+    /* @__PURE__ */ jsx56("div", { className: "hb-sim-piles", children: piles.map((pile, k) => /* @__PURE__ */ jsx56(
       Pile,
       {
         k,
@@ -10408,13 +10601,13 @@ function Piles({ piles, amounts, start, per, most, playing, unit, label: label2 
       },
       k
     )) }),
-    /* @__PURE__ */ jsxs51("div", { className: "hb-legend", children: [
-      /* @__PURE__ */ jsxs51("span", { className: "hb-legend-item", children: [
-        /* @__PURE__ */ jsx55("i", { className: "hb-legend-dot", style: { background: partColour(0) } }),
+    /* @__PURE__ */ jsxs52("div", { className: "hb-legend", children: [
+      /* @__PURE__ */ jsxs52("span", { className: "hb-legend-item", children: [
+        /* @__PURE__ */ jsx56("i", { className: "hb-legend-dot", style: { background: partColour(0) } }),
         `${label2 ?? "Start"} (a dot is ${fmt(per, unit, { full: true })})`
       ] }),
-      piles.map((pile, k) => /* @__PURE__ */ jsxs51("span", { className: "hb-legend-item", children: [
-        /* @__PURE__ */ jsx55("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
+      piles.map((pile, k) => /* @__PURE__ */ jsxs52("span", { className: "hb-legend-item", children: [
+        /* @__PURE__ */ jsx56("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
         pile.adds ?? pile.name
       ] }, k))
     ] })
@@ -10458,16 +10651,16 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
     draw();
     return () => cancelAnimationFrame(frame);
   }, [count2, counts.join(), startDots, width, height, theme, less]);
-  return /* @__PURE__ */ jsxs51("div", { className: "hb-sim-pile", children: [
-    /* @__PURE__ */ jsx55("div", { className: "hb-sim-pile-name", children: name }),
-    /* @__PURE__ */ jsx55("div", { className: "hb-sim-amount", children: shown }),
-    /* @__PURE__ */ jsx55("canvas", { ref: canvas, className: "hb-sim-canvas", style: { height }, role: "img", "aria-label": `${name}: ${shown}, ${count2} dots` })
+  return /* @__PURE__ */ jsxs52("div", { className: "hb-sim-pile", children: [
+    /* @__PURE__ */ jsx56("div", { className: "hb-sim-pile-name", children: name }),
+    /* @__PURE__ */ jsx56("div", { className: "hb-sim-amount", children: shown }),
+    /* @__PURE__ */ jsx56("canvas", { ref: canvas, className: "hb-sim-canvas", style: { height }, role: "img", "aria-label": `${name}: ${shown}, ${count2} dots` })
   ] });
 }
 
 // src/blocks/simulate/SimChart.tsx
 import { useRef as useRef17 } from "react";
-import { jsx as jsx56, jsxs as jsxs52 } from "react/jsx-runtime";
+import { jsx as jsx57, jsxs as jsxs53 } from "react/jsx-runtime";
 var HEIGHT = 220;
 var PAD = { left: 52, right: 12, top: 10, bottom: 22 };
 function SimChart({ piles, lines, times, index, unit }) {
@@ -10484,26 +10677,26 @@ function SimChart({ piles, lines, times, index, unit }) {
   const xTicks = Array.from({ length: Math.floor(to / xStep + 1e-9) + 1 }, (_, k) => k * xStep);
   const now = times[index];
   const label2 = piles.map((p, k) => `${p.name} ${valueText(lines[k][index], unit)}`).join(", ");
-  return /* @__PURE__ */ jsxs52("div", { ref: box, className: "hb-sim-chart", children: [
-    /* @__PURE__ */ jsxs52("svg", { width: "100%", height: HEIGHT, viewBox: `0 0 ${width} ${HEIGHT}`, role: "img", "aria-label": `Line chart at ${fmt(now)}: ${label2}`, children: [
-      yTicks.map((v) => /* @__PURE__ */ jsxs52("g", { children: [
-        /* @__PURE__ */ jsx56("line", { x1: PAD.left, x2: width - PAD.right, y1: y(v), y2: y(v), className: "hb-sim-grid" }),
-        /* @__PURE__ */ jsx56("text", { x: PAD.left - 6, y: y(v) + 4, textAnchor: "end", children: fmt(v, unit) })
+  return /* @__PURE__ */ jsxs53("div", { ref: box, className: "hb-sim-chart", children: [
+    /* @__PURE__ */ jsxs53("svg", { width: "100%", height: HEIGHT, viewBox: `0 0 ${width} ${HEIGHT}`, role: "img", "aria-label": `Line chart at ${fmt(now)}: ${label2}`, children: [
+      yTicks.map((v) => /* @__PURE__ */ jsxs53("g", { children: [
+        /* @__PURE__ */ jsx57("line", { x1: PAD.left, x2: width - PAD.right, y1: y(v), y2: y(v), className: "hb-sim-grid" }),
+        /* @__PURE__ */ jsx57("text", { x: PAD.left - 6, y: y(v) + 4, textAnchor: "end", children: fmt(v, unit) })
       ] }, v)),
-      xTicks.map((t) => /* @__PURE__ */ jsx56("text", { x: x(t), y: HEIGHT - 6, textAnchor: "middle", children: fmt(t) }, t)),
+      xTicks.map((t) => /* @__PURE__ */ jsx57("text", { x: x(t), y: HEIGHT - 6, textAnchor: "middle", children: fmt(t) }, t)),
       piles.map((_, k) => {
         const runs = lineRuns(lines[k].slice(0, index + 1).map((v, i) => v === null ? null : [x(times[i]), y(v)]));
         const last = lines[k][index];
-        return /* @__PURE__ */ jsxs52("g", { style: { color: partColour(k + 1) }, children: [
-          runs.map((run, j) => /* @__PURE__ */ jsx56("polyline", { points: run.pts.map(([cx, cy]) => `${cx.toFixed(1)},${cy.toFixed(1)}`).join(" "), className: "hb-sim-line" }, j)),
-          last !== null && /* @__PURE__ */ jsx56("circle", { cx: x(now), cy: y(last), r: 4.5, className: "hb-sim-point" })
+        return /* @__PURE__ */ jsxs53("g", { style: { color: partColour(k + 1) }, children: [
+          runs.map((run, j) => /* @__PURE__ */ jsx57("polyline", { points: run.pts.map(([cx, cy]) => `${cx.toFixed(1)},${cy.toFixed(1)}`).join(" "), className: "hb-sim-line" }, j)),
+          last !== null && /* @__PURE__ */ jsx57("circle", { cx: x(now), cy: y(last), r: 4.5, className: "hb-sim-point" })
         ] }, k);
       })
     ] }),
-    /* @__PURE__ */ jsx56("div", { className: "hb-legend", children: piles.map((p, k) => /* @__PURE__ */ jsxs52("span", { className: "hb-legend-item", children: [
-      /* @__PURE__ */ jsx56("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
+    /* @__PURE__ */ jsx57("div", { className: "hb-legend", children: piles.map((p, k) => /* @__PURE__ */ jsxs53("span", { className: "hb-legend-item", children: [
+      /* @__PURE__ */ jsx57("i", { className: "hb-legend-dot", style: { background: partColour(k + 1) } }),
       p.name,
-      /* @__PURE__ */ jsx56("span", { className: "hb-legend-value", children: valueText(lines[k][index], unit) })
+      /* @__PURE__ */ jsx57("span", { className: "hb-legend-value", children: valueText(lines[k][index], unit) })
     ] }, k)) })
   ] });
 }
@@ -10512,7 +10705,7 @@ function valueText(v, unit) {
 }
 
 // src/blocks/simulate/Simulate.tsx
-import { jsx as jsx57, jsxs as jsxs53 } from "react/jsx-runtime";
+import { jsx as jsx58, jsxs as jsxs54 } from "react/jsx-runtime";
 function Simulate(block) {
   const { title, t: time, inputs, values: fixed, piles, unit, source } = block;
   const root = useRef18(null);
@@ -10539,8 +10732,8 @@ function Simulate(block) {
     revive: (saved) => saved === "dots" || saved === "chart" ? saved : null,
     stored: (value) => value
   });
-  const [at2, setAt] = useState24(time.to);
-  const [playing, setPlaying] = useState24(false);
+  const [at2, setAt] = useState25(time.to);
+  const [playing, setPlaying] = useState25(false);
   const trees = useMemo10(() => piles.map((p) => parseFormula(p.formula)), [piles]);
   const names = useMemo10(() => new Map([...fixed, ...sliders]), [fixed, sliders]);
   const times = useMemo10(() => timesOf(time.to, time.step), [time]);
@@ -10568,25 +10761,25 @@ function Simulate(block) {
     clock.current = v;
     setAt(v);
   }
-  return /* @__PURE__ */ jsxs53("div", { ref: root, className: "hb-card hb-sim", children: [
-    /* @__PURE__ */ jsxs53("div", { className: "hb-sim-head", children: [
-      title && /* @__PURE__ */ jsx57("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx57(InlineText, { text: title }) }),
-      /* @__PURE__ */ jsxs53("div", { className: "hb-sim-switch", role: "group", "aria-label": "View", children: [
-        /* @__PURE__ */ jsx57("button", { type: "button", "aria-pressed": view === "dots", onClick: () => setView("dots"), children: "Dots" }),
-        /* @__PURE__ */ jsx57("button", { type: "button", "aria-pressed": view === "chart", onClick: () => setView("chart"), children: "Line chart" })
+  return /* @__PURE__ */ jsxs54("div", { ref: root, className: "hb-card hb-sim", children: [
+    /* @__PURE__ */ jsxs54("div", { className: "hb-sim-head", children: [
+      title && /* @__PURE__ */ jsx58("div", { className: "hb-card-title", children: /* @__PURE__ */ jsx58(InlineText, { text: title }) }),
+      /* @__PURE__ */ jsxs54("div", { className: "hb-sim-switch", role: "group", "aria-label": "View", children: [
+        /* @__PURE__ */ jsx58("button", { type: "button", "aria-pressed": view === "dots", onClick: () => setView("dots"), children: "Dots" }),
+        /* @__PURE__ */ jsx58("button", { type: "button", "aria-pressed": view === "chart", onClick: () => setView("chart"), children: "Line chart" })
       ] })
     ] }),
-    /* @__PURE__ */ jsxs53("div", { className: "hb-sim-controls", children: [
-      /* @__PURE__ */ jsxs53("button", { type: "button", className: "hb-pill hb-pill-solid hb-sim-play", onClick: play, children: [
-        /* @__PURE__ */ jsx57("svg", { width: "14", height: "14", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor", children: /* @__PURE__ */ jsx57("path", { d: playing ? "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" : "M8 5.5v13l10.5-6.5z" }) }),
+    /* @__PURE__ */ jsxs54("div", { className: "hb-sim-controls", children: [
+      /* @__PURE__ */ jsxs54("button", { type: "button", className: "hb-pill hb-pill-solid hb-sim-play", onClick: play, children: [
+        /* @__PURE__ */ jsx58("svg", { width: "14", height: "14", viewBox: "0 0 24 24", "aria-hidden": "true", fill: "currentColor", children: /* @__PURE__ */ jsx58("path", { d: playing ? "M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" : "M8 5.5v13l10.5-6.5z" }) }),
         playing ? "Pause" : "Play"
       ] }),
-      /* @__PURE__ */ jsxs53("label", { className: "hb-calc-slider hb-sim-time", children: [
-        /* @__PURE__ */ jsxs53("span", { className: "hb-calc-head", children: [
-          /* @__PURE__ */ jsx57("span", { className: "hb-calc-label", children: time.unit ? capital(time.unit) : time.name }),
-          /* @__PURE__ */ jsx57("span", { className: "hb-calc-value", children: `${fmt(at2)} of ${fmt(time.to)}` })
+      /* @__PURE__ */ jsxs54("label", { className: "hb-calc-slider hb-sim-time", children: [
+        /* @__PURE__ */ jsxs54("span", { className: "hb-calc-head", children: [
+          /* @__PURE__ */ jsx58("span", { className: "hb-calc-label", children: time.unit ? capital(time.unit) : time.name }),
+          /* @__PURE__ */ jsx58("span", { className: "hb-calc-value", children: `${fmt(at2)} of ${fmt(time.to)}` })
         ] }),
-        /* @__PURE__ */ jsx57(
+        /* @__PURE__ */ jsx58(
           "input",
           {
             type: "range",
@@ -10600,7 +10793,7 @@ function Simulate(block) {
           }
         )
       ] }),
-      inputs.map((input) => /* @__PURE__ */ jsx57(
+      inputs.map((input) => /* @__PURE__ */ jsx58(
         Slider,
         {
           input,
@@ -10610,8 +10803,8 @@ function Simulate(block) {
         input.id
       ))
     ] }),
-    view === "dots" ? /* @__PURE__ */ jsx57(Piles, { piles, amounts, start: lines[0][0] ?? 0, per, most, playing, unit, label: block.start }) : /* @__PURE__ */ jsx57(SimChart, { piles, lines, times, index, unit }),
-    source && /* @__PURE__ */ jsx57(Source, { text: source })
+    view === "dots" ? /* @__PURE__ */ jsx58(Piles, { piles, amounts, start: lines[0][0] ?? 0, per, most, playing, unit, label: block.start }) : /* @__PURE__ */ jsx58(SimChart, { piles, lines, times, index, unit }),
+    source && /* @__PURE__ */ jsx58(Source, { text: source })
   ] });
 }
 function capital(word) {
@@ -10682,11 +10875,11 @@ function readHolds(raw, here) {
 }
 
 // src/blocks/steps/Steps.tsx
-import { useEffect as useEffect8, useRef as useRef19, useState as useState25 } from "react";
-import { jsx as jsx58, jsxs as jsxs54 } from "react/jsx-runtime";
+import { useEffect as useEffect8, useRef as useRef19, useState as useState26 } from "react";
+import { jsx as jsx59, jsxs as jsxs55 } from "react/jsx-runtime";
 function Steps({ title, for: flow, items }) {
-  const [at2, setAt] = useState25(0);
-  const [failed, setFailed] = useState25(() => /* @__PURE__ */ new Set());
+  const [at2, setAt] = useState26(0);
+  const [failed, setFailed] = useState26(() => /* @__PURE__ */ new Set());
   const setWalk = useSetWalk();
   const before = useRef19(null);
   const step = items[at2];
@@ -10705,15 +10898,15 @@ function Steps({ title, for: flow, items }) {
     e.preventDefault();
   }
   const photo = step.image && !failed.has(at2) ? step.image : void 0;
-  return /* @__PURE__ */ jsxs54("div", { className: "hb-card hb-steps", role: "group", "aria-label": title ?? "Steps", onKeyDown, children: [
-    /* @__PURE__ */ jsxs54("div", { className: "hb-steps-head", children: [
-      title && /* @__PURE__ */ jsx58("div", { className: "hb-card-title", children: title }),
-      /* @__PURE__ */ jsx58("span", { className: "hb-steps-place", children: `${at2 + 1} of ${items.length}` })
+  return /* @__PURE__ */ jsxs55("div", { className: "hb-card hb-steps", role: "group", "aria-label": title ?? "Steps", onKeyDown, children: [
+    /* @__PURE__ */ jsxs55("div", { className: "hb-steps-head", children: [
+      title && /* @__PURE__ */ jsx59("div", { className: "hb-card-title", children: title }),
+      /* @__PURE__ */ jsx59("span", { className: "hb-steps-place", children: `${at2 + 1} of ${items.length}` })
     ] }),
-    /* @__PURE__ */ jsxs54("div", { className: "hb-steps-body", "aria-live": "polite", children: [
-      /* @__PURE__ */ jsx58("div", { className: "hb-steps-title", children: step.title }),
-      step.text && /* @__PURE__ */ jsx58("p", { className: "hb-steps-text", children: /* @__PURE__ */ jsx58(InlineText, { text: step.text }) }),
-      photo && /* @__PURE__ */ jsx58(
+    /* @__PURE__ */ jsxs55("div", { className: "hb-steps-body", "aria-live": "polite", children: [
+      /* @__PURE__ */ jsx59("div", { className: "hb-steps-title", children: step.title }),
+      step.text && /* @__PURE__ */ jsx59("p", { className: "hb-steps-text", children: /* @__PURE__ */ jsx59(InlineText, { text: step.text }) }),
+      photo && /* @__PURE__ */ jsx59(
         "img",
         {
           className: "hb-steps-photo",
@@ -10726,8 +10919,8 @@ function Steps({ title, for: flow, items }) {
         at2
       )
     ] }),
-    /* @__PURE__ */ jsxs54("div", { className: "hb-steps-foot", children: [
-      /* @__PURE__ */ jsx58("div", { className: "hb-steps-dots", children: items.map((s, i) => /* @__PURE__ */ jsx58(
+    /* @__PURE__ */ jsxs55("div", { className: "hb-steps-foot", children: [
+      /* @__PURE__ */ jsx59("div", { className: "hb-steps-dots", children: items.map((s, i) => /* @__PURE__ */ jsx59(
         "button",
         {
           type: "button",
@@ -10738,9 +10931,9 @@ function Steps({ title, for: flow, items }) {
         },
         i
       )) }),
-      /* @__PURE__ */ jsxs54("div", { className: "hb-steps-moves", children: [
-        /* @__PURE__ */ jsx58("button", { type: "button", className: "hb-pill", disabled: at2 === 0, onClick: () => go(at2 - 1), children: "Back" }),
-        /* @__PURE__ */ jsx58("button", { type: "button", className: "hb-pill hb-pill-solid", disabled: at2 === items.length - 1, onClick: () => go(at2 + 1), children: "Next" })
+      /* @__PURE__ */ jsxs55("div", { className: "hb-steps-moves", children: [
+        /* @__PURE__ */ jsx59("button", { type: "button", className: "hb-pill", disabled: at2 === 0, onClick: () => go(at2 - 1), children: "Back" }),
+        /* @__PURE__ */ jsx59("button", { type: "button", className: "hb-pill hb-pill-solid", disabled: at2 === items.length - 1, onClick: () => go(at2 + 1), children: "Next" })
       ] })
     ] })
   ] });
@@ -10766,28 +10959,28 @@ function readStreak(raw, here) {
 }
 
 // src/blocks/streak/Streak.tsx
-import { jsx as jsx59, jsxs as jsxs55 } from "react/jsx-runtime";
+import { jsx as jsx60, jsxs as jsxs56 } from "react/jsx-runtime";
 function unitFor(count2, unit) {
   if (count2 === 1 && unit.endsWith("s")) return unit.slice(0, -1);
   return unit;
 }
 function Streak({ count: count2, label: label2, unit, days }) {
-  return /* @__PURE__ */ jsxs55("div", { className: "hb-card hb-streak", children: [
-    /* @__PURE__ */ jsxs55("div", { className: "hb-streak-head", children: [
-      /* @__PURE__ */ jsxs55("div", { children: [
-        /* @__PURE__ */ jsx59("div", { className: "hb-streak-label", children: label2 }),
-        /* @__PURE__ */ jsxs55("div", { className: "hb-streak-count", children: [
+  return /* @__PURE__ */ jsxs56("div", { className: "hb-card hb-streak", children: [
+    /* @__PURE__ */ jsxs56("div", { className: "hb-streak-head", children: [
+      /* @__PURE__ */ jsxs56("div", { children: [
+        /* @__PURE__ */ jsx60("div", { className: "hb-streak-label", children: label2 }),
+        /* @__PURE__ */ jsxs56("div", { className: "hb-streak-count", children: [
           formatNumber(count2, { digits: 3 }),
           " ",
-          /* @__PURE__ */ jsx59("span", { children: unitFor(count2, unit) })
+          /* @__PURE__ */ jsx60("span", { children: unitFor(count2, unit) })
         ] })
       ] }),
-      /* @__PURE__ */ jsx59("span", { className: "hb-streak-medal", children: /* @__PURE__ */ jsx59(Icon, { name: "star", size: 24, stroke: 2.4 }) })
+      /* @__PURE__ */ jsx60("span", { className: "hb-streak-medal", children: /* @__PURE__ */ jsx60(Icon, { name: "star", size: 24, stroke: 2.4 }) })
     ] }),
-    days.length > 0 && /* @__PURE__ */ jsx59("div", { className: "hb-streak-week", style: { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }, children: days.map((d, k) => /* @__PURE__ */ jsxs55("div", { className: d.today ? "hb-streak-day hb-streak-today" : "hb-streak-day", children: [
-      /* @__PURE__ */ jsx59("span", { className: "hb-streak-day-label", children: d.label }),
-      d.done ? /* @__PURE__ */ jsx59("span", { className: "hb-streak-done", children: /* @__PURE__ */ jsx59(Icon, { name: "check", size: 15, stroke: 2.6 }) }) : /* @__PURE__ */ jsx59("span", { className: "hb-streak-date", children: d.date ?? "\xB7" }),
-      /* @__PURE__ */ jsx59("span", { className: "hb-streak-dot" })
+    days.length > 0 && /* @__PURE__ */ jsx60("div", { className: "hb-streak-week", style: { gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }, children: days.map((d, k) => /* @__PURE__ */ jsxs56("div", { className: d.today ? "hb-streak-day hb-streak-today" : "hb-streak-day", children: [
+      /* @__PURE__ */ jsx60("span", { className: "hb-streak-day-label", children: d.label }),
+      d.done ? /* @__PURE__ */ jsx60("span", { className: "hb-streak-done", children: /* @__PURE__ */ jsx60(Icon, { name: "check", size: 15, stroke: 2.6 }) }) : /* @__PURE__ */ jsx60("span", { className: "hb-streak-date", children: d.date ?? "\xB7" }),
+      /* @__PURE__ */ jsx60("span", { className: "hb-streak-dot" })
     ] }, k)) })
   ] });
 }
@@ -10846,11 +11039,11 @@ function readTile(item) {
 }
 
 // src/blocks/tiles/Tiles.tsx
-import { useContext as useContext14, useState as useState26 } from "react";
-import { Fragment as Fragment19, jsx as jsx60, jsxs as jsxs56 } from "react/jsx-runtime";
+import { useContext as useContext15, useState as useState27 } from "react";
+import { Fragment as Fragment19, jsx as jsx61, jsxs as jsxs57 } from "react/jsx-runtime";
 var WASHES = [1, 4, 8, 3, 6];
 function Tiles({ items }) {
-  return /* @__PURE__ */ jsx60("div", { className: "hb-tiles", children: items.map((tile, i) => /* @__PURE__ */ jsx60(Tile, { tile, wash: WASHES[i % WASHES.length] }, i)) });
+  return /* @__PURE__ */ jsx61("div", { className: "hb-tiles", children: items.map((tile, i) => /* @__PURE__ */ jsx61(Tile, { tile, wash: WASHES[i % WASHES.length] }, i)) });
 }
 function tapOf(tile, send, fill) {
   if (tile.run) return () => send(tile.run);
@@ -10858,21 +11051,21 @@ function tapOf(tile, send, fill) {
   return void 0;
 }
 function Tile({ tile, wash }) {
-  const { send, fill } = useContext14(BlockActions);
-  const [photoFailed, setPhotoFailed] = useState26(false);
+  const { send, fill } = useContext15(BlockActions);
+  const [photoFailed, setPhotoFailed] = useState27(false);
   const tap = tapOf(tile, send, fill);
   const colour = `var(--hb-chart-${wash})`;
-  const content = /* @__PURE__ */ jsxs56(Fragment19, { children: [
-    tile.image && !photoFailed && /* @__PURE__ */ jsx60("img", { src: tile.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
-    /* @__PURE__ */ jsx60("span", { className: "hb-tile-shade" }),
-    tile.icon && /* @__PURE__ */ jsx60("span", { className: "hb-tile-icon", children: /* @__PURE__ */ jsx60(Icon, { name: tile.icon, size: 18, stroke: 2.2 }) }),
-    /* @__PURE__ */ jsxs56("span", { className: "hb-tile-text", children: [
-      /* @__PURE__ */ jsx60("span", { className: "hb-tile-title", children: tile.title }),
-      tile.subtitle && /* @__PURE__ */ jsx60("span", { className: "hb-tile-subtitle", children: tile.subtitle })
+  const content = /* @__PURE__ */ jsxs57(Fragment19, { children: [
+    tile.image && !photoFailed && /* @__PURE__ */ jsx61("img", { src: tile.image, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onError: () => setPhotoFailed(true) }),
+    /* @__PURE__ */ jsx61("span", { className: "hb-tile-shade" }),
+    tile.icon && /* @__PURE__ */ jsx61("span", { className: "hb-tile-icon", children: /* @__PURE__ */ jsx61(Icon, { name: tile.icon, size: 18, stroke: 2.2 }) }),
+    /* @__PURE__ */ jsxs57("span", { className: "hb-tile-text", children: [
+      /* @__PURE__ */ jsx61("span", { className: "hb-tile-title", children: tile.title }),
+      tile.subtitle && /* @__PURE__ */ jsx61("span", { className: "hb-tile-subtitle", children: tile.subtitle })
     ] })
   ] });
   const style = { background: `linear-gradient(140deg, ${colour}, color-mix(in srgb, ${colour} 55%, #140c24))` };
-  return tap ? /* @__PURE__ */ jsx60("button", { type: "button", className: "hb-tile", onClick: tap, title: tile.run, style, children: content }) : /* @__PURE__ */ jsx60("div", { className: "hb-tile hb-tile-static", style, children: content });
+  return tap ? /* @__PURE__ */ jsx61("button", { type: "button", className: "hb-tile", onClick: tap, title: tile.run, style, children: content }) : /* @__PURE__ */ jsx61("div", { className: "hb-tile hb-tile-static", style, children: content });
 }
 
 // src/blocks/timeline/read.ts
@@ -10927,31 +11120,31 @@ function readStop(it) {
 }
 
 // src/blocks/briefing/Briefing.tsx
-import { Fragment as Fragment20, jsx as jsx61, jsxs as jsxs57 } from "react/jsx-runtime";
+import { Fragment as Fragment20, jsx as jsx62, jsxs as jsxs58 } from "react/jsx-runtime";
 var deg2 = (v) => `${Math.round(v)}\xB0`;
 function Line({ counts }) {
   const parts2 = [];
   if (counts.need) {
-    if (counts.overdue) parts2.push(/* @__PURE__ */ jsxs57("span", { className: "hb-brief-bad", children: [
+    if (counts.overdue) parts2.push(/* @__PURE__ */ jsxs58("span", { className: "hb-brief-bad", children: [
       counts.overdue,
       " overdue"
     ] }, "o"));
-    parts2.push(/* @__PURE__ */ jsxs57("span", { children: [
+    parts2.push(/* @__PURE__ */ jsxs58("span", { children: [
       counts.need,
       " need you"
     ] }, "n"));
   } else {
-    parts2.push(/* @__PURE__ */ jsx61("span", { children: "Nothing needs you today" }, "n"));
+    parts2.push(/* @__PURE__ */ jsx62("span", { children: "Nothing needs you today" }, "n"));
   }
-  const handled = counts.handled ? /* @__PURE__ */ jsxs57("span", { className: "hb-brief-good", children: [
+  const handled = counts.handled ? /* @__PURE__ */ jsxs58("span", { className: "hb-brief-good", children: [
     "\u2713 ",
     counts.handled,
     " handled"
   ] }) : null;
   const joined = parts2.flatMap((p, i) => i ? [", ", p] : [p]);
-  return /* @__PURE__ */ jsxs57("p", { className: "hb-brief-line", children: [
+  return /* @__PURE__ */ jsxs58("p", { className: "hb-brief-line", children: [
     joined,
-    handled && /* @__PURE__ */ jsxs57(Fragment20, { children: [
+    handled && /* @__PURE__ */ jsxs58(Fragment20, { children: [
       ", and ",
       handled
     ] }),
@@ -10960,18 +11153,18 @@ function Line({ counts }) {
 }
 function Briefing({ greeting, date, place: place2, temp, condition, high, low, sky, counts }) {
   const range = [high !== void 0 ? `H ${deg2(high)}` : null, low !== void 0 ? `L ${deg2(low)}` : null].filter(Boolean).join(" \xB7 ");
-  return /* @__PURE__ */ jsxs57("section", { className: `hb-brief hb-brief-${sky}`, children: [
-    /* @__PURE__ */ jsxs57("div", { className: "hb-brief-top", children: [
-      /* @__PURE__ */ jsxs57("div", { className: "hb-brief-hello", children: [
-        (date || place2) && /* @__PURE__ */ jsx61("span", { className: "hb-brief-date", children: [date, place2].filter(Boolean).join(" \xB7 ") }),
-        /* @__PURE__ */ jsx61("h2", { children: greeting })
+  return /* @__PURE__ */ jsxs58("section", { className: `hb-brief hb-brief-${sky}`, children: [
+    /* @__PURE__ */ jsxs58("div", { className: "hb-brief-top", children: [
+      /* @__PURE__ */ jsxs58("div", { className: "hb-brief-hello", children: [
+        (date || place2) && /* @__PURE__ */ jsx62("span", { className: "hb-brief-date", children: [date, place2].filter(Boolean).join(" \xB7 ") }),
+        /* @__PURE__ */ jsx62("h2", { children: greeting })
       ] }),
-      temp !== void 0 && /* @__PURE__ */ jsxs57("div", { className: "hb-brief-wx", children: [
-        /* @__PURE__ */ jsx61("span", { className: "hb-brief-temp", children: deg2(temp) }),
-        /* @__PURE__ */ jsx61("span", { className: "hb-brief-sky", children: [condition, range].filter(Boolean).join(" \xB7 ") })
+      temp !== void 0 && /* @__PURE__ */ jsxs58("div", { className: "hb-brief-wx", children: [
+        /* @__PURE__ */ jsx62("span", { className: "hb-brief-temp", children: deg2(temp) }),
+        /* @__PURE__ */ jsx62("span", { className: "hb-brief-sky", children: [condition, range].filter(Boolean).join(" \xB7 ") })
       ] })
     ] }),
-    /* @__PURE__ */ jsx61(Line, { counts })
+    /* @__PURE__ */ jsx62(Line, { counts })
   ] });
 }
 
@@ -11000,34 +11193,34 @@ function readBriefing(raw, here) {
 }
 
 // src/blocks/prepared/Prepared.tsx
-import { useContext as useContext15, useState as useState27 } from "react";
-import { jsx as jsx62, jsxs as jsxs58 } from "react/jsx-runtime";
+import { useContext as useContext16, useState as useState28 } from "react";
+import { jsx as jsx63, jsxs as jsxs59 } from "react/jsx-runtime";
 function IdeaCard({ idea, group }) {
-  const { fill } = useContext15(BlockActions);
-  const [broken, setBroken] = useState27(false);
-  return /* @__PURE__ */ jsxs58("button", { type: "button", className: "hb-prep-idea", onClick: () => fill(`Tell me more about ${idea.title} for ${group}`), children: [
-    !broken && /* @__PURE__ */ jsx62("img", { src: idea.photo, alt: "", loading: "lazy", onError: () => setBroken(true) }),
-    /* @__PURE__ */ jsxs58("span", { className: "hb-prep-cap", children: [
+  const { fill } = useContext16(BlockActions);
+  const [broken, setBroken] = useState28(false);
+  return /* @__PURE__ */ jsxs59("button", { type: "button", className: "hb-prep-idea", onClick: () => fill(`Tell me more about ${idea.title} for ${group}`), children: [
+    !broken && /* @__PURE__ */ jsx63("img", { src: idea.photo, alt: "", loading: "lazy", onError: () => setBroken(true) }),
+    /* @__PURE__ */ jsxs59("span", { className: "hb-prep-cap", children: [
       idea.title,
-      idea.note && /* @__PURE__ */ jsx62("small", { children: idea.note })
+      idea.note && /* @__PURE__ */ jsx63("small", { children: idea.note })
     ] })
   ] });
 }
 function GroupView({ group }) {
-  const { fill } = useContext15(BlockActions);
-  return /* @__PURE__ */ jsxs58("article", { className: "hb-prep-group", children: [
-    /* @__PURE__ */ jsxs58("div", { className: "hb-prep-head", children: [
-      /* @__PURE__ */ jsx62("span", { className: "hb-prep-title", children: group.title }),
-      group.date && /* @__PURE__ */ jsx62("span", { className: "hb-prep-date", children: group.date })
+  const { fill } = useContext16(BlockActions);
+  return /* @__PURE__ */ jsxs59("article", { className: "hb-prep-group", children: [
+    /* @__PURE__ */ jsxs59("div", { className: "hb-prep-head", children: [
+      /* @__PURE__ */ jsx63("span", { className: "hb-prep-title", children: group.title }),
+      group.date && /* @__PURE__ */ jsx63("span", { className: "hb-prep-date", children: group.date })
     ] }),
-    /* @__PURE__ */ jsx62("div", { className: "hb-prep-grid", children: group.ideas.map((idea, i) => /* @__PURE__ */ jsx62(IdeaCard, { idea, group: group.title }, i)) }),
-    group.ask && /* @__PURE__ */ jsx62("button", { type: "button", className: "hb-prep-ask", onClick: () => fill(group.ask.text), children: group.ask.label })
+    /* @__PURE__ */ jsx63("div", { className: "hb-prep-grid", children: group.ideas.map((idea, i) => /* @__PURE__ */ jsx63(IdeaCard, { idea, group: group.title }, i)) }),
+    group.ask && /* @__PURE__ */ jsx63("button", { type: "button", className: "hb-prep-ask", onClick: () => fill(group.ask.text), children: group.ask.label })
   ] });
 }
 function Prepared({ groups }) {
-  return /* @__PURE__ */ jsxs58("div", { className: "hb-prep", children: [
-    /* @__PURE__ */ jsx62("span", { className: "hb-prep-label", children: "Prepared for you" }),
-    groups.map((g, i) => /* @__PURE__ */ jsx62(GroupView, { group: g }, i))
+  return /* @__PURE__ */ jsxs59("div", { className: "hb-prep", children: [
+    /* @__PURE__ */ jsx63("span", { className: "hb-prep-label", children: "Prepared for you" }),
+    groups.map((g, i) => /* @__PURE__ */ jsx63(GroupView, { group: g }, i))
   ] });
 }
 
@@ -11119,8 +11312,8 @@ function readTracker(raw, here) {
 }
 
 // src/blocks/tracker/Tracker.tsx
-import { useContext as useContext16, useEffect as useEffect9, useState as useState28 } from "react";
-import { Fragment as Fragment21, jsx as jsx63, jsxs as jsxs59 } from "react/jsx-runtime";
+import { useContext as useContext17, useEffect as useEffect9, useState as useState29 } from "react";
+import { Fragment as Fragment21, jsx as jsx64, jsxs as jsxs60 } from "react/jsx-runtime";
 var VIEW_KEY = "hermes-genui.tracker.view";
 var SEEN_KEY = "hermes-genui.tracker.handled";
 function stored2(key) {
@@ -11138,65 +11331,65 @@ function store(key, value) {
 }
 function More({ d }) {
   if (!d) return null;
-  return /* @__PURE__ */ jsxs59("details", { className: "hb-tr-details", children: [
-    /* @__PURE__ */ jsx63("summary", { children: "Details" }),
-    /* @__PURE__ */ jsxs59("dl", { children: [
-      d.from && /* @__PURE__ */ jsxs59(Fragment21, { children: [
-        /* @__PURE__ */ jsx63("dt", { children: "From" }),
-        /* @__PURE__ */ jsx63("dd", { children: d.from })
+  return /* @__PURE__ */ jsxs60("details", { className: "hb-tr-details", children: [
+    /* @__PURE__ */ jsx64("summary", { children: "Details" }),
+    /* @__PURE__ */ jsxs60("dl", { children: [
+      d.from && /* @__PURE__ */ jsxs60(Fragment21, { children: [
+        /* @__PURE__ */ jsx64("dt", { children: "From" }),
+        /* @__PURE__ */ jsx64("dd", { children: d.from })
       ] }),
-      d.received && /* @__PURE__ */ jsxs59(Fragment21, { children: [
-        /* @__PURE__ */ jsx63("dt", { children: "Received" }),
-        /* @__PURE__ */ jsx63("dd", { children: d.received })
+      d.received && /* @__PURE__ */ jsxs60(Fragment21, { children: [
+        /* @__PURE__ */ jsx64("dt", { children: "Received" }),
+        /* @__PURE__ */ jsx64("dd", { children: d.received })
       ] }),
-      d.about.length > 0 && /* @__PURE__ */ jsxs59(Fragment21, { children: [
-        /* @__PURE__ */ jsx63("dt", { children: "About" }),
-        /* @__PURE__ */ jsx63("dd", { children: d.about.join(" \xB7 ") })
+      d.about.length > 0 && /* @__PURE__ */ jsxs60(Fragment21, { children: [
+        /* @__PURE__ */ jsx64("dt", { children: "About" }),
+        /* @__PURE__ */ jsx64("dd", { children: d.about.join(" \xB7 ") })
       ] }),
-      d.trail.length > 0 && /* @__PURE__ */ jsxs59(Fragment21, { children: [
-        /* @__PURE__ */ jsx63("dt", { children: "So far" }),
-        /* @__PURE__ */ jsx63("dd", { children: d.trail.join(" \u2192 ") })
+      d.trail.length > 0 && /* @__PURE__ */ jsxs60(Fragment21, { children: [
+        /* @__PURE__ */ jsx64("dt", { children: "So far" }),
+        /* @__PURE__ */ jsx64("dd", { children: d.trail.join(" \u2192 ") })
       ] })
     ] })
   ] });
 }
 function CardView({ card }) {
-  const { fill } = useContext16(BlockActions);
-  return /* @__PURE__ */ jsxs59("article", { className: `hb-tr-card hb-tr-${card.state}`, children: [
-    /* @__PURE__ */ jsxs59("div", { className: "hb-tr-top", children: [
-      /* @__PURE__ */ jsx63("span", { className: "hb-tr-title", children: card.title }),
-      card.amount && /* @__PURE__ */ jsx63("span", { className: "hb-tr-amount", children: card.amount })
+  const { fill } = useContext17(BlockActions);
+  return /* @__PURE__ */ jsxs60("article", { className: `hb-tr-card hb-tr-${card.state}`, children: [
+    /* @__PURE__ */ jsxs60("div", { className: "hb-tr-top", children: [
+      /* @__PURE__ */ jsx64("span", { className: "hb-tr-title", children: card.title }),
+      card.amount && /* @__PURE__ */ jsx64("span", { className: "hb-tr-amount", children: card.amount })
     ] }),
-    card.stateText && /* @__PURE__ */ jsx63("span", { className: `hb-tr-pill hb-tr-pill-${card.state}`, children: card.stateText }),
-    (card.link || card.help) && /* @__PURE__ */ jsxs59("div", { className: "hb-tr-acts", children: [
-      card.link && /* @__PURE__ */ jsxs59("a", { className: "hb-tr-go", href: card.link.url, target: "_blank", rel: "noreferrer", children: [
+    card.stateText && /* @__PURE__ */ jsx64("span", { className: `hb-tr-pill hb-tr-pill-${card.state}`, children: card.stateText }),
+    (card.link || card.help) && /* @__PURE__ */ jsxs60("div", { className: "hb-tr-acts", children: [
+      card.link && /* @__PURE__ */ jsxs60("a", { className: "hb-tr-go", href: card.link.url, target: "_blank", rel: "noreferrer", children: [
         card.link.label,
         " \u2197"
       ] }),
-      card.help && /* @__PURE__ */ jsx63("button", { type: "button", className: "hb-tr-help", onClick: () => fill(card.help), children: card.help })
+      card.help && /* @__PURE__ */ jsx64("button", { type: "button", className: "hb-tr-help", onClick: () => fill(card.help), children: card.help })
     ] }),
-    /* @__PURE__ */ jsx63(More, { d: card.details })
+    /* @__PURE__ */ jsx64(More, { d: card.details })
   ] });
 }
 function RowView({ row, onReopen }) {
-  return /* @__PURE__ */ jsxs59("article", { className: `hb-tr-row hb-tr-${row.kind}`, children: [
-    /* @__PURE__ */ jsxs59("div", { className: "hb-tr-top", children: [
-      /* @__PURE__ */ jsxs59("span", { className: "hb-tr-title", children: [
+  return /* @__PURE__ */ jsxs60("article", { className: `hb-tr-row hb-tr-${row.kind}`, children: [
+    /* @__PURE__ */ jsxs60("div", { className: "hb-tr-top", children: [
+      /* @__PURE__ */ jsxs60("span", { className: "hb-tr-title", children: [
         row.title,
         row.amount ? ` \xB7 ${row.amount}` : ""
       ] }),
-      /* @__PURE__ */ jsx63("span", { className: "hb-tr-verb", children: row.kind === "closed" ? `\u2713 ${row.verb}` : row.verb })
+      /* @__PURE__ */ jsx64("span", { className: "hb-tr-verb", children: row.kind === "closed" ? `\u2713 ${row.verb}` : row.verb })
     ] }),
-    row.why && /* @__PURE__ */ jsx63("span", { className: "hb-tr-why", children: row.why }),
-    row.reopen && /* @__PURE__ */ jsx63("button", { type: "button", className: "hb-tr-link", onClick: () => onReopen(row.id), children: "Reopen" }),
-    /* @__PURE__ */ jsx63(More, { d: row.details })
+    row.why && /* @__PURE__ */ jsx64("span", { className: "hb-tr-why", children: row.why }),
+    row.reopen && /* @__PURE__ */ jsx64("button", { type: "button", className: "hb-tr-link", onClick: () => onReopen(row.id), children: "Reopen" }),
+    /* @__PURE__ */ jsx64(More, { d: row.details })
   ] });
 }
 function Tracker({ need, handled }) {
-  const { rest } = useContext16(BlockActions);
-  const [view, setView] = useState28(() => stored2(VIEW_KEY) === "done" ? "done" : "need");
-  const [reopened, setReopened] = useState28([]);
-  const [pulse, setPulse] = useState28(false);
+  const { rest } = useContext17(BlockActions);
+  const [view, setView] = useState29(() => stored2(VIEW_KEY) === "done" ? "done" : "need");
+  const [reopened, setReopened] = useState29([]);
+  const [pulse, setPulse] = useState29(false);
   const rows2 = handled.filter((r) => !reopened.includes(r.id));
   useEffect9(() => {
     const before = Number(stored2(SEEN_KEY));
@@ -11212,46 +11405,46 @@ function Tracker({ need, handled }) {
     void rest?.(`/assistant/items/${id}`, { method: "POST", body: { status: "suggested" } });
   };
   const red = need.some((c) => c.state === "overdue");
-  return /* @__PURE__ */ jsxs59("div", { className: "hb-tr", children: [
-    /* @__PURE__ */ jsxs59("div", { className: "hb-tr-switch", role: "tablist", "aria-label": "Needs you or handled", children: [
-      /* @__PURE__ */ jsxs59("button", { type: "button", role: "tab", "aria-selected": view === "need", onClick: () => choose("need"), children: [
+  return /* @__PURE__ */ jsxs60("div", { className: "hb-tr", children: [
+    /* @__PURE__ */ jsxs60("div", { className: "hb-tr-switch", role: "tablist", "aria-label": "Needs you or handled", children: [
+      /* @__PURE__ */ jsxs60("button", { type: "button", role: "tab", "aria-selected": view === "need", onClick: () => choose("need"), children: [
         "Needs you ",
-        /* @__PURE__ */ jsx63("span", { className: `hb-tr-badge${red ? " hb-tr-badge-red" : ""}`, children: need.length })
+        /* @__PURE__ */ jsx64("span", { className: `hb-tr-badge${red ? " hb-tr-badge-red" : ""}`, children: need.length })
       ] }),
-      /* @__PURE__ */ jsxs59("button", { type: "button", role: "tab", "aria-selected": view === "done", onClick: () => choose("done"), children: [
+      /* @__PURE__ */ jsxs60("button", { type: "button", role: "tab", "aria-selected": view === "done", onClick: () => choose("done"), children: [
         "Handled ",
-        /* @__PURE__ */ jsxs59("span", { className: `hb-tr-badge hb-tr-badge-green${pulse ? " hb-tr-pulse" : ""}`, children: [
+        /* @__PURE__ */ jsxs60("span", { className: `hb-tr-badge hb-tr-badge-green${pulse ? " hb-tr-pulse" : ""}`, children: [
           "\u2713 ",
           rows2.length
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ jsx63("div", { className: "hb-tr-list", role: "tabpanel", children: view === "need" ? need.length ? need.map((c) => /* @__PURE__ */ jsx63(CardView, { card: c }, c.id)) : /* @__PURE__ */ jsx63("p", { className: "hb-tr-empty", children: "Nothing needs you right now." }) : rows2.length ? rows2.map((r) => /* @__PURE__ */ jsx63(RowView, { row: r, onReopen: reopen }, r.id)) : /* @__PURE__ */ jsx63("p", { className: "hb-tr-empty", children: "When a payment, renewal or delivery mail arrives, it lands here with the reason." }) })
+    /* @__PURE__ */ jsx64("div", { className: "hb-tr-list", role: "tabpanel", children: view === "need" ? need.length ? need.map((c) => /* @__PURE__ */ jsx64(CardView, { card: c }, c.id)) : /* @__PURE__ */ jsx64("p", { className: "hb-tr-empty", children: "Nothing needs you right now." }) : rows2.length ? rows2.map((r) => /* @__PURE__ */ jsx64(RowView, { row: r, onReopen: reopen }, r.id)) : /* @__PURE__ */ jsx64("p", { className: "hb-tr-empty", children: "When a payment, renewal or delivery mail arrives, it lands here with the reason." }) })
   ] });
 }
 
 // src/blocks/timeline/Timeline.tsx
-import { jsx as jsx64, jsxs as jsxs60 } from "react/jsx-runtime";
+import { jsx as jsx65, jsxs as jsxs61 } from "react/jsx-runtime";
 function Timeline({ title, groups }) {
-  return /* @__PURE__ */ jsxs60("div", { className: "hb-card hb-timeline", children: [
-    title && /* @__PURE__ */ jsx64("div", { className: "hb-card-title", children: title }),
-    groups.map((g, gi) => /* @__PURE__ */ jsxs60("div", { className: "hb-timeline-group", children: [
-      g.label && /* @__PURE__ */ jsx64("span", { className: "hb-chip hb-chip-soft", children: g.label }),
+  return /* @__PURE__ */ jsxs61("div", { className: "hb-card hb-timeline", children: [
+    title && /* @__PURE__ */ jsx65("div", { className: "hb-card-title", children: title }),
+    groups.map((g, gi) => /* @__PURE__ */ jsxs61("div", { className: "hb-timeline-group", children: [
+      g.label && /* @__PURE__ */ jsx65("span", { className: "hb-chip hb-chip-soft", children: g.label }),
       g.items.map((s, k) => {
         const last = k === g.items.length - 1;
-        return /* @__PURE__ */ jsxs60("div", { className: "hb-stop", children: [
-          /* @__PURE__ */ jsx64("span", { className: "hb-stop-time", children: s.time ?? "" }),
-          /* @__PURE__ */ jsxs60("span", { className: "hb-stop-rail", children: [
-            /* @__PURE__ */ jsx64("span", { className: "hb-stop-dot", children: s.icon ? /* @__PURE__ */ jsx64(Icon, { name: s.icon, size: 12, stroke: 2.4 }) : /* @__PURE__ */ jsx64("span", { className: "hb-stop-pip" }) }),
-            !last && /* @__PURE__ */ jsx64("span", { className: "hb-stop-line" })
+        return /* @__PURE__ */ jsxs61("div", { className: "hb-stop", children: [
+          /* @__PURE__ */ jsx65("span", { className: "hb-stop-time", children: s.time ?? "" }),
+          /* @__PURE__ */ jsxs61("span", { className: "hb-stop-rail", children: [
+            /* @__PURE__ */ jsx65("span", { className: "hb-stop-dot", children: s.icon ? /* @__PURE__ */ jsx65(Icon, { name: s.icon, size: 12, stroke: 2.4 }) : /* @__PURE__ */ jsx65("span", { className: "hb-stop-pip" }) }),
+            !last && /* @__PURE__ */ jsx65("span", { className: "hb-stop-line" })
           ] }),
-          /* @__PURE__ */ jsxs60("div", { className: last ? "hb-stop-body" : "hb-stop-body hb-stop-body-gap", children: [
-            /* @__PURE__ */ jsx64("div", { className: "hb-stop-title", children: s.title }),
-            s.place && /* @__PURE__ */ jsxs60("div", { className: "hb-stop-place", children: [
-              /* @__PURE__ */ jsx64(Icon, { name: "pin", size: 12, stroke: 2.2 }),
+          /* @__PURE__ */ jsxs61("div", { className: last ? "hb-stop-body" : "hb-stop-body hb-stop-body-gap", children: [
+            /* @__PURE__ */ jsx65("div", { className: "hb-stop-title", children: s.title }),
+            s.place && /* @__PURE__ */ jsxs61("div", { className: "hb-stop-place", children: [
+              /* @__PURE__ */ jsx65(Icon, { name: "pin", size: 12, stroke: 2.2 }),
               s.place
             ] }),
-            s.note && /* @__PURE__ */ jsx64("div", { className: "hb-stop-note", children: s.note })
+            s.note && /* @__PURE__ */ jsx65("div", { className: "hb-stop-note", children: s.note })
           ] })
         ] }, k);
       })
@@ -11260,70 +11453,70 @@ function Timeline({ title, groups }) {
 }
 
 // src/registry.tsx
-import { jsx as jsx65 } from "react/jsx-runtime";
+import { jsx as jsx66 } from "react/jsx-runtime";
 var REGISTRY = {
-  chart: { read: readChart, Component: ({ block }) => /* @__PURE__ */ jsx65(Chart, { spec: block.spec }) },
-  kpis: { read: readKpis, Component: ({ block }) => /* @__PURE__ */ jsx65(Kpis, { items: block.items }) },
-  source: { read: readSource, Component: ({ block }) => /* @__PURE__ */ jsx65(Source, { ...block }) },
-  timeline: { read: readTimeline, Component: ({ block }) => /* @__PURE__ */ jsx65(Timeline, { ...block }) },
-  images: { read: readImages, Component: ({ block }) => /* @__PURE__ */ jsx65(Images, { block }) },
-  callout: { read: readCallout, Component: ({ block }) => /* @__PURE__ */ jsx65(Callout, { ...block }) },
-  calendar: { read: readCalendar, Component: ({ block }) => /* @__PURE__ */ jsx65(Calendar, { ...block }) },
-  upnext: { read: readUpNext, Component: ({ block }) => /* @__PURE__ */ jsx65(UpNext, { ...block }) },
-  weather: { read: readWeather, Component: ({ block }) => /* @__PURE__ */ jsx65(Weather, { ...block }) },
-  widget: { read: readWidget, Component: ({ block }) => /* @__PURE__ */ jsx65(Widget, { block }) },
-  briefing: { read: readBriefing, Component: ({ block }) => /* @__PURE__ */ jsx65(Briefing, { ...block }) },
-  tracker: { read: readTracker, Component: ({ block }) => /* @__PURE__ */ jsx65(Tracker, { ...block }) },
-  prepared: { read: readPrepared, Component: ({ block }) => /* @__PURE__ */ jsx65(Prepared, { ...block }) },
-  table: { read: readTable, Component: ({ block }) => /* @__PURE__ */ jsx65(Table, { ...block }) },
-  list: { read: readList2, Component: ({ block }) => /* @__PURE__ */ jsx65(List, { ...block }) },
-  progress: { read: readProgress, Component: ({ block }) => /* @__PURE__ */ jsx65(Progress, { ...block }) },
-  phases: { read: readPhases, Component: ({ block }) => /* @__PURE__ */ jsx65(Phases, { ...block }) },
-  streak: { read: readStreak, Component: ({ block }) => /* @__PURE__ */ jsx65(Streak, { ...block }) },
-  heatmap: { read: readHeatmap, Component: ({ block }) => /* @__PURE__ */ jsx65(Heatmap, { ...block }) },
-  flip: { read: readFlip, Component: ({ block }) => /* @__PURE__ */ jsx65(Flip, { ...block }) },
-  flow: { read: readFlow, Component: ({ block }) => /* @__PURE__ */ jsx65(Flow, { ...block }) },
-  steps: { read: readSteps, Component: ({ block }) => /* @__PURE__ */ jsx65(Steps, { ...block }) },
-  layers: { read: readLayers, Component: ({ block }) => /* @__PURE__ */ jsx65(Layers, { ...block }) },
-  heading: { read: readHeading, Component: ({ block }) => /* @__PURE__ */ jsx65(Heading, { text: block.text }) },
-  text: { read: readText, Component: ({ block }) => /* @__PURE__ */ jsx65(Text, { text: block.text }) },
-  stat: { read: readStat, Component: ({ block }) => /* @__PURE__ */ jsx65(KpiCard, { item: block }) },
-  divider: { read: readDivider, Component: () => /* @__PURE__ */ jsx65(Divider, {}) },
-  badge: { read: readBadge, Component: ({ block }) => /* @__PURE__ */ jsx65(Badge, { ...block }) },
-  link: { read: readLink, Component: ({ block }) => /* @__PURE__ */ jsx65(LinkLine, { ...block }) },
-  image: { read: readImage, Component: ({ block }) => /* @__PURE__ */ jsx65(Picture, { ...block }) },
-  bar: { read: readBar, Component: ({ block }) => /* @__PURE__ */ jsx65(Bar, { ...block }) },
-  actions: { read: readActions, Component: ({ block }) => /* @__PURE__ */ jsx65(Actions, { items: block.items }) },
-  button: { read: readButton, Component: ({ block }) => /* @__PURE__ */ jsx65(Button, { ...block }) },
-  tiles: { read: readTiles, Component: ({ block }) => /* @__PURE__ */ jsx65(Tiles, { items: block.items }) },
-  cards: { read: readCards, Component: ({ block }) => /* @__PURE__ */ jsx65(Cards, { ...block }) },
-  tasks: { read: readTasks, Component: ({ block }) => /* @__PURE__ */ jsx65(Tasks, { ...block }) },
-  result: { read: readResult, Component: ({ block }) => /* @__PURE__ */ jsx65(Result2, { ...block }) },
-  suggestions: { read: readSuggestions, Component: ({ block }) => /* @__PURE__ */ jsx65(Suggestions, { ...block }) },
-  checklist: { read: readChecklist, Component: ({ block }) => /* @__PURE__ */ jsx65(Checklist, { ...block }) },
-  calculator: { read: readCalculator, Component: ({ block }) => /* @__PURE__ */ jsx65(Calculator, { ...block }) },
-  simulate: { read: readSimulate, Component: ({ block }) => /* @__PURE__ */ jsx65(Simulate, { ...block }) },
-  form: { read: readForm, Component: ({ block }) => /* @__PURE__ */ jsx65(Form, { ...block }) },
-  row: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Row2, { kinds: block.children.map((c) => c.type), children: draw(block.children) }) },
-  section: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Section, { title: block.title, collapsed: block.collapsed, children: draw(block.children) }) },
-  grid: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Grid, { children: draw(block.children) }) },
-  columns: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Columns, { children: draw(block.children) }) },
-  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx65(Tabs, { rail: block.style === "rail", labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
+  chart: { read: readChart, Component: ({ block }) => /* @__PURE__ */ jsx66(Chart, { spec: block.spec }) },
+  kpis: { read: readKpis, Component: ({ block }) => /* @__PURE__ */ jsx66(Kpis, { items: block.items }) },
+  source: { read: readSource, Component: ({ block }) => /* @__PURE__ */ jsx66(Source, { ...block }) },
+  timeline: { read: readTimeline, Component: ({ block }) => /* @__PURE__ */ jsx66(Timeline, { ...block }) },
+  images: { read: readImages, Component: ({ block }) => /* @__PURE__ */ jsx66(Images, { block }) },
+  callout: { read: readCallout, Component: ({ block }) => /* @__PURE__ */ jsx66(Callout, { ...block }) },
+  calendar: { read: readCalendar, Component: ({ block }) => /* @__PURE__ */ jsx66(Calendar, { ...block }) },
+  upnext: { read: readUpNext, Component: ({ block }) => /* @__PURE__ */ jsx66(UpNext, { ...block }) },
+  weather: { read: readWeather, Component: ({ block }) => /* @__PURE__ */ jsx66(Weather, { ...block }) },
+  widget: { read: readWidget, Component: ({ block }) => /* @__PURE__ */ jsx66(Widget, { block }) },
+  briefing: { read: readBriefing, Component: ({ block }) => /* @__PURE__ */ jsx66(Briefing, { ...block }) },
+  tracker: { read: readTracker, Component: ({ block }) => /* @__PURE__ */ jsx66(Tracker, { ...block }) },
+  prepared: { read: readPrepared, Component: ({ block }) => /* @__PURE__ */ jsx66(Prepared, { ...block }) },
+  table: { read: readTable, Component: ({ block }) => /* @__PURE__ */ jsx66(Table, { ...block }) },
+  list: { read: readList2, Component: ({ block }) => /* @__PURE__ */ jsx66(List, { ...block }) },
+  progress: { read: readProgress, Component: ({ block }) => /* @__PURE__ */ jsx66(Progress, { ...block }) },
+  phases: { read: readPhases, Component: ({ block }) => /* @__PURE__ */ jsx66(Phases, { ...block }) },
+  streak: { read: readStreak, Component: ({ block }) => /* @__PURE__ */ jsx66(Streak, { ...block }) },
+  heatmap: { read: readHeatmap, Component: ({ block }) => /* @__PURE__ */ jsx66(Heatmap, { ...block }) },
+  flip: { read: readFlip, Component: ({ block }) => /* @__PURE__ */ jsx66(Flip, { ...block }) },
+  flow: { read: readFlow, Component: ({ block }) => /* @__PURE__ */ jsx66(Flow, { ...block }) },
+  steps: { read: readSteps, Component: ({ block }) => /* @__PURE__ */ jsx66(Steps, { ...block }) },
+  layers: { read: readLayers, Component: ({ block }) => /* @__PURE__ */ jsx66(Layers, { ...block }) },
+  heading: { read: readHeading, Component: ({ block }) => /* @__PURE__ */ jsx66(Heading, { text: block.text }) },
+  text: { read: readText, Component: ({ block }) => /* @__PURE__ */ jsx66(Text, { text: block.text }) },
+  stat: { read: readStat, Component: ({ block }) => /* @__PURE__ */ jsx66(KpiCard, { item: block }) },
+  divider: { read: readDivider, Component: () => /* @__PURE__ */ jsx66(Divider, {}) },
+  badge: { read: readBadge, Component: ({ block }) => /* @__PURE__ */ jsx66(Badge, { ...block }) },
+  link: { read: readLink, Component: ({ block }) => /* @__PURE__ */ jsx66(LinkLine, { ...block }) },
+  image: { read: readImage, Component: ({ block }) => /* @__PURE__ */ jsx66(Picture, { ...block }) },
+  bar: { read: readBar, Component: ({ block }) => /* @__PURE__ */ jsx66(Bar, { ...block }) },
+  actions: { read: readActions, Component: ({ block }) => /* @__PURE__ */ jsx66(Actions, { items: block.items }) },
+  button: { read: readButton, Component: ({ block }) => /* @__PURE__ */ jsx66(Button, { ...block }) },
+  tiles: { read: readTiles, Component: ({ block }) => /* @__PURE__ */ jsx66(Tiles, { items: block.items }) },
+  cards: { read: readCards, Component: ({ block }) => /* @__PURE__ */ jsx66(Cards, { ...block }) },
+  tasks: { read: readTasks, Component: ({ block }) => /* @__PURE__ */ jsx66(Tasks, { ...block }) },
+  result: { read: readResult, Component: ({ block }) => /* @__PURE__ */ jsx66(Result2, { ...block }) },
+  suggestions: { read: readSuggestions, Component: ({ block }) => /* @__PURE__ */ jsx66(Suggestions, { ...block }) },
+  checklist: { read: readChecklist, Component: ({ block }) => /* @__PURE__ */ jsx66(Checklist, { ...block }) },
+  calculator: { read: readCalculator, Component: ({ block }) => /* @__PURE__ */ jsx66(Calculator, { ...block }) },
+  simulate: { read: readSimulate, Component: ({ block }) => /* @__PURE__ */ jsx66(Simulate, { ...block }) },
+  form: { read: readForm, Component: ({ block }) => /* @__PURE__ */ jsx66(Form, { ...block }) },
+  row: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx66(Row2, { kinds: block.children.map((c) => c.type), children: draw(block.children) }) },
+  section: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx66(Section, { title: block.title, collapsed: block.collapsed, children: draw(block.children) }) },
+  grid: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx66(Grid, { children: draw(block.children) }) },
+  columns: { read: readContainer, Component: ({ block, draw }) => /* @__PURE__ */ jsx66(Columns, { children: draw(block.children) }) },
+  tabs: { read: readTabs, Component: ({ block, draw }) => /* @__PURE__ */ jsx66(Tabs, { rail: block.style === "rail", labels: block.tabs.map((t) => t.label), badges: block.tabs.map((t) => t.badge), panel: (i) => draw(block.tabs[i].children) }) }
 };
 
 // src/core/FollowUps.tsx
-import { useContext as useContext17, useRef as useRef20, useState as useState29 } from "react";
-import { jsx as jsx66, jsxs as jsxs61 } from "react/jsx-runtime";
+import { useContext as useContext18, useRef as useRef20, useState as useState30 } from "react";
+import { jsx as jsx67, jsxs as jsxs62 } from "react/jsx-runtime";
 var PENDING_WORD = "Pending\u2026";
 function FollowUps({ items, place: place2 }) {
-  const { send } = useContext17(BlockActions);
-  const [said, setSaid] = useState29(null);
+  const { send } = useContext18(BlockActions);
+  const [said, setSaid] = useState30(null);
   const taps = useRef20(0);
   const cls = ["hb-followups"];
   if (place2 === "center") cls.push("hb-followups-center");
   if (place2 === "right") cls.push("hb-followups-right");
-  return /* @__PURE__ */ jsxs61("div", { className: cls.join(" "), children: [
-    items.map((f, i) => /* @__PURE__ */ jsxs61(
+  return /* @__PURE__ */ jsxs62("div", { className: cls.join(" "), children: [
+    items.map((f, i) => /* @__PURE__ */ jsxs62(
       "button",
       {
         type: "button",
@@ -11337,13 +11530,13 @@ function FollowUps({ items, place: place2 }) {
           });
         },
         children: [
-          /* @__PURE__ */ jsx66(Icon, { name: "spark", size: 14, stroke: 2.2 }),
-          /* @__PURE__ */ jsx66("span", { className: "hb-followup-label", children: f.label })
+          /* @__PURE__ */ jsx67(Icon, { name: "spark", size: 14, stroke: 2.2 }),
+          /* @__PURE__ */ jsx67("span", { className: "hb-followup-label", children: f.label })
         ]
       },
       i
     )),
-    /* @__PURE__ */ jsx66("span", { className: "hb-followups-said", role: "status", "aria-live": "polite", children: said === "pending" ? PENDING_WORD : said ? SENT_WORDS[said] : "" })
+    /* @__PURE__ */ jsx67("span", { className: "hb-followups-said", role: "status", "aria-live": "polite", children: said === "pending" ? PENDING_WORD : said ? SENT_WORDS[said] : "" })
   ] });
 }
 
@@ -11517,7 +11710,7 @@ function readOne(raw, here, depth) {
 }
 
 // src/core/Blocks.tsx
-import { jsx as jsx67, jsxs as jsxs62 } from "react/jsx-runtime";
+import { jsx as jsx68, jsxs as jsxs63 } from "react/jsx-runtime";
 var AlignScope = createContext5({ board: void 0, text: void 0 });
 var motionPref = (word) => word === "reduced" ? "reduced" : "full";
 var TEXT_BEARING = /* @__PURE__ */ new Set(["heading", "text", "stat", "callout"]);
@@ -11525,7 +11718,7 @@ function BlockView({ block }) {
   const entry2 = REGISTRY[block.type];
   if (!entry2) return null;
   const { Component } = entry2;
-  return /* @__PURE__ */ jsx67(Contained, { block, children: /* @__PURE__ */ jsx67(Component, { block, draw: drawAll }) });
+  return /* @__PURE__ */ jsx68(Contained, { block, children: /* @__PURE__ */ jsx68(Component, { block, draw: drawAll }) });
 }
 var Contained = class extends ReactComponent {
   state = { failed: false };
@@ -11537,7 +11730,7 @@ var Contained = class extends ReactComponent {
   }
   render() {
     if (!this.state.failed) return this.props.children;
-    return /* @__PURE__ */ jsx67("p", { className: "hb-block-failed", role: "note", children: "This part couldn't be drawn." });
+    return /* @__PURE__ */ jsx68("p", { className: "hb-block-failed", role: "note", children: "This part couldn't be drawn." });
   }
 };
 function blockKey(b, i, carried2) {
@@ -11555,9 +11748,9 @@ function blockKey(b, i, carried2) {
   return i;
 }
 function Slotted({ block, flat }) {
-  const parent = useContext18(BlockSlot);
+  const parent = useContext19(BlockSlot);
   const slot = parent === null ? flat : `${parent}/${flat}`;
-  return /* @__PURE__ */ jsx67(BlockSlot.Provider, { value: slot, children: /* @__PURE__ */ jsx67(Placed, { block }) });
+  return /* @__PURE__ */ jsx68(BlockSlot.Provider, { value: slot, children: /* @__PURE__ */ jsx68(Placed, { block }) });
 }
 function drawAll(blocks) {
   const seen = /* @__PURE__ */ new Map();
@@ -11566,24 +11759,24 @@ function drawAll(blocks) {
     const id = identityOf(b);
     const occ = seen.get(id) ?? 0;
     seen.set(id, occ + 1);
-    return /* @__PURE__ */ jsx67(Slotted, { block: b, flat: `${id}:${occ}` }, blockKey(b, i, carried2));
+    return /* @__PURE__ */ jsx68(Slotted, { block: b, flat: `${id}:${occ}` }, blockKey(b, i, carried2));
   });
 }
 function Placed({ block }) {
-  const { board, text } = useContext18(AlignScope);
+  const { board, text } = useContext19(AlignScope);
   const at2 = alignOf(block) ?? board ?? "left";
   const ta = TEXT_BEARING.has(block.type) ? textAlignOf(block) ?? text ?? "left" : "left";
   const cls = ["hb-place"];
   if (at2 !== "left") cls.push(`hb-place-${at2}`);
   if (ta !== "left") cls.push(`hb-ta-${ta}`);
   if (at2 === "left" && ta === "left") cls.push("hb-bare");
-  return /* @__PURE__ */ jsx67(
+  return /* @__PURE__ */ jsx68(
     "div",
     {
       className: cls.join(" "),
       ...at2 !== "left" ? { "data-align": at2 } : {},
       ...ta !== "left" ? { "data-text-align": ta } : {},
-      children: /* @__PURE__ */ jsx67(BlockView, { block })
+      children: /* @__PURE__ */ jsx68(BlockView, { block })
     }
   );
 }
@@ -11605,10 +11798,10 @@ function Blocks({
   if (boardDensity === "compact") look["data-density"] = "compact";
   if (boardPalette === "cool" || boardPalette === "warm") look["data-palette"] = boardPalette;
   if (boardMotion === "reduced") look["data-motion"] = "reduced";
-  return /* @__PURE__ */ jsx67(AlignScope.Provider, { value: { board: boardAlign, text: boardTextAlign }, children: /* @__PURE__ */ jsx67(MotionScope.Provider, { value: motionPref(boardMotion), children: /* @__PURE__ */ jsxs62("div", { className: "hb-blocks", ...look, children: [
-    /* @__PURE__ */ jsx67(FlowLightBoard, { children: slotList2(drawAll(prov.list)) }),
-    !!boardFollowUps?.length && /* @__PURE__ */ jsx67(FollowUps, { items: boardFollowUps, place: boardAlign }),
-    (prov.declared || parts2.length > 0 || live === true) && /* @__PURE__ */ jsx67(ProvenanceFooter, { parts: parts2, prov, live })
+  return /* @__PURE__ */ jsx68(AlignScope.Provider, { value: { board: boardAlign, text: boardTextAlign }, children: /* @__PURE__ */ jsx68(MotionScope.Provider, { value: motionPref(boardMotion), children: /* @__PURE__ */ jsxs63("div", { className: "hb-blocks", ...look, children: [
+    /* @__PURE__ */ jsx68(FlowLightBoard, { children: slotList2(drawAll(prov.list)) }),
+    !!boardFollowUps?.length && /* @__PURE__ */ jsx68(FollowUps, { items: boardFollowUps, place: boardAlign }),
+    (prov.declared || parts2.length > 0 || live === true) && /* @__PURE__ */ jsx68(ProvenanceFooter, { parts: parts2, prov, live })
   ] }) }) });
 }
 function showsSourceBlock(blocks) {
@@ -11642,30 +11835,30 @@ function ProvenanceFooter({ parts: parts2, prov, live }) {
   const nodes = [];
   const join = (key, node) => {
     if (nodes.length) {
-      nodes.push(/* @__PURE__ */ jsx67("span", { className: "hb-provenance-dot", "aria-hidden": "true", children: "\xB7" }, `${key}-dot`));
+      nodes.push(/* @__PURE__ */ jsx68("span", { className: "hb-provenance-dot", "aria-hidden": "true", children: "\xB7" }, `${key}-dot`));
     }
-    nodes.push(/* @__PURE__ */ jsx67(Fragment22, { children: node }, key));
+    nodes.push(/* @__PURE__ */ jsx68(Fragment22, { children: node }, key));
   };
   if (prov.declared) {
-    for (const [i, s] of prov.chartSources.entries()) join(`chart-${i}`, /* @__PURE__ */ jsx67("span", { className: "hb-provenance-source", children: s }));
-    if (prov.asOf) join("as_of", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-time", children: prov.asOf }));
+    for (const [i, s] of prov.chartSources.entries()) join(`chart-${i}`, /* @__PURE__ */ jsx68("span", { className: "hb-provenance-source", children: s }));
+    if (prov.asOf) join("as_of", /* @__PURE__ */ jsx68("span", { className: "hb-provenance-time", children: prov.asOf }));
   }
   for (const [i, word] of parts2.entries()) {
     if (i >= PROVENANCE_PARTS) {
-      join("more", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-more", children: "\u2026" }));
+      join("more", /* @__PURE__ */ jsx68("span", { className: "hb-provenance-more", children: "\u2026" }));
       break;
     }
-    join(`part-${i}`, /* @__PURE__ */ jsx67("span", { className: IS_DATE.test(word) ? "hb-provenance-time" : "hb-provenance-source", children: word }));
+    join(`part-${i}`, /* @__PURE__ */ jsx68("span", { className: IS_DATE.test(word) ? "hb-provenance-time" : "hb-provenance-source", children: word }));
   }
   if (live === true || prov.live === true) {
-    join("live", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-badge", "data-live": "live", children: "Live" }));
+    join("live", /* @__PURE__ */ jsx68("span", { className: "hb-provenance-badge", "data-live": "live", children: "Live" }));
   } else if (prov.live === false) {
-    join("snapshot", /* @__PURE__ */ jsx67("span", { className: "hb-provenance-badge", "data-live": "snapshot", children: "Snapshot" }));
+    join("snapshot", /* @__PURE__ */ jsx68("span", { className: "hb-provenance-badge", "data-live": "snapshot", children: "Snapshot" }));
   }
-  if (!prov.declared) return /* @__PURE__ */ jsx67("div", { className: "hb-provenance", children: nodes });
-  return /* @__PURE__ */ jsxs62("div", { className: "hb-provenance", children: [
-    prov.source && /* @__PURE__ */ jsx67(Placed, { block: prov.source }),
-    /* @__PURE__ */ jsx67("div", { className: "hb-provenance-line", children: nodes })
+  if (!prov.declared) return /* @__PURE__ */ jsx68("div", { className: "hb-provenance", children: nodes });
+  return /* @__PURE__ */ jsxs63("div", { className: "hb-provenance", children: [
+    prov.source && /* @__PURE__ */ jsx68(Placed, { block: prov.source }),
+    /* @__PURE__ */ jsx68("div", { className: "hb-provenance-line", children: nodes })
   ] });
 }
 
@@ -11755,21 +11948,21 @@ function subscribe(id, cb) {
 }
 
 // src/core/LivingBoards.tsx
-import { useContext as useContext19, useEffect as useEffect10, useState as useState30 } from "react";
-import { jsx as jsx68, jsxs as jsxs63 } from "react/jsx-runtime";
+import { useContext as useContext20, useEffect as useEffect10, useState as useState31 } from "react";
+import { jsx as jsx69, jsxs as jsxs64 } from "react/jsx-runtime";
 var HISTORY_SHOWN = 4;
 function LiveRow({ id, version: version2, updatedAt, links, viewing, onShow, canReach }) {
   const older = version2 != null ? Array.from({ length: Math.min(version2 - 1, HISTORY_SHOWN) }, (_, i) => version2 - 1 - i) : [];
-  return /* @__PURE__ */ jsxs63("div", { className: "hb-live", "data-board": id, children: [
-    /* @__PURE__ */ jsxs63("div", { className: "hb-live-line", children: [
-      /* @__PURE__ */ jsx68("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
-      version2 != null && /* @__PURE__ */ jsx68("span", { className: "hb-live-version", children: viewing === null ? `v${version2}` : `viewing v${viewing}` }),
-      updatedAt && viewing === null && /* @__PURE__ */ jsx68("span", { className: "hb-live-when", children: updatedAt.slice(0, 10) }),
-      /* @__PURE__ */ jsxs63("code", { className: "hb-live-addr", children: [
+  return /* @__PURE__ */ jsxs64("div", { className: "hb-live", "data-board": id, children: [
+    /* @__PURE__ */ jsxs64("div", { className: "hb-live-line", children: [
+      /* @__PURE__ */ jsx69("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
+      version2 != null && /* @__PURE__ */ jsx69("span", { className: "hb-live-version", children: viewing === null ? `v${version2}` : `viewing v${viewing}` }),
+      updatedAt && viewing === null && /* @__PURE__ */ jsx69("span", { className: "hb-live-when", children: updatedAt.slice(0, 10) }),
+      /* @__PURE__ */ jsxs64("code", { className: "hb-live-addr", children: [
         "#",
         id
       ] }),
-      canReach && older.map((n) => /* @__PURE__ */ jsxs63(
+      canReach && older.map((n) => /* @__PURE__ */ jsxs64(
         "button",
         {
           type: "button",
@@ -11784,18 +11977,18 @@ function LiveRow({ id, version: version2, updatedAt, links, viewing, onShow, can
         },
         n
       )),
-      viewing !== null && /* @__PURE__ */ jsx68("button", { type: "button", className: "hb-live-back", onClick: () => onShow(null), children: "current" })
+      viewing !== null && /* @__PURE__ */ jsx69("button", { type: "button", className: "hb-live-back", onClick: () => onShow(null), children: "current" })
     ] }),
-    !!links?.length && /* @__PURE__ */ jsxs63("div", { className: "hb-links", children: [
-      /* @__PURE__ */ jsx68("span", { className: "hb-links-label", children: "linked across time \xB7 AI-suggested" }),
-      links.map((l) => /* @__PURE__ */ jsx68(LinkChip, { link: l }, l.id))
+    !!links?.length && /* @__PURE__ */ jsxs64("div", { className: "hb-links", children: [
+      /* @__PURE__ */ jsx69("span", { className: "hb-links-label", children: "linked across time \xB7 AI-suggested" }),
+      links.map((l) => /* @__PURE__ */ jsx69(LinkChip, { link: l }, l.id))
     ] })
   ] });
 }
 function LinkChip({ link }) {
-  const [open, setOpen] = useState30(false);
-  return /* @__PURE__ */ jsxs63("div", { className: "hb-link", children: [
-    /* @__PURE__ */ jsx68(
+  const [open, setOpen] = useState31(false);
+  return /* @__PURE__ */ jsxs64("div", { className: "hb-link", children: [
+    /* @__PURE__ */ jsx69(
       "button",
       {
         type: "button",
@@ -11806,13 +11999,13 @@ function LinkChip({ link }) {
         children: link.note ?? `#${link.id}`
       }
     ),
-    open && /* @__PURE__ */ jsx68(LinkedBoard, { link })
+    open && /* @__PURE__ */ jsx69(LinkedBoard, { link })
   ] });
 }
 function LinkedBoard({ link }) {
-  const actions = useContext19(BlockActions);
+  const actions = useContext20(BlockActions);
   const rest = actions.rest;
-  const [board, setBoard] = useState30("loading");
+  const [board, setBoard] = useState31("loading");
   useEffect10(() => {
     if (!rest) {
       setBoard(null);
@@ -11831,41 +12024,41 @@ function LinkedBoard({ link }) {
     };
   }, [link.id, rest]);
   if (board === "loading") {
-    return /* @__PURE__ */ jsxs63("div", { className: "hb-linked hb-linked-loading", children: [
+    return /* @__PURE__ */ jsxs64("div", { className: "hb-linked hb-linked-loading", children: [
       "Fetching #",
       link.id,
       " from the store\u2026"
     ] });
   }
   if (!board) {
-    return /* @__PURE__ */ jsxs63("div", { className: "hb-linked hb-linked-gone", children: [
+    return /* @__PURE__ */ jsxs64("div", { className: "hb-linked hb-linked-gone", children: [
       "#",
       link.id,
       " is not a board on this machine."
     ] });
   }
-  return /* @__PURE__ */ jsxs63("div", { className: "hb-linked", "data-linked": link.id, children: [
-    /* @__PURE__ */ jsxs63("div", { className: "hb-linked-head", children: [
-      /* @__PURE__ */ jsx68("span", { "aria-hidden": "true", children: "\u25C8" }),
-      /* @__PURE__ */ jsx68("span", { children: link.note ? link.note : "linked board" }),
-      /* @__PURE__ */ jsxs63("code", { children: [
+  return /* @__PURE__ */ jsxs64("div", { className: "hb-linked", "data-linked": link.id, children: [
+    /* @__PURE__ */ jsxs64("div", { className: "hb-linked-head", children: [
+      /* @__PURE__ */ jsx69("span", { "aria-hidden": "true", children: "\u25C8" }),
+      /* @__PURE__ */ jsx69("span", { children: link.note ? link.note : "linked board" }),
+      /* @__PURE__ */ jsxs64("code", { children: [
         "#",
         link.id
       ] })
     ] }),
-    /* @__PURE__ */ jsx68(BlockActions.Provider, { value: { ...actions, blockId: link.id }, children: /* @__PURE__ */ jsx68(Blocks, { blocks: board }) })
+    /* @__PURE__ */ jsx69(BlockActions.Provider, { value: { ...actions, blockId: link.id }, children: /* @__PURE__ */ jsx69(Blocks, { blocks: board }) })
   ] });
 }
 function LivePointer({ id, address }) {
   const meta = getMeta(address);
-  return /* @__PURE__ */ jsxs63("div", { className: "hb-tag hb-live-pointer", "data-pointer": id, children: [
-    /* @__PURE__ */ jsx68("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
-    /* @__PURE__ */ jsxs63("span", { children: [
+  return /* @__PURE__ */ jsxs64("div", { className: "hb-tag hb-live-pointer", "data-pointer": id, children: [
+    /* @__PURE__ */ jsx69("span", { className: "hb-live-mark", "aria-hidden": "true", children: "\u21BB" }),
+    /* @__PURE__ */ jsxs64("span", { children: [
       "The same live board",
       meta.version ? ` \xB7 v${meta.version}` : "",
       " \u2014 its live view is where its first tag stands above."
     ] }),
-    /* @__PURE__ */ jsxs63("code", { className: "hb-live-addr", children: [
+    /* @__PURE__ */ jsxs64("code", { className: "hb-live-addr", children: [
       "#",
       id
     ] })
@@ -11873,42 +12066,12 @@ function LivePointer({ id, address }) {
 }
 
 // src/host/LibraryChrome.tsx
-import { useCallback as useCallback2, useContext as useContext20, useEffect as useEffect11, useRef as useRef21, useState as useState31 } from "react";
-
-// src/host/tabbable.ts
-function tabbableIn(root) {
-  const laidOut = root.getClientRects().length > 0;
-  return [...root.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")].filter(
-    (el) => el.tabIndex >= 0 && el.getAttribute("type") !== "hidden" && el.disabled !== true && !el.closest("fieldset[disabled]") && !el.closest("[hidden]") && (!laidOut || el.getClientRects().length > 0 && getComputedStyle(el).visibility === "visible")
-  );
-}
-function dialogKeys(root, layer, onEscape) {
-  return (e) => {
-    if (e.key === "Escape") {
-      if (!isTopLayer(layer)) return;
-      e.stopImmediatePropagation();
-      onEscape();
-      return;
-    }
-    if (e.key !== "Tab") return;
-    if (!isTopLayer(layer)) return;
-    const items = tabbableIn(root);
-    if (!items.length) return;
-    e.preventDefault();
-    const active = document.activeElement;
-    const at2 = active === null ? -1 : items.indexOf(active);
-    const step = e.shiftKey ? -1 : 1;
-    const next = at2 === -1 ? e.shiftKey ? items.length - 1 : 0 : (at2 + step + items.length) % items.length;
-    items[next].focus();
-  };
-}
-
-// src/host/LibraryChrome.tsx
-import { Fragment as Fragment23, jsx as jsx69, jsxs as jsxs64 } from "react/jsx-runtime";
+import { useCallback as useCallback2, useContext as useContext21, useEffect as useEffect11, useRef as useRef21, useState as useState32 } from "react";
+import { Fragment as Fragment23, jsx as jsx70, jsxs as jsxs65 } from "react/jsx-runtime";
 var ID_PATTERN = /^[0-9a-f]{8}$/;
 function LibraryEntry() {
   const library = useLibraryChrome({ standalone: true, drawn: false, expanded: false });
-  return /* @__PURE__ */ jsxs64(Fragment23, { children: [
+  return /* @__PURE__ */ jsxs65(Fragment23, { children: [
     library.controls,
     library.dialog
   ] });
@@ -11934,19 +12097,19 @@ function rows(data) {
   }));
 }
 function useLibraryChrome(args) {
-  const actions = useContext20(BlockActions);
+  const actions = useContext21(BlockActions);
   const rest = actions.rest;
   const valid = typeof args.id === "string" && ID_PATTERN.test(args.id);
-  const [entries2, setEntries] = useState31(null);
-  const [pinned, setPinned] = useState31(false);
-  const [said, setSaid] = useState31(null);
-  const [open, setOpen] = useState31(false);
-  const [view, setView] = useState31({ kind: "list" });
-  const [opened, setOpened] = useState31(null);
-  const [openedSaid, setOpenedSaid] = useState31(null);
-  const [editing, setEditing] = useState31(null);
-  const [draft, setDraft] = useState31("");
-  const [attached, setAttached] = useState31(null);
+  const [entries2, setEntries] = useState32(null);
+  const [pinned, setPinned] = useState32(false);
+  const [said, setSaid] = useState32(null);
+  const [open, setOpen] = useState32(false);
+  const [view, setView] = useState32({ kind: "list" });
+  const [opened, setOpened] = useState32(null);
+  const [openedSaid, setOpenedSaid] = useState32(null);
+  const [editing, setEditing] = useState32(null);
+  const [draft, setDraft] = useState32("");
+  const [attached, setAttached] = useState32(null);
   const pinRef = useRef21(null);
   const askedOnce = useRef21(false);
   const libRef = useRef21(null);
@@ -12062,7 +12225,7 @@ function useLibraryChrome(args) {
     };
   }, [open, view.kind]);
   if (!valid && !args.standalone) return { controls: null, dialog: null };
-  const libButton = /* @__PURE__ */ jsxs64(
+  const libButton = /* @__PURE__ */ jsxs65(
     "button",
     {
       ref: libRef,
@@ -12073,21 +12236,21 @@ function useLibraryChrome(args) {
       "aria-disabled": !rest,
       onClick: openLibrary,
       children: [
-        /* @__PURE__ */ jsx69(IconShelf, {}),
-        args.standalone && /* @__PURE__ */ jsx69("span", { className: "hb-lib-entry-label", children: "Library" })
+        /* @__PURE__ */ jsx70(IconShelf, {}),
+        args.standalone && /* @__PURE__ */ jsx70("span", { className: "hb-lib-entry-label", children: "Library" })
       ]
     }
   );
-  const saidWord = said !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-said", role: "status", "aria-live": "polite", children: said });
+  const saidWord = said !== null && /* @__PURE__ */ jsx70("div", { className: "hb-library-said", role: "status", "aria-live": "polite", children: said });
   const controls = args.expanded ? null : args.standalone ? (
     // The new-chat entry is always visible and in flow: a quiet pill standing where the empty chat
     // invites the first move — not a hover-revealed corner over a board that is not here.
-    /* @__PURE__ */ jsxs64("span", { className: "hb-library-entry", children: [
+    /* @__PURE__ */ jsxs65("span", { className: "hb-library-entry", children: [
       libButton,
       saidWord
     ] })
-  ) : /* @__PURE__ */ jsxs64(Fragment23, { children: [
-    /* @__PURE__ */ jsx69(
+  ) : /* @__PURE__ */ jsxs65(Fragment23, { children: [
+    /* @__PURE__ */ jsx70(
       "button",
       {
         ref: pinRef,
@@ -12098,7 +12261,7 @@ function useLibraryChrome(args) {
         "aria-disabled": !rest,
         title: rest ? void 0 : "Nothing to save here",
         onClick: togglePin,
-        children: /* @__PURE__ */ jsx69(IconPin, { filled: pinned })
+        children: /* @__PURE__ */ jsx70(IconPin, { filled: pinned })
       }
     ),
     libButton,
@@ -12115,8 +12278,8 @@ function useLibraryChrome(args) {
   const unfiled = shelf.filter((e) => !e.folder);
   if (unfiled.length) groups.push({ head: "Unfiled", items: unfiled });
   const row = (e) => {
-    const editor = editing && editing.id === e.id && /* @__PURE__ */ jsxs64("span", { className: "hb-library-edit", children: [
-      /* @__PURE__ */ jsx69(
+    const editor = editing && editing.id === e.id && /* @__PURE__ */ jsxs65("span", { className: "hb-library-edit", children: [
+      /* @__PURE__ */ jsx70(
         "input",
         {
           type: "text",
@@ -12135,14 +12298,14 @@ function useLibraryChrome(args) {
           }
         }
       ),
-      /* @__PURE__ */ jsx69("button", { type: "button", onClick: () => {
+      /* @__PURE__ */ jsx70("button", { type: "button", onClick: () => {
         putWords(e.id, { [editing.field]: draft });
         setEditing(null);
       }, children: "Save" }),
-      /* @__PURE__ */ jsx69("button", { type: "button", onClick: () => setEditing(null), children: "Cancel" })
+      /* @__PURE__ */ jsx70("button", { type: "button", onClick: () => setEditing(null), children: "Cancel" })
     ] });
-    return /* @__PURE__ */ jsxs64("div", { className: "hb-library-row", "data-board": e.id, children: [
-      /* @__PURE__ */ jsxs64(
+    return /* @__PURE__ */ jsxs65("div", { className: "hb-library-row", "data-board": e.id, children: [
+      /* @__PURE__ */ jsxs65(
         "button",
         {
           type: "button",
@@ -12151,14 +12314,14 @@ function useLibraryChrome(args) {
           disabled: !e.exists,
           title: e.exists ? "Reopen this saved board" : "This board is not on this machine",
           children: [
-            /* @__PURE__ */ jsx69("span", { className: "hb-library-name", children: e.title || "Board" }),
-            !e.exists && /* @__PURE__ */ jsx69("span", { className: "hb-library-missing", children: " \u2014 not on this machine" }),
-            e.id === args.id && /* @__PURE__ */ jsx69("span", { className: "hb-library-here", children: " \u2014 this board" })
+            /* @__PURE__ */ jsx70("span", { className: "hb-library-name", children: e.title || "Board" }),
+            !e.exists && /* @__PURE__ */ jsx70("span", { className: "hb-library-missing", children: " \u2014 not on this machine" }),
+            e.id === args.id && /* @__PURE__ */ jsx70("span", { className: "hb-library-here", children: " \u2014 this board" })
           ]
         }
       ),
-      /* @__PURE__ */ jsxs64("span", { className: "hb-library-tools", children: [
-        /* @__PURE__ */ jsx69(
+      /* @__PURE__ */ jsxs65("span", { className: "hb-library-tools", children: [
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12168,7 +12331,7 @@ function useLibraryChrome(args) {
             children: "\u2605"
           }
         ),
-        /* @__PURE__ */ jsx69(
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12180,7 +12343,7 @@ function useLibraryChrome(args) {
             children: "Rename"
           }
         ),
-        /* @__PURE__ */ jsx69(
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12192,7 +12355,7 @@ function useLibraryChrome(args) {
             children: "Folder"
           }
         ),
-        /* @__PURE__ */ jsx69(
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12202,7 +12365,7 @@ function useLibraryChrome(args) {
             children: "Add to chat"
           }
         ),
-        /* @__PURE__ */ jsx69(
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12212,12 +12375,12 @@ function useLibraryChrome(args) {
           }
         )
       ] }),
-      attached?.id === e.id && /* @__PURE__ */ jsx69("span", { className: "hb-library-attached", role: "status", "aria-live": "polite", children: attached.word }),
+      attached?.id === e.id && /* @__PURE__ */ jsx70("span", { className: "hb-library-attached", role: "status", "aria-live": "polite", children: attached.word }),
       editor
     ] }, e.id);
   };
-  const dialog = /* @__PURE__ */ jsx69("div", { className: "hb-library-overlay", onClick: (e) => e.target === e.currentTarget && closeLibrary(), children: /* @__PURE__ */ jsxs64("div", { ref: dialogRef, className: "hb-library-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Board Library", children: [
-    /* @__PURE__ */ jsx69(
+  const dialog = /* @__PURE__ */ jsx70("div", { className: "hb-library-overlay", onClick: (e) => e.target === e.currentTarget && closeLibrary(), children: /* @__PURE__ */ jsxs65("div", { ref: dialogRef, className: "hb-library-dialog", role: "dialog", "aria-modal": "true", "aria-label": "Board Library", children: [
+    /* @__PURE__ */ jsx70(
       "button",
       {
         ref: closeRef,
@@ -12225,12 +12388,12 @@ function useLibraryChrome(args) {
         className: "hb-overlay-close hb-library-close",
         "aria-label": "Close Library",
         onClick: closeLibrary,
-        children: /* @__PURE__ */ jsx69(IconClose, {})
+        children: /* @__PURE__ */ jsx70(IconClose, {})
       }
     ),
-    view.kind === "board" ? /* @__PURE__ */ jsxs64("div", { className: "hb-library-board", "data-board": view.id, children: [
-      /* @__PURE__ */ jsxs64("div", { className: "hb-library-boardhead", children: [
-        /* @__PURE__ */ jsx69(
+    view.kind === "board" ? /* @__PURE__ */ jsxs65("div", { className: "hb-library-board", "data-board": view.id, children: [
+      /* @__PURE__ */ jsxs65("div", { className: "hb-library-boardhead", children: [
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12239,8 +12402,8 @@ function useLibraryChrome(args) {
             children: "\u2190 Library"
           }
         ),
-        /* @__PURE__ */ jsx69("span", { className: "hb-library-boardtitle", children: view.title || "Board" }),
-        /* @__PURE__ */ jsx69(
+        /* @__PURE__ */ jsx70("span", { className: "hb-library-boardtitle", children: view.title || "Board" }),
+        /* @__PURE__ */ jsx70(
           "button",
           {
             type: "button",
@@ -12249,9 +12412,9 @@ function useLibraryChrome(args) {
             children: "Add to chat"
           }
         ),
-        attached?.id === view.id && /* @__PURE__ */ jsx69("span", { className: "hb-library-attached", role: "status", "aria-live": "polite", children: attached.word })
+        attached?.id === view.id && /* @__PURE__ */ jsx70("span", { className: "hb-library-attached", role: "status", "aria-live": "polite", children: attached.word })
       ] }),
-      /* @__PURE__ */ jsx69(BlockActions.Provider, { value: { ...actions, blockId: view.id }, children: /* @__PURE__ */ jsx69(
+      /* @__PURE__ */ jsx70(BlockActions.Provider, { value: { ...actions, blockId: view.id }, children: /* @__PURE__ */ jsx70(
         Blocks,
         {
           blocks: view.board.blocks,
@@ -12265,21 +12428,21 @@ function useLibraryChrome(args) {
           boardMotion: view.board.boardMotion
         }
       ) })
-    ] }) : /* @__PURE__ */ jsxs64("div", { className: "hb-library-list", children: [
-      /* @__PURE__ */ jsx69("div", { className: "hb-library-title", children: "Library" }),
-      entries2 === null ? /* @__PURE__ */ jsx69("div", { className: "hb-library-note", children: "The Library did not answer." }) : !list.length ? /* @__PURE__ */ jsx69("div", { className: "hb-library-note", children: "Nothing saved yet. Save a board with the pin beside it \u2014 it stays on this machine." }) : groups.map((g) => /* @__PURE__ */ jsxs64("div", { className: "hb-library-group", children: [
-        /* @__PURE__ */ jsx69("div", { className: "hb-library-head", children: g.head }),
+    ] }) : /* @__PURE__ */ jsxs65("div", { className: "hb-library-list", children: [
+      /* @__PURE__ */ jsx70("div", { className: "hb-library-title", children: "Library" }),
+      entries2 === null ? /* @__PURE__ */ jsx70("div", { className: "hb-library-note", children: "The Library did not answer." }) : !list.length ? /* @__PURE__ */ jsx70("div", { className: "hb-library-note", children: "Nothing saved yet. Save a board with the pin beside it \u2014 it stays on this machine." }) : groups.map((g) => /* @__PURE__ */ jsxs65("div", { className: "hb-library-group", children: [
+        /* @__PURE__ */ jsx70("div", { className: "hb-library-head", children: g.head }),
         g.items.map(row)
       ] }, g.head)),
-      opened !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-note", role: "status", children: "Reopening\u2026" }),
-      openedSaid !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-note", role: "status", children: openedSaid }),
-      said !== null && /* @__PURE__ */ jsx69("div", { className: "hb-library-note", role: "status", children: said })
+      opened !== null && /* @__PURE__ */ jsx70("div", { className: "hb-library-note", role: "status", children: "Reopening\u2026" }),
+      openedSaid !== null && /* @__PURE__ */ jsx70("div", { className: "hb-library-note", role: "status", children: openedSaid }),
+      said !== null && /* @__PURE__ */ jsx70("div", { className: "hb-library-note", role: "status", children: said })
     ] })
   ] }) });
   return { controls, dialog };
 }
 function IconPin({ filled }) {
-  return /* @__PURE__ */ jsx69(
+  return /* @__PURE__ */ jsx70(
     "svg",
     {
       width: "14",
@@ -12291,12 +12454,12 @@ function IconPin({ filled }) {
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx69("path", { d: "M6 3h12v18l-6-4-6 4z" })
+      children: /* @__PURE__ */ jsx70("path", { d: "M6 3h12v18l-6-4-6 4z" })
     }
   );
 }
 function IconShelf() {
-  return /* @__PURE__ */ jsx69(
+  return /* @__PURE__ */ jsx70(
     "svg",
     {
       width: "14",
@@ -12308,12 +12471,12 @@ function IconShelf() {
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx69("path", { d: "M4 19h16M6 19V9m6 10V5m6 14v-6" })
+      children: /* @__PURE__ */ jsx70("path", { d: "M4 19h16M6 19V9m6 10V5m6 14v-6" })
     }
   );
 }
 function IconClose() {
-  return /* @__PURE__ */ jsx69(
+  return /* @__PURE__ */ jsx70(
     "svg",
     {
       width: "16",
@@ -12324,13 +12487,13 @@ function IconClose() {
       strokeWidth: "2",
       strokeLinecap: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx69("path", { d: "M6 6l12 12M18 6L6 18" })
+      children: /* @__PURE__ */ jsx70("path", { d: "M6 6l12 12M18 6L6 18" })
     }
   );
 }
 
 // src/host/ExportChrome.tsx
-import { useContext as useContext21, useEffect as useEffect12, useLayoutEffect as useLayoutEffect5, useRef as useRef22, useState as useState32 } from "react";
+import { useContext as useContext22, useEffect as useEffect12, useLayoutEffect as useLayoutEffect5, useRef as useRef22, useState as useState33 } from "react";
 
 // src/lib/csv.ts
 function csvCell(value) {
@@ -12686,7 +12849,7 @@ function saveBlob(blob, filename) {
 }
 
 // src/host/ExportChrome.tsx
-import { Fragment as Fragment24, jsx as jsx70, jsxs as jsxs65 } from "react/jsx-runtime";
+import { Fragment as Fragment24, jsx as jsx71, jsxs as jsxs66 } from "react/jsx-runtime";
 var CONTAINER = ["row", "section", "grid", "columns", "tabs"];
 var EXPORT_BTN = 26;
 var EXPORT_INSET = 8;
@@ -12707,16 +12870,16 @@ function cornerOf(block, tag) {
 }
 function useExportChrome(args) {
   const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost, expanded = false } = args;
-  const actions = useContext21(BlockActions);
-  const [found, setFound] = useState32([]);
+  const actions = useContext22(BlockActions);
+  const [found, setFound] = useState33([]);
   const foundRef = useRef22([]);
-  const [pending, setPending] = useState32(false);
+  const [pending, setPending] = useState33(false);
   const pendingRef = useRef22(false);
-  const [lit, setLit] = useState32(null);
-  const [said, setSaid] = useState32(null);
-  const [open, setOpen] = useState32(false);
+  const [lit, setLit] = useState33(null);
+  const [said, setSaid] = useState33(null);
+  const [open, setOpen] = useState33(false);
   const menuEpoch = useRef22(0);
-  const [failed, setFailed] = useState32(null);
+  const [failed, setFailed] = useState33(null);
   const menuButtonRef = useRef22(null);
   const menuRef = useRef22(null);
   function scan() {
@@ -12930,7 +13093,7 @@ function useExportChrome(args) {
       setLit(null);
     }
   };
-  const menu = /* @__PURE__ */ jsx70(
+  const menu = /* @__PURE__ */ jsx71(
     "button",
     {
       ref: menuButtonRef,
@@ -12944,14 +13107,14 @@ function useExportChrome(args) {
         setOpen((o) => !o);
         setFailed(null);
       },
-      children: /* @__PURE__ */ jsx70(IconDownload, {})
+      children: /* @__PURE__ */ jsx71(IconDownload, {})
     }
   );
   const blurAway = (e) => {
     const to = e.relatedTarget;
     if (!to || !(menuRef.current?.contains(to) || menuButtonRef.current?.contains(to))) setOpen(false);
   };
-  const popover = open && /* @__PURE__ */ jsxs65(
+  const popover = open && /* @__PURE__ */ jsxs66(
     "div",
     {
       ref: menuRef,
@@ -12961,15 +13124,15 @@ function useExportChrome(args) {
       onKeyDown: menuKeys,
       onBlur: blurAway,
       children: [
-        /* @__PURE__ */ jsx70("button", { type: "button", role: "menuitem", onClick: () => void runBoard("markdown"), children: "Markdown" }),
-        /* @__PURE__ */ jsx70("button", { type: "button", role: "menuitem", onClick: () => void runBoard("json"), children: "JSON" }),
-        failed && /* @__PURE__ */ jsx70("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
+        /* @__PURE__ */ jsx71("button", { type: "button", role: "menuitem", onClick: () => void runBoard("markdown"), children: "Markdown" }),
+        /* @__PURE__ */ jsx71("button", { type: "button", role: "menuitem", onClick: () => void runBoard("json"), children: "JSON" }),
+        failed && /* @__PURE__ */ jsx71("div", { className: "hb-export-failed", role: "status", "aria-live": "polite", children: failed })
       ]
     }
   );
   const saidAt = said ? found.indexOf(said) : -1;
-  const layer = /* @__PURE__ */ jsxs65("div", { className: "hb-export-layer", children: [
-    found.map((c, i) => /* @__PURE__ */ jsx70(
+  const layer = /* @__PURE__ */ jsxs66("div", { className: "hb-export-layer", children: [
+    found.map((c, i) => /* @__PURE__ */ jsx71(
       "button",
       {
         type: "button",
@@ -12979,11 +13142,11 @@ function useExportChrome(args) {
         style: { left: `${c.left}px`, top: `${c.top}px` },
         "aria-label": `Export ${c.kind === "table" ? "table" : "chart"}${c.name ? ` \u201C${c.name}\u201D` : ""} as ${c.kind === "table" ? "CSV" : "PNG"}`,
         onClick: () => void runBlock(c),
-        children: /* @__PURE__ */ jsx70(IconDownload, {})
+        children: /* @__PURE__ */ jsx71(IconDownload, {})
       },
       i
     )),
-    saidAt >= 0 && /* @__PURE__ */ jsx70(
+    saidAt >= 0 && /* @__PURE__ */ jsx71(
       "span",
       {
         className: "hb-export-said",
@@ -12994,14 +13157,14 @@ function useExportChrome(args) {
       }
     )
   ] });
-  const whole2 = /* @__PURE__ */ jsxs65(Fragment24, { children: [
+  const whole2 = /* @__PURE__ */ jsxs66(Fragment24, { children: [
     menu,
     popover
   ] });
   return { bind, menu: expanded ? null : whole2, dialogMenu: expanded ? whole2 : null, layer };
 }
 function IconDownload() {
-  return /* @__PURE__ */ jsx70(
+  return /* @__PURE__ */ jsx71(
     "svg",
     {
       width: "14",
@@ -13013,13 +13176,13 @@ function IconDownload() {
       strokeLinecap: "round",
       strokeLinejoin: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx70("path", { d: "M12 4v10m0 0l-4-4m4 4l4-4M4 19h16" })
+      children: /* @__PURE__ */ jsx71("path", { d: "M12 4v10m0 0l-4-4m4 4l4-4M4 19h16" })
     }
   );
 }
 
 // src/host/BlockTag.tsx
-import { jsx as jsx71, jsxs as jsxs66 } from "react/jsx-runtime";
+import { jsx as jsx72, jsxs as jsxs67 } from "react/jsx-runtime";
 var ID_PATTERN2 = /^[0-9a-f]{8}$/;
 var POLL_MS = 6e4;
 var POLL_BACKOFF_MS = 3e5;
@@ -13055,12 +13218,12 @@ function committedVersion(data, said, viewing) {
 var NO_BLOCKS = [];
 function BlockTag({ id, streaming, load }) {
   const validId = typeof id === "string" && ID_PATTERN2.test(id);
-  const actions = useContext22(BlockActions);
+  const actions = useContext23(BlockActions);
   const routed = routeByPlace(actions, () => tagRef.current);
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
-  const [state, setState] = useState33({ kind: "loading" });
-  const [viewing, setViewing] = useState33(null);
-  const [expanded, setExpanded] = useState33(false);
+  const [state, setState] = useState34({ kind: "loading" });
+  const [viewing, setViewing] = useState34(null);
+  const [expanded, setExpanded] = useState34(false);
   const hostRef = useRef23(null);
   const expandRef = useRef23(null);
   const closeRef = useRef23(null);
@@ -13069,11 +13232,11 @@ function BlockTag({ id, streaming, load }) {
   const previousId = useRef23(id);
   const self = useRef23(null);
   if (self.current === null) self.current = { token: /* @__PURE__ */ Symbol("hb-tag") };
-  const [role, setRole] = useState33("unknown");
-  const [refresh, setRefresh] = useState33(0);
+  const [role, setRole] = useState34("unknown");
+  const [refresh, setRefresh] = useState34(0);
   const [, force] = useReducer((x) => x + 1, 0);
-  const [live, setLive] = useState33({});
-  const [hintAt, setHintAt] = useState33(0);
+  const [live, setLive] = useState34({});
+  const [hintAt, setHintAt] = useState34(0);
   const versionRef = useRef23(null);
   const restRef = useRef23(actions.rest);
   const swapArmed = useRef23(null);
@@ -13394,13 +13557,13 @@ function BlockTag({ id, streaming, load }) {
     expanded
   });
   if (!validId && !streaming) return null;
-  if (role === "unknown") return /* @__PURE__ */ jsx71(Note, { text: "drawing\u2026", pulse: true });
-  if (role === "pointer") return /* @__PURE__ */ jsx71(LivePointer, { id, address });
-  if (state.kind === "loading") return /* @__PURE__ */ jsx71(Note, { text: "drawing\u2026", pulse: true });
+  if (role === "unknown") return /* @__PURE__ */ jsx72(Note, { text: "drawing\u2026", pulse: true });
+  if (role === "pointer") return /* @__PURE__ */ jsx72(LivePointer, { id, address });
+  if (state.kind === "loading") return /* @__PURE__ */ jsx72(Note, { text: "drawing\u2026", pulse: true });
   if (state.kind === "failed") return null;
-  return /* @__PURE__ */ jsxs66(BlockActions.Provider, { value: { ...routed, blockId: id }, children: [
-    /* @__PURE__ */ jsxs66("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
-      /* @__PURE__ */ jsx71(
+  return /* @__PURE__ */ jsxs67(BlockActions.Provider, { value: { ...routed, blockId: id }, children: [
+    /* @__PURE__ */ jsxs67("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
+      /* @__PURE__ */ jsx72(
         "button",
         {
           ref: expandRef,
@@ -13409,12 +13572,12 @@ function BlockTag({ id, streaming, load }) {
           "aria-label": "Expand board",
           "aria-haspopup": "dialog",
           onClick: () => setExpanded(true),
-          children: /* @__PURE__ */ jsx71(IconExpand, {})
+          children: /* @__PURE__ */ jsx72(IconExpand, {})
         }
       ),
       chrome.menu,
       library.controls,
-      /* @__PURE__ */ jsxs66(
+      /* @__PURE__ */ jsxs67(
         "div",
         {
           ref: hostRef,
@@ -13422,7 +13585,7 @@ function BlockTag({ id, streaming, load }) {
           ...expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {},
           onClick: expanded ? (e) => e.target === e.currentTarget && close() : void 0,
           children: [
-            expanded && /* @__PURE__ */ jsx71(
+            expanded && /* @__PURE__ */ jsx72(
               "button",
               {
                 ref: closeRef,
@@ -13430,11 +13593,11 @@ function BlockTag({ id, streaming, load }) {
                 className: "hb-overlay-close",
                 "aria-label": "Close expanded board",
                 onClick: close,
-                children: /* @__PURE__ */ jsx71(IconClose2, {})
+                children: /* @__PURE__ */ jsx72(IconClose2, {})
               }
             ),
             chrome.dialogMenu,
-            /* @__PURE__ */ jsx71(
+            /* @__PURE__ */ jsx72(
               Blocks,
               {
                 blocks: state.blocks,
@@ -13454,7 +13617,7 @@ function BlockTag({ id, streaming, load }) {
       ),
       library.dialog
     ] }),
-    (live.version != null || live.links) && /* @__PURE__ */ jsx71(
+    (live.version != null || live.links) && /* @__PURE__ */ jsx72(
       LiveRow,
       {
         id,
@@ -13466,14 +13629,14 @@ function BlockTag({ id, streaming, load }) {
         canReach: Boolean(actions.rest)
       }
     ),
-    hintAt !== 0 && /* @__PURE__ */ jsx71("div", { className: "hb-state", role: "status", "data-live-hint": "updated", children: "updated just now" })
+    hintAt !== 0 && /* @__PURE__ */ jsx72("div", { className: "hb-state", role: "status", "data-live-hint": "updated", children: "updated just now" })
   ] });
 }
 function Note({ text, pulse = false }) {
-  return /* @__PURE__ */ jsx71("div", { className: pulse ? "hb-state hb-pulse" : "hb-state", children: text });
+  return /* @__PURE__ */ jsx72("div", { className: pulse ? "hb-state hb-pulse" : "hb-state", children: text });
 }
 function IconExpand() {
-  return /* @__PURE__ */ jsx71(
+  return /* @__PURE__ */ jsx72(
     "svg",
     {
       width: "15",
@@ -13484,12 +13647,12 @@ function IconExpand() {
       strokeWidth: "2",
       strokeLinecap: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx71("path", { d: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" })
+      children: /* @__PURE__ */ jsx72("path", { d: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" })
     }
   );
 }
 function IconClose2() {
-  return /* @__PURE__ */ jsx71(
+  return /* @__PURE__ */ jsx72(
     "svg",
     {
       width: "16",
@@ -13500,16 +13663,16 @@ function IconClose2() {
       strokeWidth: "2",
       strokeLinecap: "round",
       "aria-hidden": "true",
-      children: /* @__PURE__ */ jsx71("path", { d: "M6 6l12 12M18 6L6 18" })
+      children: /* @__PURE__ */ jsx72("path", { d: "M6 6l12 12M18 6L6 18" })
     }
   );
 }
 
 // src/live/DashboardView.tsx
-import { useCallback as useCallback3, useEffect as useEffect14, useRef as useRef24, useState as useState34 } from "react";
+import { useCallback as useCallback3, useEffect as useEffect14, useRef as useRef24, useState as useState35 } from "react";
 
 // src/live/RefreshBar.tsx
-import { jsx as jsx72, jsxs as jsxs67 } from "react/jsx-runtime";
+import { jsx as jsx73, jsxs as jsxs68 } from "react/jsx-runtime";
 function when(iso, now = /* @__PURE__ */ new Date()) {
   const at2 = new Date(iso);
   const time = at2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -13517,15 +13680,15 @@ function when(iso, now = /* @__PURE__ */ new Date()) {
   return `${at2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
 }
 function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRefresh }) {
-  return /* @__PURE__ */ jsxs67("div", { className: "hb-refresh", role: "status", children: [
-    /* @__PURE__ */ jsx72("span", { className: "hb-refresh-label", children: label2 }),
-    /* @__PURE__ */ jsx72("span", { className: "hb-refresh-when", children: at2 ? `updated ${when(at2)}` : "not filled yet" }),
-    schedule && /* @__PURE__ */ jsxs67("span", { className: "hb-refresh-when", children: [
+  return /* @__PURE__ */ jsxs68("div", { className: "hb-refresh", role: "status", children: [
+    /* @__PURE__ */ jsx73("span", { className: "hb-refresh-label", children: label2 }),
+    /* @__PURE__ */ jsx73("span", { className: "hb-refresh-when", children: at2 ? `updated ${when(at2)}` : "not filled yet" }),
+    schedule && /* @__PURE__ */ jsxs68("span", { className: "hb-refresh-when", children: [
       "\xB7 refreshes ",
       schedule
     ] }),
-    error && /* @__PURE__ */ jsx72("span", { className: "hb-refresh-error", children: error }),
-    /* @__PURE__ */ jsxs67(
+    error && /* @__PURE__ */ jsx73("span", { className: "hb-refresh-error", children: error }),
+    /* @__PURE__ */ jsxs68(
       "button",
       {
         type: "button",
@@ -13534,7 +13697,7 @@ function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRef
         onClick: onRefresh,
         "aria-label": refreshing ? "Refreshing" : `Refresh ${label2}`,
         children: [
-          /* @__PURE__ */ jsx72("span", { "aria-hidden": "true", children: "\u21BB" }),
+          /* @__PURE__ */ jsx73("span", { "aria-hidden": "true", children: "\u21BB" }),
           " ",
           refreshing ? "Refreshing\u2026" : "Refresh"
         ]
@@ -13544,7 +13707,7 @@ function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRef
 }
 
 // src/live/DashboardView.tsx
-import { jsx as jsx73, jsxs as jsxs68 } from "react/jsx-runtime";
+import { jsx as jsx74, jsxs as jsxs69 } from "react/jsx-runtime";
 function snapshotOf(b) {
   if (b.snapshots) return b.snapshots;
   if (b.at !== void 0 || b.refreshing !== void 0) {
@@ -13573,8 +13736,8 @@ function signature(ids) {
   return (h >>> 0).toString(36);
 }
 function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, refreshLabel = "Snapshot" }) {
-  const [board, setBoard] = useState34(null);
-  const [missing, setMissing] = useState34(false);
+  const [board, setBoard] = useState35(null);
+  const [missing, setMissing] = useState35(false);
   const live = useRef24(false);
   const lastTicks = useRef24({});
   const reload = useCallback3(async () => {
@@ -13623,7 +13786,7 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
     }
   };
   if (!board) {
-    return /* @__PURE__ */ jsx73("div", { className: "hb-blocks hb-dash", children: /* @__PURE__ */ jsx73("p", { className: "hb-dash-sub", children: missing ? "This page isn't in this profile. Switch back to the profile it was made in, or ask Hermes to make it here." : "Loading\u2026" }) });
+    return /* @__PURE__ */ jsx74("div", { className: "hb-blocks hb-dash", children: /* @__PURE__ */ jsx74("p", { className: "hb-dash-sub", children: missing ? "This page isn't in this profile. Switch back to the profile it was made in, or ask Hermes to make it here." : "Loading\u2026" }) });
   }
   const ids = checklistsByPath(board.blocks);
   const sig = signature(ids);
@@ -13650,12 +13813,12 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
     if (Object.keys(ticks).length) await saveTicks(ticks);
     return { ok: true };
   };
-  return /* @__PURE__ */ jsxs68("div", { className: "hb-blocks hb-dash", children: [
-    board.blocks[0]?.type !== "briefing" && /* @__PURE__ */ jsxs68("header", { className: "hb-dash-head", children: [
-      /* @__PURE__ */ jsx73("div", { className: "hb-dash-date", children: board.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) }),
-      /* @__PURE__ */ jsx73("h1", { children: board.greeting ?? board.title ?? "Today" })
+  return /* @__PURE__ */ jsxs69("div", { className: "hb-blocks hb-dash", children: [
+    board.blocks[0]?.type !== "briefing" && /* @__PURE__ */ jsxs69("header", { className: "hb-dash-head", children: [
+      /* @__PURE__ */ jsx74("div", { className: "hb-dash-date", children: board.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) }),
+      /* @__PURE__ */ jsx74("h1", { children: board.greeting ?? board.title ?? "Today" })
     ] }),
-    refresh && board.snapshot && /* @__PURE__ */ jsx73(RefreshBar, { label: refreshLabel, ...board.snapshot, onRefresh: async () => {
+    refresh && board.snapshot && /* @__PURE__ */ jsx74(RefreshBar, { label: refreshLabel, ...board.snapshot, onRefresh: async () => {
       setBoard((b) => b ? { ...b, snapshot: { ...b.snapshot, refreshing: true, error: null } } : b);
       try {
         await refresh();
@@ -13663,7 +13826,7 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
         void reload();
       }
     } }),
-    /* @__PURE__ */ jsx73(BlockActions.Provider, { value: { send, fill, rest, blockId: `dashboard-${sig}` }, children: /* @__PURE__ */ jsx73(Blocks, { blocks: board.blocks, live: board.live }, sig) })
+    /* @__PURE__ */ jsx74(BlockActions.Provider, { value: { send, fill, rest, blockId: `dashboard-${sig}` }, children: /* @__PURE__ */ jsx74(Blocks, { blocks: board.blocks, live: board.live }, sig) })
   ] });
 }
 
@@ -13695,7 +13858,7 @@ function pageRoutes(register, view) {
 }
 
 // src/live/register.tsx
-import { jsx as jsx74 } from "react/jsx-runtime";
+import { jsx as jsx75 } from "react/jsx-runtime";
 var POLL_MS2 = 5e3;
 var TODAY_PATH = "/genui-today";
 function registerLive(ctx, fill) {
@@ -13706,7 +13869,7 @@ function registerLive(ctx, fill) {
     area: "routes",
     title: "Today",
     data: { path: TODAY_PATH },
-    render: () => /* @__PURE__ */ jsx74(
+    render: () => /* @__PURE__ */ jsx75(
       DashboardView,
       {
         fill,
@@ -13744,7 +13907,7 @@ function registerLive(ctx, fill) {
       sync();
     }
   };
-  const syncPages = pageRoutes(ctx.register, (slug2) => /* @__PURE__ */ jsx74(
+  const syncPages = pageRoutes(ctx.register, (slug2) => /* @__PURE__ */ jsx75(
     DashboardView,
     {
       fill,
@@ -14033,7 +14196,7 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
 `;
 
 // src/styles/shared.css
-var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n.hb-block-failed {\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--hb-muted);\n}\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  /* The board's density tokens set the padding; without a board above (host chrome) it is what cards always had. */\n  padding: var(--hb-card-pad-y, 14px) var(--hb-card-pad-x, 16px);\n}\n.hb-card-title {\n  font-size: 16px;\n  line-height: 22px;\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: 13.5px;\n  font-weight: 600;\n  line-height: 18px;\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
+var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n.hb-block-failed {\n  margin: 0;\n  font-size: 12px;\n  line-height: 18px;\n  color: var(--hb-muted);\n}\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  /* The board's density tokens set the padding; without a board above (host chrome) it is what cards always had. */\n  padding: var(--hb-card-pad-y, 14px) var(--hb-card-pad-x, 16px);\n}\n.hb-card-title {\n  font-size: 16px;\n  line-height: 22px;\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: 12px;\n  font-weight: 600;\n  line-height: 18px;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: 13.5px;\n  font-weight: 600;\n  line-height: 18px;\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n\n/* Shared per-datum details: used by chart drill-down now and by other blocks as they adopt nested items. */\n.hb-detail-items-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hb-line); }\n.hb-detail-items-heading { font-size: 12px; font-weight: 650; color: var(--hb-muted); }\n.hb-detail-items { display: grid; gap: 9px; margin: 8px 0 0; padding: 0; list-style: none; }\n.hb-detail-item { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--hb-ink-2); }\n.hb-detail-item-copy { min-width: 0; }\n.hb-detail-item-action {\n  max-width: 100%;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: var(--hb-accent-ink);\n  font: inherit;\n  text-align: left;\n  text-decoration: underline;\n  text-decoration-color: color-mix(in srgb, var(--hb-accent-ink) 45%, transparent);\n  cursor: pointer;\n  overflow-wrap: anywhere;\n}\n.hb-detail-item-action:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 2px; }\n.hb-detail-item-note { margin-top: 2px; font-size: 12px; color: var(--hb-muted); }\n";
 
 // src/host/blockTag.css
 var blockTag_default = `/* The block tag's own states */
@@ -14892,7 +15055,7 @@ var layout_default = `/* Containers. A row's small cards (stats, badges) end at 
 `;
 
 // src/blocks/chart/chart.css
-var chart_default = "/* Charts are drawn at their real width and fill their place inside a layout block (a column, a cell, a tab). At the\n   top of a reply, placed or not, they stop at 720px; a long line (60+ points) takes the board's full width. */\n.hb-chart { margin: 0; padding: 14px 16px 10px; }\n.hb-blocks > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-place > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-place > .hb-chart:not(.hb-chart-wide) { max-width: 720px; }\n.hb-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }\n.hb-chart-title {\n  display: block;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--hb-muted);\n}\n.hb-chart-figure { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; min-width: 0; }\n.hb-chart-big {\n  font-size: 28px;\n  line-height: 1.15;\n  font-weight: 800;\n  letter-spacing: -0.03em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-at {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-other { margin-left: 8px; }\n.hb-chart-plot { position: relative; margin-top: 8px; }\n.hb-chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }\n.hb-chart-svg:focus-visible, .hb-pie-svg:focus-visible, .hb-hbar-grid:focus-visible {\n  outline: 2px solid var(--hb-accent);\n  outline-offset: 4px;\n  border-radius: 4px;\n}\n.hb-chart-source { margin-top: 2px; text-align: right; font-size: 11px; color: var(--hb-muted); }\n.hb-chart-caveat { margin-top: 6px; font-size: 11px; line-height: 1.35; color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-chart-axis-note { margin-top: 4px; font-size: 11px; color: var(--hb-muted); }\n\n/* Marks and text inside the drawings */\n.hb-chart-axis, .hb-chart-tick { font-size: 11px; fill: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-chart-value { font-size: 11.5px; font-weight: 500; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n.hb-chart-end { font-size: 11.5px; font-weight: 600; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n/* Text drawn over lines (a change line's Start label): a rim of the page's colour behind the letters. */\n.hb-chart-halo { paint-order: stroke; stroke: var(--hb-surface); stroke-width: 3px; stroke-linejoin: round; }\n.hb-chart-rule { stroke: var(--hb-line); }\n.hb-chart-rule-strong { stroke: var(--hb-line-strong); }\n/* A waterfall's connector: the balance carried across to the next bar. A guide, so the gridline's colour, not the\n   darker one an axis takes. */\n.hb-waterfall-link { stroke: var(--hb-line); stroke-width: 1; }\n.hb-chart-dot { stroke: var(--hb-surface); stroke-width: 2; }\n/* Where a column has no value: a tick on the baseline in the no-data colour, so an unknown is not read as a zero. */\n.hb-chart-gap { fill: var(--hb-well); }\n/* A range's band: its series colour, soft, with the line colour as its edge. */\n.hb-chart-band { fill-opacity: 0.2; stroke: var(--hb-line-strong); stroke-width: 1.25; }\n.hb-chart-svg g, .hb-hbar-bar { transition: opacity 0.15s var(--hb-ease-out); }\n.hb-chart-draw { animation: hb-chart-draw 1.2s var(--hb-ease-out) forwards; }\n@keyframes hb-chart-draw { to { stroke-dashoffset: 0; } }\n\n/* The hover card (ChartTip) */\n.hb-tip {\n  position: absolute;\n  top: 0;\n  left: 0;\n  z-index: 5;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 120px;\n  padding: 8px 10px;\n  border: 1px solid var(--hb-line);\n  border-radius: 8px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n  font-size: 12.5px;\n  line-height: 1.35;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  pointer-events: none;\n  opacity: 0;\n  transition: opacity 120ms var(--hb-ease-out);\n}\n.hb-tip-on { opacity: 1; }\n.hb-tip-title, .hb-tip-note { font-size: 11.5px; color: var(--hb-muted); }\n.hb-tip-row { display: flex; align-items: center; gap: 8px; }\n.hb-tip-row i { flex: none; width: 8px; height: 8px; border-radius: 2px; }\n.hb-tip-name { flex: 1; color: var(--hb-ink-2); }\n.hb-tip-value { margin-left: 12px; font-weight: 600; }\n\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-draw { animation: none; stroke-dashoffset: 0; }\n  .hb-tip, .hb-chart-svg g, .hb-hbar-bar, .hb-slice, .hb-pie-legend tr { transition: none; }\n}\n\n.hb-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px 12px;\n  margin-top: 6px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--hb-muted);\n}\n.hb-legend-item { display: inline-flex; align-items: center; gap: 6px; }\n.hb-legend-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; }\n.hb-legend-value { color: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n\n/* Pie and donut: the legend sits beside the drawing from 440px wide, below it when narrower. It stops at 420px so\n   amounts stay near their names when the donut fills a wide section. */\n.hb-pie { container-type: inline-size; }\n.hb-pie-body { position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }\n@container (min-width: 440px) {\n  .hb-pie-body { flex-direction: row; align-items: center; gap: 20px; }\n  .hb-pie-body .hb-pie-svg { margin: 0; }\n}\n.hb-pie-svg { display: block; flex: none; margin: 0 auto; user-select: none; }\n.hb-pie-total { font-size: 17px; font-weight: 650; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-slice { cursor: pointer; stroke: var(--hb-surface); stroke-width: 2; stroke-linejoin: round; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend { flex: 1; min-width: 0; max-width: 420px; border-collapse: collapse; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }\n.hb-pie-legend tr { cursor: pointer; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend td { padding: 3px 12px 3px 0; vertical-align: top; }\n.hb-pie-legend td:last-child { padding-right: 0; }\n.hb-pie-swatch { width: 10px; }\n.hb-pie-swatch i { display: block; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; }\n.hb-pie-name { width: 100%; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-pie-value { text-align: right; font-weight: 600; white-space: nowrap; }\n.hb-pie-share { text-align: right; color: var(--hb-muted); white-space: nowrap; }\n\n/* Horizontal bars: label | bar | value on each row. */\n.hb-hbar-box { position: relative; margin: 10px 0 4px; }\n.hb-hbar-grid {\n  display: grid;\n  grid-template-columns: fit-content(40%) minmax(0, 1fr) max-content;\n  gap: 8px 12px;\n  align-items: center;\n  font-size: 13px;\n}\n.hb-hbar-label { min-width: 64px; line-height: 17px; color: var(--hb-ink-2); }\n.hb-hbar-tracks, .hb-hbar-values { display: flex; flex-direction: column; gap: 4px; }\n.hb-hbar-track { position: relative; height: 14px; }\n.hb-hbar-zero { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--hb-line-strong); }\n.hb-hbar-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; }\n.hb-hbar-value { line-height: 14px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.hb-hbar-many .hb-hbar-track { height: 12px; }\n.hb-hbar-many .hb-hbar-value { font-size: 12px; line-height: 12px; }\n.hb-hbar-up { color: var(--hb-good); }\n.hb-hbar-down { color: var(--hb-warn); }\n\n/* The drill-down detail (ChartDetail.tsx): one datum, focused, over the whole window \u2014 the same scrim, the same\n   z and appear as the photo strip's full-size view. It mounts BESIDE the chart figure, never inside the card: a\n   card that transforms or contains its own box \u2014 every entrance animation does, and Chrome measures a fixed\n   descendant then resolving to that box, not the window (probed on Chrome 157; the container-type the pie already\n   carries alone does NOT contain fixed) \u2014 would shrink an inside-mounted overlay to the card. Out of flow, the\n   sibling mount costs the board's widths nothing \u2014 Chrome measures exactly that (tests/test_chart_drilldown_overlay.py). */\n.hb-chart-detail {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 32px;\n  background: rgba(0, 0, 0, 0.82);\n  animation: hb-appear 0.18s ease-out;\n}\n/* Gate its own entrance AFTER the rule that declares it, so the cascade actually settles it: with reduced\n   motion the scrim rests at the window's true corner (Chrome measures the -4px the animation starts at). */\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-detail { animation: none; }\n}\n.hb-chart-detail-card {\n  box-sizing: border-box;\n  width: min(440px, 100%);\n  max-height: 100%;\n  overflow: auto;\n  padding: 20px 22px 18px;\n  border-radius: 16px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n}\n.hb-chart-detail-where { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hb-muted); }\n.hb-chart-detail-title { margin-top: 2px; font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }\n.hb-detail-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--hb-line);\n  font-size: 14px;\n  font-variant-numeric: tabular-nums;\n}\n.hb-detail-row i { flex: none; width: 10px; height: 10px; border-radius: 3px; }\n.hb-detail-name { flex: 1; min-width: 0; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-detail-value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }\n.hb-detail-note { margin-top: 10px; font-size: 12.5px; color: var(--hb-muted); }\n.hb-detail-source { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--hb-line); font-size: 11.5px; text-align: right; color: var(--hb-muted); }\n\n/* The dialog's close control, riding in its corner over the scrim \u2014 the same shape the photo strip and the\n   host's own full-size layers use (the class is shared so one rule styles every corner close). */\n.hb-overlay-close {\n  position: absolute;\n  top: 14px;\n  right: 14px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 9px;\n  background: rgba(0, 0, 0, 0.45);\n  color: #fff;\n  cursor: pointer;\n}\n.hb-overlay-close:hover { background: rgba(0, 0, 0, 0.65); }\n\n/* The stats kinds (gauge, bullet, funnel, pareto, radar, control, bubble, box, treemap \u2014 StatFrame.tsx): every one is a\n   single svg drawn at the card's measured width, so nothing here scales text or shapes; type is 11px and up. */\n.hb-stat .hb-chart-plot { margin-top: 10px; }\n.hb-gauge-big { font-weight: 800; letter-spacing: -0.03em; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-gauge-sub { font-size: 12px; fill: var(--hb-muted); }\n.hb-funnel-label, .hb-bullet-label { fill: var(--hb-ink-2); font-size: 12px; }\n.hb-funnel-value { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }\n.hb-funnel-conv { font-variant-numeric: tabular-nums; }\n.hb-bullet-num { font-size: 12px; }\n.hb-radar-name { fill: var(--hb-ink-2); font-size: 12px; }\n.hb-bubble-name { fill: var(--hb-ink-2); font-size: 11.5px; }\n.hb-treemap-label { font-size: 12.5px; font-weight: 650; fill: var(--hb-ink); pointer-events: none; }\n.hb-treemap-value { font-size: 12px; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; pointer-events: none; }\n.hb-treemap-tile { cursor: pointer; }\n.hb-pareto-bar, .hb-box-box { transition: opacity 0.15s var(--hb-ease-out); }\n";
+var chart_default = "/* Charts are drawn at their real width and fill their place inside a layout block (a column, a cell, a tab). At the\n   top of a reply, placed or not, they stop at 720px; a long line (60+ points) takes the board's full width. */\n.hb-chart { margin: 0; padding: 14px 16px 10px; }\n.hb-blocks > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-place > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-chart:not(.hb-chart-wide),\n.hb-blocks > .hb-slot > .hb-place > .hb-chart:not(.hb-chart-wide) { max-width: 720px; }\n.hb-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }\n.hb-chart-title {\n  display: block;\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 13px;\n  font-weight: 600;\n  color: var(--hb-muted);\n}\n.hb-chart-figure { display: flex; align-items: baseline; gap: 8px; margin-top: 2px; min-width: 0; }\n.hb-chart-big {\n  font-size: 28px;\n  line-height: 1.15;\n  font-weight: 800;\n  letter-spacing: -0.03em;\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-at {\n  min-width: 0;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: 12px;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-chart-other { margin-left: 8px; }\n.hb-chart-plot { position: relative; margin-top: 8px; }\n.hb-chart-svg { display: block; width: 100%; overflow: visible; touch-action: none; user-select: none; }\n.hb-chart-svg:focus-visible, .hb-pie-svg:focus-visible, .hb-hbar-grid:focus-visible {\n  outline: 2px solid var(--hb-accent);\n  outline-offset: 4px;\n  border-radius: 4px;\n}\n.hb-chart-source { margin-top: 2px; text-align: right; font-size: 11px; color: var(--hb-muted); }\n.hb-chart-caveat { margin-top: 6px; font-size: 11px; line-height: 1.35; color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-chart-axis-note { margin-top: 4px; font-size: 11px; color: var(--hb-muted); }\n\n/* Marks and text inside the drawings */\n.hb-chart-axis, .hb-chart-tick { font-size: 11px; fill: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-chart-value { font-size: 11.5px; font-weight: 500; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n.hb-chart-end { font-size: 11.5px; font-weight: 600; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n/* Text drawn over lines (a change line's Start label): a rim of the page's colour behind the letters. */\n.hb-chart-halo { paint-order: stroke; stroke: var(--hb-surface); stroke-width: 3px; stroke-linejoin: round; }\n.hb-chart-rule { stroke: var(--hb-line); }\n.hb-chart-rule-strong { stroke: var(--hb-line-strong); }\n/* A waterfall's connector: the balance carried across to the next bar. A guide, so the gridline's colour, not the\n   darker one an axis takes. */\n.hb-waterfall-link { stroke: var(--hb-line); stroke-width: 1; }\n.hb-chart-dot { stroke: var(--hb-surface); stroke-width: 2; }\n/* Where a column has no value: a tick on the baseline in the no-data colour, so an unknown is not read as a zero. */\n.hb-chart-gap { fill: var(--hb-well); }\n/* A range's band: its series colour, soft, with the line colour as its edge. */\n.hb-chart-band { fill-opacity: 0.2; stroke: var(--hb-line-strong); stroke-width: 1.25; }\n.hb-chart-svg g, .hb-hbar-bar { transition: opacity 0.15s var(--hb-ease-out); }\n.hb-chart-draw { animation: hb-chart-draw 1.2s var(--hb-ease-out) forwards; }\n@keyframes hb-chart-draw { to { stroke-dashoffset: 0; } }\n\n/* The hover card (ChartTip) */\n.hb-tip {\n  position: absolute;\n  top: 0;\n  left: 0;\n  z-index: 5;\n  display: flex;\n  flex-direction: column;\n  gap: 4px;\n  min-width: 120px;\n  padding: 8px 10px;\n  border: 1px solid var(--hb-line);\n  border-radius: 8px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n  font-size: 12.5px;\n  line-height: 1.35;\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n  pointer-events: none;\n  opacity: 0;\n  transition: opacity 120ms var(--hb-ease-out);\n}\n.hb-tip-on { opacity: 1; }\n.hb-tip-title, .hb-tip-note { font-size: 11.5px; color: var(--hb-muted); }\n.hb-tip-row { display: flex; align-items: center; gap: 8px; }\n.hb-tip-row i { flex: none; width: 8px; height: 8px; border-radius: 2px; }\n.hb-tip-name { flex: 1; color: var(--hb-ink-2); }\n.hb-tip-value { margin-left: 12px; font-weight: 600; }\n\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-draw { animation: none; stroke-dashoffset: 0; }\n  .hb-tip, .hb-chart-svg g, .hb-hbar-bar, .hb-slice, .hb-pie-legend tr { transition: none; }\n}\n\n.hb-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 4px 12px;\n  margin-top: 6px;\n  font-size: 12px;\n  line-height: 16px;\n  color: var(--hb-muted);\n}\n.hb-legend-item { display: inline-flex; align-items: center; gap: 6px; }\n.hb-legend-dot { flex: none; width: 10px; height: 10px; border-radius: 999px; }\n.hb-legend-value { color: var(--hb-ink-2); font-variant-numeric: tabular-nums; }\n\n/* Pie and donut: the legend sits beside the drawing from 440px wide, below it when narrower. It stops at 420px so\n   amounts stay near their names when the donut fills a wide section. */\n.hb-pie { container-type: inline-size; }\n.hb-pie-body { position: relative; display: flex; flex-direction: column; gap: 14px; margin-top: 10px; }\n@container (min-width: 440px) {\n  .hb-pie-body { flex-direction: row; align-items: center; gap: 20px; }\n  .hb-pie-body .hb-pie-svg { margin: 0; }\n}\n.hb-pie-svg { display: block; flex: none; margin: 0 auto; user-select: none; }\n.hb-pie-total { font-size: 17px; font-weight: 650; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-slice { cursor: pointer; stroke: var(--hb-surface); stroke-width: 2; stroke-linejoin: round; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend { flex: 1; min-width: 0; max-width: 420px; border-collapse: collapse; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }\n.hb-pie-legend tr { cursor: pointer; transition: opacity 0.15s var(--hb-ease-out); }\n.hb-pie-legend td { padding: 3px 12px 3px 0; vertical-align: top; }\n.hb-pie-legend td:last-child { padding-right: 0; }\n.hb-pie-swatch { width: 10px; }\n.hb-pie-swatch i { display: block; width: 10px; height: 10px; margin-top: 4px; border-radius: 3px; }\n.hb-pie-name { width: 100%; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-pie-value { text-align: right; font-weight: 600; white-space: nowrap; }\n.hb-pie-share { text-align: right; color: var(--hb-muted); white-space: nowrap; }\n\n/* Horizontal bars: label | bar | value on each row. */\n.hb-hbar-box { position: relative; margin: 10px 0 4px; }\n.hb-hbar-grid {\n  display: grid;\n  grid-template-columns: fit-content(40%) minmax(0, 1fr) max-content;\n  gap: 8px 12px;\n  align-items: center;\n  font-size: 13px;\n}\n.hb-hbar-label { min-width: 64px; line-height: 17px; color: var(--hb-ink-2); }\n.hb-hbar-tracks, .hb-hbar-values { display: flex; flex-direction: column; gap: 4px; }\n.hb-hbar-track { position: relative; height: 14px; }\n.hb-hbar-zero { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--hb-line-strong); }\n.hb-hbar-bar { position: absolute; top: 0; bottom: 0; border-radius: 3px; }\n.hb-hbar-value { line-height: 14px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.hb-hbar-many .hb-hbar-track { height: 12px; }\n.hb-hbar-many .hb-hbar-value { font-size: 12px; line-height: 12px; }\n.hb-hbar-up { color: var(--hb-good); }\n.hb-hbar-down { color: var(--hb-warn); }\n\n/* The drill-down detail (ChartDetail.tsx): one datum, focused, over the whole window \u2014 the same scrim, the same\n   z and appear as the photo strip's full-size view. It mounts BESIDE the chart figure, never inside the card: a\n   card that transforms or contains its own box \u2014 every entrance animation does, and Chrome measures a fixed\n   descendant then resolving to that box, not the window (probed on Chrome 157; the container-type the pie already\n   carries alone does NOT contain fixed) \u2014 would shrink an inside-mounted overlay to the card. Out of flow, the\n   sibling mount costs the board's widths nothing \u2014 Chrome measures exactly that (tests/test_chart_drilldown_overlay.py). */\n.hb-chart-detail {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  padding: 32px;\n  background: rgba(0, 0, 0, 0.82);\n  animation: hb-appear 0.18s ease-out;\n}\n/* Gate its own entrance AFTER the rule that declares it, so the cascade actually settles it: with reduced\n   motion the scrim rests at the window's true corner (Chrome measures the -4px the animation starts at). */\n@media (prefers-reduced-motion: reduce) {\n  .hb-chart-detail { animation: none; }\n}\n.hb-chart-detail-card {\n  box-sizing: border-box;\n  width: min(440px, 100%);\n  max-height: 100%;\n  overflow: auto;\n  padding: 20px 22px 18px;\n  border-radius: 16px;\n  background: var(--hb-surface);\n  box-shadow: var(--hb-shadow);\n  color: var(--hb-ink);\n}\n.hb-chart-detail-where { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--hb-muted); }\n.hb-chart-detail-title { margin-top: 2px; font-size: 24px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; overflow-wrap: anywhere; }\n.hb-detail-row {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  margin-top: 10px;\n  padding-top: 10px;\n  border-top: 1px solid var(--hb-line);\n  font-size: 14px;\n  font-variant-numeric: tabular-nums;\n}\n.hb-detail-row i { flex: none; width: 10px; height: 10px; border-radius: 3px; }\n.hb-detail-name { flex: 1; min-width: 0; color: var(--hb-ink-2); overflow-wrap: anywhere; }\n.hb-detail-value { font-weight: 700; text-align: right; overflow-wrap: anywhere; }\n.hb-detail-note { margin-top: 10px; font-size: 12.5px; color: var(--hb-muted); }\n.hb-detail-source { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--hb-line); font-size: 11.5px; text-align: right; color: var(--hb-muted); }\n.hb-detail-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; }\n.hb-detail-ask {\n  min-height: 36px;\n  padding: 7px 12px;\n  border: 1px solid var(--hb-line-strong);\n  border-radius: 9px;\n  background: transparent;\n  color: var(--hb-ink);\n  font: inherit;\n  font-size: 13px;\n  cursor: pointer;\n}\n.hb-detail-ask:hover { background: var(--hb-line); }\n.hb-detail-ask:focus-visible { outline: 2px solid var(--hb-chart-1); outline-offset: 2px; }\n.hb-detail-action-status { min-height: 1.2em; font-size: 12px; color: var(--hb-muted); }\n\n/* The dialog's close control, riding in its corner over the scrim \u2014 the same shape the photo strip and the\n   host's own full-size layers use (the class is shared so one rule styles every corner close). */\n.hb-overlay-close {\n  position: absolute;\n  top: 14px;\n  right: 14px;\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  width: 32px;\n  height: 32px;\n  padding: 0;\n  border: 1px solid rgba(255, 255, 255, 0.35);\n  border-radius: 9px;\n  background: rgba(0, 0, 0, 0.45);\n  color: #fff;\n  cursor: pointer;\n}\n.hb-overlay-close:hover { background: rgba(0, 0, 0, 0.65); }\n\n/* The stats kinds (gauge, bullet, funnel, pareto, radar, control, bubble, box, treemap \u2014 StatFrame.tsx): every one is a\n   single svg drawn at the card's measured width, so nothing here scales text or shapes; type is 11px and up. */\n.hb-stat .hb-chart-plot { margin-top: 10px; }\n.hb-gauge-big { font-weight: 800; letter-spacing: -0.03em; fill: var(--hb-ink); font-variant-numeric: tabular-nums; }\n.hb-gauge-sub { font-size: 12px; fill: var(--hb-muted); }\n.hb-funnel-label, .hb-bullet-label { fill: var(--hb-ink-2); font-size: 12px; }\n.hb-funnel-value { font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }\n.hb-funnel-conv { font-variant-numeric: tabular-nums; }\n.hb-bullet-num { font-size: 12px; }\n.hb-radar-name { fill: var(--hb-ink-2); font-size: 12px; }\n.hb-bubble-name { fill: var(--hb-ink-2); font-size: 11.5px; }\n.hb-treemap-label { font-size: 12.5px; font-weight: 650; fill: var(--hb-ink); pointer-events: none; }\n.hb-treemap-value { font-size: 12px; fill: var(--hb-ink-2); font-variant-numeric: tabular-nums; pointer-events: none; }\n.hb-treemap-tile { cursor: pointer; }\n.hb-pareto-bar, .hb-box-box { transition: opacity 0.15s var(--hb-ease-out); }\n";
 
 // src/blocks/images/images.css
 var images_default = "/* Photos */\n.hb-photos { margin: 0; display: flex; flex-direction: column; gap: 8px; }\n.hb-photo-strip {\n  display: flex;\n  gap: 10px;\n  overflow-x: auto;\n  padding-bottom: 6px;\n  scroll-snap-type: x mandatory;\n  scrollbar-width: thin;\n}\n.hb-photo {\n  position: relative;\n  flex: 0 0 220px;\n  min-width: 0;\n  height: auto;\n  margin: 0;\n  overflow: hidden;\n  border: 1px solid var(--hb-line);\n  border-radius: 14px;\n  background: var(--hb-card);\n  color: inherit;\n  font: inherit;\n  scroll-snap-align: start;\n}\n.hb-photo-open {\n  display: flex;\n  flex-direction: column;\n  justify-content: flex-start;\n  align-items: stretch;\n  width: 100%;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: zoom-in;\n}\n.hb-photo-open:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: -2px; }\n.hb-photo-download {\n  position: absolute;\n  right: 8px;\n  bottom: 8px;\n  z-index: 1;\n  display: flex;\n  align-items: center;\n  justify-content: center;\n  width: 28px;\n  height: 28px;\n  border-radius: 8px;\n  background: rgba(0, 0, 0, 0.6);\n  color: #fff;\n  font: inherit;\n  font-size: 16px;\n  line-height: 1;\n  text-decoration: none;\n  opacity: 0;\n  transition: opacity 0.12s var(--hb-ease-out);\n}\n.hb-photo:hover .hb-photo-download,\n.hb-photo:focus-within .hb-photo-download { opacity: 1; }\n.hb-photo-label {\n  display: flex;\n  flex-direction: column;\n  gap: 2px;\n  min-width: 0;\n  flex: 1;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: zoom-in;\n}\n.hb-photo-label:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-photo-download:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n@media (hover: none) { .hb-photo-download { opacity: 1; } }\n@media (prefers-reduced-motion: reduce) { .hb-photo-download { transition: none; } }\n/* Four or more pictures read better as a grid: same cards and tokens, no sideways scroll. No model-written field. */\n.hb-photos-grid .hb-photo-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); overflow: visible; }\n.hb-photos-grid .hb-photo { flex: initial; width: auto; }\n/* In the full gallery the control sits on the right of the caption row, centred with it; the strip keeps it on the image. */\n.hb-photos-grid .hb-photo-text { flex-direction: row; align-items: center; gap: 8px; }\n.hb-photos-grid .hb-photo-download { position: static; flex: 0 0 28px; opacity: 1; }\n@media (max-width: 520px) { .hb-photos-grid .hb-photo-strip { grid-template-columns: 1fr; } }\n.hb-photo img { display: block; width: 100%; height: 150px; object-fit: cover; background: var(--hb-well); }\n/* In the gallery each photo keeps the shape of a photo: the width sets the height, so a wide window adds columns. */\n.hb-photos-grid .hb-photo img { height: auto; aspect-ratio: 4 / 3; }\n.hb-photo-text { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; }\n.hb-photo-caption {\n  display: -webkit-box;\n  -webkit-line-clamp: 2;\n  -webkit-box-orient: vertical;\n  overflow: hidden;\n  font-size: 13px;\n  line-height: 17px;\n  font-weight: 600;\n}\n.hb-photo-source { font-size: 11.5px; color: var(--hb-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hb-photo-overlay {\n  position: fixed;\n  inset: 0;\n  z-index: 2147483000;\n  display: flex;\n  flex-direction: column;\n  align-items: center;\n  justify-content: center;\n  gap: 12px;\n  padding: 32px;\n  background: rgba(0, 0, 0, 0.82);\n  cursor: zoom-out;\n  animation: hb-appear 0.18s var(--hb-ease-out);\n}\n.hb-photo-overlay img { margin: 0; max-width: 100%; max-height: calc(100% - 48px); border-radius: 10px; object-fit: contain; }\n.hb-photo-overlay-text { max-width: 720px; text-align: center; font-size: 14px; color: rgba(255, 255, 255, 0.92); }\n.hb-photo-overlay-text span { color: rgba(255, 255, 255, 0.6); }\n";
@@ -15306,7 +15469,7 @@ var STYLE_PARTS = [
 var styles_default = STYLE_PARTS.join("\n");
 
 // src/plugin.tsx
-import { jsx as jsx75 } from "react/jsx-runtime";
+import { jsx as jsx76 } from "react/jsx-runtime";
 var ID4 = "hermes-genui";
 var STYLE_ID = "hermes-genui-css";
 function injectStyles() {
@@ -15336,7 +15499,7 @@ var plugin_default = {
       area: TRANSCRIPT_DIRECTIVE_AREA,
       data: {
         name: "blocks",
-        render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx75(BlockActions.Provider, { value: {
+        render: ({ attrs, sessionId, streaming }) => /* @__PURE__ */ jsx76(BlockActions.Provider, { value: {
           send: sendIn(sessionId),
           fill: fillIn(sessionId),
           open: openChat,
@@ -15344,14 +15507,14 @@ var plugin_default = {
           rest,
           blockId: attrs?.id,
           sessionScope: sessionId
-        }, children: /* @__PURE__ */ jsx75(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load }) })
+        }, children: /* @__PURE__ */ jsx76(BlockTag, { id: attrs?.id, streaming: Boolean(streaming), load }) })
       }
     });
     ctx.register({
       id: "hermes-genui-shelf",
       area: CHAT_EMPTY_AREA,
       data: {
-        render: () => /* @__PURE__ */ jsx75(BlockActions.Provider, { value: { send: sendIn(), fill: fillIn(), rest }, children: /* @__PURE__ */ jsx75(LibraryEntry, {}) })
+        render: () => /* @__PURE__ */ jsx76(BlockActions.Provider, { value: { send: sendIn(), fill: fillIn(), rest }, children: /* @__PURE__ */ jsx76(LibraryEntry, {}) })
       }
     });
     const open = (text) => openAndFill(text, host ?? {});
