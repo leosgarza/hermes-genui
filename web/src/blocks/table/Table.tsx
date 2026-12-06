@@ -9,13 +9,14 @@ import { StructuredTable } from "./StructuredTable";
 import { bigNumber, changeOf, isChangeColumn, miniBar } from "./cells";
 import { cellNumber, isNumberColumn, nextSort, sortedOrder, type SortState } from "./sort";
 import { InlineText } from "../../lib/InlineText";
+import { ItemDetails } from "../../core/ItemDetails";
 
 // Mini bars need a few rows to compare; with 2 the coloured numbers say it all.
 const MINI_BARS_FROM = 3;
 
 export function Table(props: TableBlock) {
   if ("structured" in props && props.structured) return <StructuredTable {...props} />;
-  const { columns, rows, highlight, caption } = props as LegacyTable;
+  const { columns, rows, highlight, caption, rowDetails } = props as LegacyTable;
   const [sort, setSort] = useState<SortState>(null);
   const order = sortedOrder(rows, sort);
   const bestRow = highlight && "row" in highlight ? highlight.row : -1;
@@ -63,6 +64,8 @@ export function Table(props: TableBlock) {
                       {bar !== null && <MiniBar value={bar} largest={largest[c]} />}
                       {big ? big.short : <InlineText text={cell} />}
                       {c === 0 && r === bestRow && <span className="hb-chip hb-chip-soft">Best</span>}
+                      {c === 0 && rowDetails?.[r]?.length ? <ItemDetails label={rows[r][0] || `Row ${r + 1}`}
+                        kind="Table row" items={rowDetails[r]} values={columns.map((name, ci) => ({ name, value: rows[r][ci] })).filter((v) => v.value)} /> : null}
                     </td>
                   );
                 })}

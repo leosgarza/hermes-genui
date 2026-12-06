@@ -8,6 +8,7 @@
 // contains its own box would shrink a fixed overlay mounted within it to the card (Chrome measures that;
 // tests/test_chart_drilldown_overlay.py keeps it so).
 import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DetailItems, type DetailItem } from "../../core/DetailItems";
 import { popLayer, pushLayer } from "../../core/overlays";
 import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
@@ -26,6 +27,7 @@ export type Detail = {
   note?: string;
   source?: string;
   items?: DetailItem[];
+  subjectType?: "item";
 };
 
 /** One word for one piece of each drawing, used as the detail's kicker. A waterfall says "Step" for a move and
@@ -68,19 +70,22 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
       if (tap === taps.current) setSaid(result);
     });
   };
+  const itemSubject = detail.subjectType === "item";
   const ask = () => act(askAbout(detail));
 
-  return (
-    <div ref={dialog} className="hb-chart-detail" role="dialog" aria-modal="true" aria-label={`Chart details: ${detail.datum}`}
+  const content = (
+    <div ref={dialog} className="hb-chart-detail" role="dialog" aria-modal="true"
+      aria-label={`${itemSubject ? "Details" : "Chart details"}: ${detail.datum}`}
       onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <button ref={close} type="button" className="hb-overlay-close" aria-label="Close chart details" onClick={onClose}>
+      <button ref={close} type="button" className="hb-overlay-close"
+        aria-label={itemSubject ? "Close details" : "Close chart details"} onClick={onClose}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
           strokeLinecap="round" aria-hidden="true">
           <path d="M6 6l12 12M18 6L6 18" />
         </svg>
       </button>
       <div className="hb-chart-detail-card">
-        <div className="hb-chart-detail-where">{detail.kind}{detail.chartTitle ? ` · ${detail.chartTitle}` : ""}</div>
+        <div className="hb-chart-detail-where">{detail.kind}{!itemSubject && detail.chartTitle ? ` · ${detail.chartTitle}` : ""}</div>
         <div className="hb-chart-detail-title">{detail.datum}</div>
         {detail.rows.map((row, k) => (
           <div key={k} className="hb-detail-row">
@@ -106,6 +111,7 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
       </div>
     </div>
   );
+  return itemSubject ? createPortal(content, document.body) : content;
 }
 
 /** A reader's question names the chart, datum, values and visible item labels; run prompts stay behind their own buttons. */
@@ -116,7 +122,8 @@ function askAbout(detail: Detail): string {
     const words = typeof item === "string" ? item : item.note ? `${item.label} (${item.note})` : item.label;
     return askWords(words);
   }).filter(Boolean);
-  const subject = askWords(detail.chartTitle || "this chart");
+  const subject = askWords(detail.subjectType === "item" ? detail.datum : detail.chartTitle || "this chart");
   const datum = askWords(detail.datum);
-  return `Tell me about ${subject} — ${datum}.${values ? ` Values: ${values}.` : ""}${items.length ? ` Items: ${items.join("; ")}.` : ""}`;
+  const opening = detail.subjectType === "item" ? `Tell me about ${subject}.` : `Tell me about ${subject} — ${datum}.`;
+  return `${opening}${values ? ` Values: ${values}.` : ""}${items.length ? ` Items: ${items.join("; ")}.` : ""}`;
 }

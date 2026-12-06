@@ -3,7 +3,8 @@
 import sys
 from decimal import ROUND_HALF_UP, Decimal
 
-from .common import first_of, has_text, is_number, safe_text, with_unit
+from .common import (check_item_details, check_optional_details, first_of, has_text, is_number,
+                     safe_text, text_details, with_unit)
 
 # A trend is a small line under the number: enough points to show a shape, few enough to stay small.
 TREND_POINTS = (2, 60)
@@ -23,11 +24,12 @@ def check_kpis(block: dict, path: str) -> list[tuple[str, str]]:
     problems = []
     for i, item in enumerate(items):
         problems += _check_figure(item, f"{path}.items.{i}", "item")
+    problems += check_item_details(items, [f"{path}.items.{i}" for i in range(len(items))], path)
     return problems
 
 
 def check_stat(block: dict, path: str) -> list[tuple[str, str]]:
-    return _check_figure(block, path, "stat")
+    return _check_figure(block, path, "stat") + check_optional_details(block, path)
 
 
 def _check_figure(item: object, path: str, what: str) -> list[tuple[str, str]]:
@@ -164,9 +166,23 @@ def _figure(item: dict) -> str:
 
 
 def text_stat(block: dict) -> str:
-    return _figure(block)
+    line = _figure(block)
+    details = text_details(block.get("details"))
+    return f"{line}\nDetails: {details}" if line and details else line
 
 
 def text_kpis(block: dict) -> str:
-    items = block.get("items") if isinstance(block.get("items"), list) else []
-    return "\n".join(line for line in (_figure(it) for it in items if isinstance(it, dict)) if line)
+    items = block.get("items")
+    if not isinstance(items, list):
+        return ""
+    lines = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        line = _figure(item)
+        if line:
+            lines.append(line)
+            details = text_details(item.get("details"))
+            if details:
+                lines.append(f"Details: {details}")
+    return "\n".join(lines)

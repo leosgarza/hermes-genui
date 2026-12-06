@@ -3,6 +3,7 @@
 // the owner, freshness and one action (plus a quieter second one). Cards come as one list, or as labelled shelves.
 import { useContext } from "react";
 import { BlockActions } from "../../host/actions";
+import { ItemDetails } from "../../core/ItemDetails";
 import type { CardItem, CardRing, CardShelf, CardsBlock } from "./read";
 
 // A status chip borrows the tone vocabulary; "unknown" is never good, never blank (see needs line).
@@ -61,6 +62,13 @@ function Card({ card, layout }: { card: CardItem; layout: Layout }) {
   const band = card.ring || (card.metrics && card.metrics.length);
   const action = card.action;
   const secondary = card.secondary;
+  const detailValues = [
+    { name: "Status", value: card.status ?? "" },
+    { name: "Owner", value: card.owner ?? "" },
+    { name: "Milestone", value: card.milestone ?? "" },
+    { name: "Needs", value: card.needs?.text ?? "" },
+    ...(card.metrics ?? []).map((metric) => ({ name: metric.label, value: metric.value })),
+  ].filter((row) => row.value);
   // A full-row card is only meaningful on a two-up wall; on one or three columns the span is ignored, not refused.
   const wide = card.span === 2 && spanFillsRow(layout);
   return (
@@ -99,6 +107,7 @@ function Card({ card, layout }: { card: CardItem; layout: Layout }) {
       <Facts card={card} />
 
       <NeedsLine card={card} />
+      <ItemDetails label={card.title} kind="Project" items={card.details} values={detailValues} />
 
       {(card.freshness || card.stale || action || secondary) && (
         <footer className="hb-card-foot">

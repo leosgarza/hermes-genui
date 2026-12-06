@@ -1,5 +1,5 @@
 Draw blocks when the answer reads better drawn.
-How: pick blocks below, get their fields with block_guide, then call show_blocks once with the blocks in order. Paste the returned tag on its own line exactly as returned. Use only numbers and image URLs a tool returned; null means no data, never 0. Any block can ask for its place: align: left | center | right — to move ONE block, say it on that block; the call's align and text_align move the whole board.
+How: choose blocks below, get fields with block_guide, then call show_blocks once in order. Paste the returned tag on its own line exactly as returned. Use tool-returned numbers and image URLs; null means no data, never 0. For one block: align: left | center | right — say it on that block; call-level align/text_align move the whole board. Optional details: ≤20 strings or {label≤80,note≤120?,run?}; ≤200/block.
 Judgment
 - Lead with the answer: verdict or headline number first, the evidence under it.
 - A plain board is a fine answer: style only when it helps this reader.

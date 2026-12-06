@@ -1,7 +1,11 @@
 import { actsBeforeTheModel, clean, firstList, firstText, firstTextOrNumber, firstWords, https, icon, keepFirst, NO_SEND, type Trail } from "../../core/fields";
 import type { IconName } from "../../lib/icons";
+import { readDetailItems, type DetailBudget, type DetailItem } from "../../core/DetailItems";
 
-export type ListItem = { title: string; subtitle?: string; value?: string; bar?: number; icon?: IconName; image?: string; run?: string; url?: string };
+export type ListItem = {
+  title: string; subtitle?: string; value?: string; bar?: number; icon?: IconName; image?: string; run?: string; url?: string;
+  details?: DetailItem[];
+};
 export type ListBlock = { type: "list"; title?: string; ranked: boolean; max?: number; items: ListItem[] };
 
 const MAX_ITEMS = 12;
@@ -27,8 +31,9 @@ export function readList(raw: any, here: Trail): ListBlock | null {
   const list = firstList([raw.items, raw.rows]);
   if (!list) return here.drop("list needs items");
   const items: ListItem[] = [];
+  const budget: DetailBudget = { used: 0 };
   list.forEach((item, i) => {
-    const row = readListItem(item);
+    const row = readListItem(item, here.at("items").at(i), budget);
     if (!row) {
       here.at("items").at(i).drop("row has no title");
       return;
@@ -52,7 +57,7 @@ export function readList(raw: any, here: Trail): ListBlock | null {
  *   {text: "**MTR**, the gold standard", score: 5}  → {title: "**MTR**, the gold standard", value: "5"}
  *   {name: "CTR", text: "Benne dosa", badge: "Iconic"} → {title: "CTR", subtitle: "Benne dosa", value: "Iconic"}
  */
-function readListItem(item: any): ListItem | null {
+function readListItem(item: any, here: Trail, budget: DetailBudget): ListItem | null {
   if (typeof item === "string") {
     const title = firstText([item], 80);
     return title ? { title } : null;
@@ -72,6 +77,7 @@ function readListItem(item: any): ListItem | null {
     image: https(item.image),
     run: firstText([item.run], 300),
     url: https(item.url),
+    details: readDetailItems(item.details, here.at("details"), budget),
   });
 }
 

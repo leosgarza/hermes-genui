@@ -1,11 +1,12 @@
 // Rich rows: a rank number, then an icon or photo (or, with neither, the title's first letter in a coloured circle), a
 // title with a line under it, and a value on the right. A row with `run` sends that message when tapped; a row with a
 // url is a plain link that opens in the browser.
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { BlockActions } from "../../host/actions";
 import type { ListBlock, ListItem } from "./read";
 import { InlineText } from "../../lib/InlineText";
 import { Icon } from "../../lib/Icon";
+import { ItemDetails } from "../../core/ItemDetails";
 import { avatarColour, initialOf, rowLead } from "./rowAvatar";
 
 export function List({ title, ranked, items, max }: ListBlock) {
@@ -54,14 +55,23 @@ function ListRow({ item, rank, ceiling }: { item: ListItem; rank: number | null;
       {(item.run || item.url) && <Chevron />}
     </>
   );
+  let row: ReactNode;
   if (item.run) {
     const run = item.run;
-    return <button type="button" className="hb-list-row hb-list-link hb-list-button" title={run} onClick={() => send(run)}>{body}</button>;
+    row = <button type="button" className="hb-list-row hb-list-link hb-list-button" title={run} onClick={() => send(run)}>{body}</button>;
+  } else if (item.url) {
+    row = <a className="hb-list-row hb-list-link" href={item.url} target="_blank" rel="noreferrer">{body}</a>;
+  } else {
+    row = <div className="hb-list-row">{body}</div>;
   }
-  if (item.url) {
-    return <a className="hb-list-row hb-list-link" href={item.url} target="_blank" rel="noreferrer">{body}</a>;
-  }
-  return <div className="hb-list-row">{body}</div>;
+  if (!item.details?.length) return row;
+  const values = [
+    { name: "Subtitle", value: item.subtitle ?? "" },
+    { name: "Value", value: item.value ?? (item.bar !== undefined ? String(item.bar) : "") },
+  ].filter((entry) => entry.value);
+  return <div className="hb-list-entry-with-details">
+    {row}<ItemDetails label={item.title} kind="List item" items={item.details} values={values} />
+  </div>;
 }
 
 function Chevron() {

@@ -1,7 +1,11 @@
 import { clean, firstList, firstText, keepFirst, num, str, textOrNumber, type Trail } from "../../core/fields";
+import { readDetailItems, type DetailBudget, type DetailItem } from "../../core/DetailItems";
 
 export type Highlight = { row: number } | { column: number };
-export type LegacyTable = { type: "table"; columns: string[]; rows: string[][]; highlight?: Highlight; caption?: string };
+export type LegacyTable = {
+  type: "table"; columns: string[]; rows: string[][]; highlight?: Highlight; caption?: string;
+  rowDetails?: (DetailItem[] | undefined)[];
+};
 
 export type TableColumnKind = "text" | "number" | "currency" | "percent" | "date" | "badge" | "link" | "bar" | "sources";
 export type TableColumn = {
@@ -10,7 +14,7 @@ export type TableColumn = {
 };
 export type TableCell = { text: string; value?: number; url?: string; tone?: "accent" | "good" | "warn" | "neutral" };
 export type TableSource = { label: string; url?: string };
-export type StructuredRow = { cells: Record<string, TableCell>; sources: TableSource[] };
+export type StructuredRow = { cells: Record<string, TableCell>; sources: TableSource[]; details?: DetailItem[] };
 export type AggregateOp = "sum" | "avg" | "min" | "max" | "count";
 export type Aggregate = { column: string; op: AggregateOp; label: string };
 export type StructuredTable = {
@@ -162,10 +166,12 @@ function readStructuredTable(raw: any, here: Trail, caption: string | undefined)
   if (!columns.length) return here.drop("table needs columns");
   const rawRows = Array.isArray(raw.rows) ? raw.rows : [];
   const rows: StructuredRow[] = [];
-  rawRows.slice(0, MAX_ROWS).forEach((row: any) => {
+  const budget: DetailBudget = { used: 0 };
+  rawRows.slice(0, MAX_ROWS).forEach((row: any, ri: number) => {
     const cells: Record<string, TableCell> = {};
     let hasCell = false;
     const sources = readSources(isObject(row) ? row.sources ?? row.sourceIds : undefined);
+    const details = isObject(row) ? readDetailItems(row.details, here.at("rows").at(ri).at("details"), budget) : undefined;
     columns.forEach((column, ci) => {
       const values = isObject(row) && isObject(row.cells) ? row.cells : row;
       const written = isObject(values) ? values : null;
@@ -180,7 +186,7 @@ function readStructuredTable(raw: any, here: Trail, caption: string | undefined)
       const cell = readStructuredCell(value, column);
       if (cell) { cells[column.id] = cell; hasCell = true; }
     });
-    if (hasCell || sources.length) rows.push({ cells, sources });
+    if (hasCell || sources.length || details?.length) rows.push({ cells, sources, ...(details ? { details } : {}) });
   });
   if (rawRows.length > MAX_ROWS) here.drop("table keeps 30 rows");
   if (!rows.length) return here.drop("table needs at least one row");
@@ -239,15 +245,22 @@ export function readTable(raw: any, here: Trail): TableBlock | null {
   columns = keepFirst(columns, MAX_COLUMNS, here.at("columns"), "columns");
 
   const rows: string[][] = [];
+  const rowDetails: (DetailItem[] | undefined)[] = [];
+  const budget: DetailBudget = { used: 0 };
   rowsToRead.forEach((row, i) => {
     const cells = readRow(row, columns, here.at("rows").at(i));
-    if (cells) rows.push(cells);
+    if (cells) {
+      rows.push(cells);
+      rowDetails.push(isObject(row) ? readDetailItems(row.details, here.at("rows").at(i).at("details"), budget) : undefined);
+    }
   });
   if (!rows.length) here.drop("table has no rows");
   const kept = keepFirst(rows, MAX_ROWS, here.at("rows"), "rows");
 
   const highlight = readHighlight(raw.highlight, columns, kept, here.at("highlight"));
-  return clean({ type: "table" as const, columns, rows: kept, highlight, caption });
+  const keptDetails = rowDetails.slice(0, kept.length);
+  return clean({ type: "table" as const, columns, rows: kept, highlight, caption,
+    rowDetails: keptDetails.some((items) => items?.length) ? keptDetails : undefined });
 }
 
 /** Column names as text: ["Phone", {label: "Price"}, 3] → ["Phone", "Price", "3"]. */

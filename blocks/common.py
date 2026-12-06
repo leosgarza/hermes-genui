@@ -213,6 +213,74 @@ def check_detail_items(
     return problems
 
 
+def check_detail_list(value: object, path: str) -> list[tuple[str, str]]:
+    """Check one item's optional details list using the chart detail-item contract and the same caps."""
+    if not isinstance(value, list):
+        return [(path, "details needs a list")]
+    problems: list[tuple[str, str]] = []
+    if len(value) > DETAILS_PER_DATUM:
+        problems.append((path, f"details takes at most {DETAILS_PER_DATUM} items"))
+    for i, item in enumerate(value):
+        at = f"{path}.{i}"
+        if isinstance(item, str):
+            if not (has_text(item) and len(item) <= DETAIL_LABEL_MAX):
+                problems.append((at, f"item needs a label of at most {DETAIL_LABEL_MAX} characters"))
+            continue
+        if not isinstance(item, dict):
+            problems.append((at, "item needs text or an object with a label"))
+            continue
+        if not (has_text(item.get("label")) and len(item["label"]) <= DETAIL_LABEL_MAX):
+            problems.append((f"{at}.label", f"item needs a label of at most {DETAIL_LABEL_MAX} characters"))
+        if not short_text(item.get("note"), DETAIL_NOTE_MAX):
+            problems.append((f"{at}.note", f"note is text of at most {DETAIL_NOTE_MAX} characters"))
+        if "run" in item:
+            run = item.get("run")
+            if not has_text(run):
+                problems.append((f"{at}.run", "run needs a prompt"))
+            elif acts_before_the_model(run):
+                problems.append((f"{at}.run", NO_SEND))
+    return problems
+
+
+def check_item_details(items: list, item_paths: list[str], total_path: str) -> list[tuple[str, str]]:
+    """Check `details` on a block's items and enforce the shared 200-item block cap."""
+    problems: list[tuple[str, str]] = []
+    total = 0
+    for item, item_path in zip(items, item_paths):
+        if not isinstance(item, dict) or "details" not in item:
+            continue
+        details = item["details"]
+        problems += check_detail_list(details, f"{item_path}.details")
+        if isinstance(details, list):
+            total += len(details)
+    if total > DETAILS_PER_CHART:
+        problems.append((total_path, f"details takes at most {DETAILS_PER_CHART} items"))
+    return problems
+
+
+def check_optional_details(block: dict, path: str) -> list[tuple[str, str]]:
+    """Check a single-item block's optional top-level details list."""
+    return check_detail_list(block["details"], f"{path}.details") if "details" in block else []
+
+
+def text_details(value: object) -> str:
+    """One item's labels and notes as safe text; executable `run` prompts are never copied into a fallback."""
+    if not isinstance(value, list):
+        return ""
+    words: list[str] = []
+    for item in value[:DETAILS_PER_DATUM]:
+        if isinstance(item, str):
+            label, note = safe_text(item, DETAIL_LABEL_MAX), ""
+        elif isinstance(item, dict):
+            label = safe_text(item.get("label"), DETAIL_LABEL_MAX)
+            note = safe_text(item.get("note"), DETAIL_NOTE_MAX)
+        else:
+            continue
+        if label:
+            words.append(f"{label} ({note})" if note else label)
+    return "; ".join(words)
+
+
 # A short lowercase name another block can point at: a flow's id, its nodes' ids, a steps block's `for`.
 SLUG = re.compile(r"[a-z][a-z0-9_-]{0,23}")
 SLUG_RULE = 'a short lowercase slug like "tf" (a-z, 0-9, - or _; up to 24)'

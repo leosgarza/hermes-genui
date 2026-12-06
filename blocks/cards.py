@@ -6,7 +6,8 @@ metrics, what needs the owner, freshness, and one action (plus a quieter second 
 either as one `items` list or as labelled `shelves` ("Needs you / Active / Parked"), never both.
 """
 
-from .common import NO_SEND, acts_before_the_model, has_text, is_safe_link, md_link, safe_text, safe_url
+from .common import (NO_SEND, acts_before_the_model, check_item_details, has_text, is_safe_link, md_link,
+                     safe_text, safe_url, text_details)
 from .kpis import is_trend
 
 CARD_MAX = 14
@@ -45,6 +46,16 @@ def check_cards(block: dict, path: str) -> list[tuple[str, str]]:
     if columns is not None and not (
             isinstance(columns, int) and not isinstance(columns, bool) and columns in (1, 2, 3)):
         problems.append((path, "columns must be 1, 2 or 3"))
+    detail_items, detail_paths = [], []
+    if isinstance(shelves, list):
+        for si, shelf in enumerate(shelves):
+            if isinstance(shelf, dict) and isinstance(shelf.get("items"), list):
+                detail_items.extend(shelf["items"])
+                detail_paths.extend(f"{path}.shelves.{si}.items.{i}" for i in range(len(shelf["items"])))
+    elif isinstance(block.get("items"), list):
+        detail_items = block["items"]
+        detail_paths = [f"{path}.items.{i}" for i in range(len(detail_items))]
+    problems += check_item_details(detail_items, detail_paths, path)
     return problems
 
 
@@ -276,6 +287,9 @@ def _cards_text(raw_items: object) -> str:
         needs = _needs_line(item)
         if needs:
             lines.append(needs)
+        details = text_details(item.get("details"))
+        if details:
+            lines.append(f"Details: {details}")
         action = item.get("action")
         if isinstance(action, dict) and has_text(action.get("label")):
             lines.append(_action_line(action))

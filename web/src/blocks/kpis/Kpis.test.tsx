@@ -1,10 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pinLocale } from "../../lib/locale.testing";
 import { kpiValue, sparkPath } from "./Kpis";
 import { fmt } from "../chart/chartData";
 import { Blocks } from "../../core/Blocks";
 import { readBlocks } from "../../core/readBlocks";
+import { BlockActions } from "../../host/actions";
 
 afterEach(cleanup);
 
@@ -56,6 +57,24 @@ describe("big values", () => {
 });
 
 describe("kpi card", () => {
+  it("opens the shared details dialog for this KPI and asks about the selected number", () => {
+    const blocks = readBlocks([{ type: "kpis", items: [
+      { label: "Revenue", value: 42, details: ["Invoice 42", { label: "Receipts", note: "settled" }] },
+      { label: "Returns", value: 3, details: ["Return 3"] },
+    ] }]);
+    const send = vi.fn(async () => "sent" as const);
+    render(<BlockActions.Provider value={{ send, fill: () => {} }}><Blocks blocks={blocks} /></BlockActions.Provider>);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show details for Revenue" }));
+    const dialog = screen.getByRole("dialog", { name: "Details: Revenue" });
+    expect(dialog.textContent).toContain("Invoice 42");
+    expect(dialog.textContent).toContain("Receipts");
+    expect(dialog.textContent).toContain("settled");
+    expect(dialog.textContent).not.toContain("Return 3");
+    fireEvent.click(screen.getByRole("button", { name: "Ask about this" }));
+    expect(send).toHaveBeenCalledWith(expect.stringContaining("Revenue"));
+  });
+
   it("writes the change as a coloured line", () => {
     const { container } = render(<Blocks blocks={readBlocks([{ type: "kpis", items: [
       { label: "Close", value: 80, change: -20 }, { label: "MSFT", value: 210, change: 5 }, { label: "Flat", value: 1 }] }])} />);

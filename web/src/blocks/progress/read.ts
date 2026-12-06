@@ -1,4 +1,5 @@
 import { clean, keepFirst, num, str, type Trail } from "../../core/fields";
+import { readDetailItems, type DetailItem } from "../../core/DetailItems";
 
 /** A checkpoint's label is text, or a number the drawing writes in the block's unit (250000 with "₹" → "₹2.5L"). */
 export type Step = { label: string | number; at: number };
@@ -15,6 +16,7 @@ export type Segment = { value: number; label?: string; tone?: Tone };
 export type ProgressBlock = {
   type: "progress"; title: string; value: number | null; goal: number | null; unit?: string; steps: Step[];
   shape?: Shape; show_percent?: boolean; tone?: Tone; thresholds?: Threshold[]; segments?: Segment[];
+  details?: DetailItem[];
 };
 
 const TONES: Record<string, Tone> = {
@@ -120,5 +122,6 @@ export function readProgress(raw: any, here: Trail): ProgressBlock | null {
     steps: keepFirst(steps, 6, here, "checkpoints"),
     thresholds: thresholds.length ? keepFirst(thresholds, 6, here, "thresholds") : undefined,
     segments: segments.length ? keepFirst(segments, 5, here, "segments") : undefined,
+    details: readDetailItems(raw.details, here.at("details")),
   });
 }

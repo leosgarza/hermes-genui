@@ -10,7 +10,16 @@
   color: inherit;
   text-decoration: none;
 }
-.hb-list > .hb-list-row:first-child, .hb-list-heading + .hb-list-row { border-top: 0; }
+.hb-list-entry-with-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-top: 1px solid var(--hb-line);
+}
+.hb-list-entry-with-details > .hb-list-row { min-width: 0; border-top: 0; padding-right: 0; }
+.hb-list-entry-with-details > .hb-item-details-trigger { margin: 0 16px 0 8px; }
+.hb-list > .hb-list-row:first-child, .hb-list-heading + .hb-list-row,
+.hb-list > .hb-list-entry-with-details:first-child, .hb-list-heading + .hb-list-entry-with-details { border-top: 0; }
 .hb-list-link { cursor: pointer; transition: background 0.15s; }
 .hb-list-link:hover { background: var(--hb-well); }
 .hb-list-rank {

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { InlineText } from "../../lib/InlineText";
 import { useSetWalk } from "../flow/highlight";
 import type { StepsBlock } from "./read";
+import { ItemDetails } from "../../core/ItemDetails";
 
 export function Steps({ title, for: flow, items }: StepsBlock) {
   const [at, setAt] = useState(0);
@@ -44,6 +45,8 @@ export function Steps({ title, for: flow, items }: StepsBlock) {
           <img key={at} className="hb-steps-photo" src={photo} alt="" loading="lazy" referrerPolicy="no-referrer"
             onError={() => setFailed((was) => new Set(was).add(at))} />
         )}
+        <ItemDetails label={step.title} kind="Step" items={step.details}
+          values={[{ name: "Text", value: step.text ?? "" }, { name: "Step", value: `${at + 1} of ${items.length}` }].filter((v) => v.value)} />
       </div>
       <div className="hb-steps-foot">
         <div className="hb-steps-dots">

@@ -2,6 +2,7 @@
 import type { ProgressBlock, Segment, Shape, Step, Threshold, Tone } from "./read";
 import { Icon } from "../../lib/Icon";
 import { fmt } from "../chart/chartData";
+import { ItemDetails } from "../../core/ItemDetails";
 
 /**
  * How much of the track is filled, from 0 to 1. With no checkpoints it is value / goal. With checkpoints they sit
@@ -94,7 +95,7 @@ export function bandsOf(thresholds: Threshold[], goal: number | null): { from: n
   return bands;
 }
 
-export function Progress({ title, value, goal, unit, steps, shape = "line", show_percent, tone, thresholds = [], segments = [] }: ProgressBlock) {
+export function Progress({ title, value, goal, unit, steps, shape = "line", show_percent, tone, thresholds = [], segments = [], details }: ProgressBlock) {
   // A track carries marks (thresholds) or checkpoints (steps), not both: the reader drops steps when marks are given.
   const marks = thresholds.length ? thresholds : [];
   const checkpoints = marks.length ? [] : steps;
@@ -120,6 +121,8 @@ export function Progress({ title, value, goal, unit, steps, shape = "line", show
           : checkpoints.length
             ? <Checkpoints steps={checkpoints} value={value} share={share} unit={unit} />
             : <Bar share={share} marks={marks} goal={goal} unit={unit} />}
+      <ItemDetails label={title} kind="Progress" items={details}
+        values={[{ name: "Progress", value: amountOf(value, goal, unit) }]} />
     </div>
   );
 }

@@ -1,8 +1,8 @@
 """list: rows with a title, a subtitle and a value; ranked rows are numbered."""
 
 from .common import (
-    NO_SEND, acts_before_the_model, first_list, first_of, fmt_num,
-    has_any_text, has_text, is_number, safe_text,
+    NO_SEND, acts_before_the_model, check_item_details, first_list, first_of, fmt_num,
+    has_any_text, has_text, is_number, safe_text, text_details,
 )
 
 # A row's right-hand text, in the order the drawing side reads it (web read.ts): the bar is the last resort, so a row
@@ -26,12 +26,13 @@ def check_list(block: dict, path: str) -> list[tuple[str, str]]:
     rows = first_list(block, "items", "rows")
     risky = [(f"{path}.{key}.{i}", NO_SEND) for i, item in enumerate(rows)
              if isinstance(item, dict) and acts_before_the_model(item.get("run"))]
+    detail_problems = check_item_details(rows, [f"{path}.{key}.{i}" for i in range(len(rows))], path)
     if risky:
-        return risky
+        return [*risky, *detail_problems]
     for item in rows:
         if has_text(item) or (isinstance(item, dict) and has_any_text(item, "title", "name", "label", "text")):
-            return []
-    return [(path, "list needs at least one item with a title")]
+            return detail_problems
+    return [*detail_problems, (path, "list needs at least one item with a title")]
 
 
 def _value_of(row: dict) -> str:
@@ -70,6 +71,8 @@ def text_list(block: dict) -> str:
         if not value and is_number(bar) and bar >= 0:
             value = fmt_num(bar)
         mark = f"{len(lines) + 1}." if block.get("ranked") else "-"
-        lines.append(f"{mark} {name}" + (f" — {subtitle}" if subtitle else "") + (f" · {value}" if value else ""))
+        details = text_details(row.get("details")) if isinstance(row, dict) else ""
+        lines.append(f"{mark} {name}" + (f" — {subtitle}" if subtitle else "") + (f" · {value}" if value else "")
+                     + (f" · Details: {details}" if details else ""))
     title = safe_text(block.get("title"))
     return "\n".join(([f"**{title}**"] if title and lines else []) + lines)

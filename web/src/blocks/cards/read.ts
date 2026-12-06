@@ -1,6 +1,7 @@
 // cards: a compact wall of project cards — one block for a whole portfolio. Reads stored JSON into safe, drawable cards
 // and never invents values: an "unknown" stays the literal word, and nothing is turned into a zero or a blank.
 import { actsBeforeTheModel, clean, firstList, keepFirst, NO_SEND, num, safeLink, str, type Trail } from "../../core/fields";
+import { readDetailItems, type DetailBudget, type DetailItem } from "../../core/DetailItems";
 
 export type CardTone = "good" | "warn" | "bad" | "neutral";
 export type CardRing = { stages: string[]; at?: number; label?: string; tone?: CardTone; size?: "sm" | "md" };
@@ -11,6 +12,7 @@ export type CardItem = {
   title: string; id?: string; status?: string; span?: 1 | 2; ring?: CardRing; metrics?: CardMetric[];
   needs?: CardNeeds; freshness?: string; stale?: boolean; tags?: string[]; action?: CardAction;
   secondary?: CardAction; owner?: string; milestone?: string; trend?: string; budget?: string; arr?: string;
+  details?: DetailItem[];
 };
 /** Labelled group of cards: "Needs you · 3" holding the cards that need the owner. */
 export type CardShelf = { label: string; items: CardItem[] };
@@ -53,10 +55,11 @@ function ringSize(v: unknown): "sm" | "md" | undefined {
  *   → {type: "cards", items: [{title: "Mission Control", status: "active"}]}
  */
 export function readCards(raw: any, here: Trail): CardsBlock | null {
+  const budget: DetailBudget = { used: 0 };
   const list = firstList([raw.items, raw.cards]);
-  const read = list ? readList(list, here.at("items")) : [];
+  const read = list ? readList(list, here.at("items"), budget) : [];
   const items = read.length ? read : undefined;
-  const shelves = !items && Array.isArray(raw.shelves) ? readShelves(raw.shelves, here.at("shelves")) : undefined;
+  const shelves = !items && Array.isArray(raw.shelves) ? readShelves(raw.shelves, here.at("shelves"), budget) : undefined;
   if (!items && !shelves) return here.drop("cards needs items or shelves");
   const columns: 1 | 2 | 3 | undefined =
     raw.columns === 1 ? 1 : raw.columns === 2 ? 2 : raw.columns === 3 ? 3 : undefined;
@@ -64,10 +67,10 @@ export function readCards(raw: any, here: Trail): CardsBlock | null {
 }
 
 /** One list of cards as written → the cards that can be drawn, noting (and skipping) the ones that cannot. */
-function readList(list: unknown[], here: Trail): CardItem[] {
+function readList(list: unknown[], here: Trail, budget: DetailBudget): CardItem[] {
   const items: CardItem[] = [];
   list.forEach((item, i) => {
-    const card = readCard(item);
+    const card = readCard(item, here.at(i), budget);
     if (!card) {
       here.at(i).drop("card has no title");
       return;
@@ -83,7 +86,7 @@ function readList(list: unknown[], here: Trail): CardItem[] {
 }
 
 /** shelves: [{label, items}]; a shelf without a label or without a drawable card is noted and left out. */
-function readShelves(raw: any[], here: Trail): CardShelf[] | undefined {
+function readShelves(raw: any[], here: Trail, budget: DetailBudget): CardShelf[] | undefined {
   const shelves: CardShelf[] = [];
   raw.forEach((shelf: any, i: number) => {
     const label = shelf && typeof shelf === "object" ? str(shelf.label, 60) : undefined;
@@ -91,7 +94,7 @@ function readShelves(raw: any[], here: Trail): CardShelf[] | undefined {
       here.at(i).drop("shelf has no label");
       return;
     }
-    const items = Array.isArray(shelf.items) ? readList(shelf.items, here.at(i).at("items")) : [];
+    const items = Array.isArray(shelf.items) ? readList(shelf.items, here.at(i).at("items"), budget) : [];
     if (!items.length) {
       here.at(i).drop("shelf has no card with a title");
       return;
@@ -101,7 +104,7 @@ function readShelves(raw: any[], here: Trail): CardShelf[] | undefined {
   return shelves.length ? shelves : undefined;
 }
 
-function readCard(item: any): CardItem | null {
+function readCard(item: any, here: Trail, budget: DetailBudget): CardItem | null {
   if (!item || typeof item !== "object") return null;
   const title = str(item.title, 80);
   if (!title) return null;
@@ -123,6 +126,7 @@ function readCard(item: any): CardItem | null {
     trend: str(item.trend, 20),
     budget: str(item.budget, 40),
     arr: str(item.arr, 40),
+    details: readDetailItems(item.details, here.at("details"), budget),
   });
 }
 

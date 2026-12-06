@@ -5,12 +5,14 @@ repeated group again (`tick`)."""
 
 from .common import (
     SLUG_RULE,
+    check_item_details,
     first_list,
     has_text,
     is_https,
     is_slug,
     safe_text,
     short_text,
+    text_details,
 )
 from .flow import CHIPS, MAX_NODES, chips_ok, chips_text, is_count
 
@@ -40,6 +42,7 @@ def check_steps(block: dict, path: str) -> list[tuple[str, str]]:
         why = _item_problem(item)
         if why:
             problems.append((f"{path}.items.{i}", why))
+    problems += check_item_details(items, [f"{path}.items.{i}" for i in range(len(items))], path)
     return problems
 
 
@@ -90,7 +93,10 @@ def text_steps(block: dict, labels: dict | None = None) -> str:
     parts = []
     for i, item in enumerate(items, 1):
         head = f"**Step {i} of {len(items)} · {safe_text(item.get('title'), TITLE)}**"
+        details = text_details(item.get("details"))
         lines = [head, safe_text(item.get("text"), TEXT), *_change_lines(item, labels or {})]
+        if details:
+            lines.append(f"Details: {details}")
         parts.append("\n".join(line for line in lines if line))
     if not parts:
         return ""

@@ -14,6 +14,7 @@ import { Icon } from "../../lib/Icon";
 import { formatNumber } from "../../lib/format";
 import { shownCell } from "./cells";
 import { livePicks, pickedMessage, rowKey, rowMatches, selectedRows } from "./pick";
+import { ItemDetails } from "../../core/ItemDetails";
 import type { Aggregate, AggregateOp, StructuredRow, StructuredTable as TableBlock } from "./read";
 
 const PAGE = 10;
@@ -136,6 +137,9 @@ export function StructuredTable({ caption, columns, rows, filterable, page, aggr
                     {ci === 0 && row.sources.length > 0 && column.kind !== "sources" && (
                       <span className="hb-table-source-hint" aria-label={`Sources: ${row.sources.map((s) => s.label).join(", ")}`}>•</span>
                     )}
+                    {ci === 0 && row.details?.length ? <ItemDetails label={first || `Row ${(current - 1) * PAGE + i + 1}`}
+                      kind="Table row" items={row.details}
+                      values={columns.map((c) => ({ name: c.label, value: shownCell(row.cells[c.id], c) })).filter((v) => v.value)} /> : null}
                   </td>
                 ))}
               </tr>

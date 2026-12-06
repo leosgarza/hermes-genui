@@ -2,6 +2,7 @@
 // number, a coloured change line and, when given a trend, a small line of it.
 import { fmt, partColour, SHORT_FROM } from "../chart/chartData";
 import { formatAmount, formatChange, formatNumber } from "../../lib/format";
+import { ItemDetails } from "../../core/ItemDetails";
 import type { KpiItem } from "./read";
 
 /** A whole number from 1800 to 2100 with no unit reads as a year, so it gets no thousands separator.
@@ -52,6 +53,8 @@ export function KpiCard({ item, trendColour }: { item: KpiItem; trendColour?: st
       </div>
       {change && <div className={changeClass(item)}>{change}</div>}
       {item.trend && <Sparkline values={item.trend} colour={trendColour} />}
+      <ItemDetails label={item.label} kind="KPI" items={item.details}
+        values={[{ name: "Value", value: full }]} />
     </div>
   );
 }

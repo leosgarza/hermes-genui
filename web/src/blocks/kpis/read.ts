@@ -1,5 +1,6 @@
 // Headline numbers: kpis (a row of up to 4) and stat (one on its own). Both read their numbers with readKpi.
 import { firstText, keepFirst, num, str, type Trail } from "../../core/fields";
+import { readDetailItems, type DetailBudget, type DetailItem } from "../../core/DetailItems";
 
 export type KpiItem = {
   label: string;
@@ -9,6 +10,7 @@ export type KpiItem = {
   change_unit?: "%" | "pt";
   invert_tone?: true;
   trend?: (number | null)[];
+  details?: DetailItem[];
 };
 
 // A trend is a small line under the number: it needs 2 points, and more than 60 would not show in it.
@@ -33,7 +35,7 @@ export type StatBlock = { type: "stat" } & KpiItem;
  *   {label: "Net margin", value: 18.6, unit: "%", previous: 19.5} → {…, change: -0.9, change_unit: "pt"}
  *   {label: "Chargebacks", value: null} → {label: "Chargebacks", value: null, change_unit: "%"}
  */
-export function readKpi(item: any): KpiItem {
+export function readKpi(item: any, here?: Trail, budget?: DetailBudget): KpiItem {
   let value: number | string | null = num(item.value);
   if (value === null) value = str(item.value, 40) ?? null;
   const unit = typeof item.unit === "string" ? item.unit : undefined;
@@ -47,6 +49,8 @@ export function readKpi(item: any): KpiItem {
   if (item.invert_tone === true) kpi.invert_tone = true;
   const trend = readTrend(item.trend);
   if (trend) kpi.trend = trend;
+  const details = here ? readDetailItems(item.details, here.at("details"), budget) : undefined;
+  if (details) kpi.details = details;
   return kpi;
 }
 
@@ -93,12 +97,13 @@ function readTrend(v: unknown): (number | null)[] | undefined {
 export function readKpis(raw: any, here: Trail): KpisBlock | null {
   if (!Array.isArray(raw.items)) return here.drop("kpis needs items");
   const items: KpiItem[] = [];
+  const budget: DetailBudget = { used: 0 };
   raw.items.forEach((item: any, i: number) => {
     if (!item || typeof item.label !== "string") {
       here.at("items").at(i).drop("item has no label");
       return;
     }
-    items.push(readKpi(item));
+    items.push(readKpi(item, here.at("items").at(i), budget));
   });
   if (!items.length) return here.drop("kpis has no item with a label");
   return { type: "kpis", items: keepFirst(items, 4, here, "items") };
@@ -111,5 +116,5 @@ export function readKpis(raw: any, here: Trail): KpisBlock | null {
 export function readStat(raw: any, here: Trail): StatBlock | null {
   const label = firstText([raw.label, raw.title], 40);
   if (!label) return here.drop("stat needs a label");
-  return { type: "stat", ...readKpi({ ...raw, label }) };
+  return { type: "stat", ...readKpi({ ...raw, label }, here) };
 }

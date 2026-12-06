@@ -1,7 +1,8 @@
 import { clean, firstList, firstText, firstWords, icon, keepFirst, str, type Trail } from "../../core/fields";
 import type { IconName } from "../../lib/icons";
+import { readDetailItems, type DetailBudget, type DetailItem } from "../../core/DetailItems";
 
-export type Stop = { time?: string; title: string; place?: string; note?: string; icon?: IconName };
+export type Stop = { time?: string; title: string; place?: string; note?: string; icon?: IconName; details?: DetailItem[] };
 export type TimelineBlock = { type: "timeline"; title?: string; groups: { label: string; items: Stop[] }[] };
 
 const TIME_MAX = 12;  // characters the time column has room for ("09:00", "Sat 10:30")
@@ -18,6 +19,7 @@ export function readTimeline(raw: any, here: Trail): TimelineBlock | null {
   const found = groupsOf(raw, here);
   if (!found) return here.drop("timeline needs groups");
   const groups: { label: string; items: Stop[] }[] = [];
+  const budget: DetailBudget = { used: 0 };
   found.forEach(({ group: g, at }) => {
     const list = firstList([g?.items, g?.events, g?.stops, g?.steps]);
     if (!list) {
@@ -26,7 +28,7 @@ export function readTimeline(raw: any, here: Trail): TimelineBlock | null {
     }
     const stops: Stop[] = [];
     list.forEach((it: any, i: number) => {
-      const stop = readStop(it);
+      const stop = readStop(it, at.at("items").at(i), budget);
       if (!stop) {
         at.at("items").at(i).drop("stop has no title");
         return;
@@ -65,7 +67,7 @@ function groupsOf(raw: any, here: Trail): { group: any; at: Trail }[] | null {
  *   {time: "Day 1: Nature & Lakes", description: "Gardens, then the lake"} → {title: "Day 1: Nature & Lakes", note: "Gardens, then the lake"}
  *   {time: "18:00", note: "Back to the hotel"} → null (a short time is a time: still no title)
  */
-function readStop(it: any): Stop | null {
+function readStop(it: any, here: Trail, budget: DetailBudget): Stop | null {
   if (!it || typeof it !== "object") return null;
   let title = firstText([it.title, it.name, it.label, it.activity, it.event], 80);
   let time = str(it.time, 60);
@@ -75,5 +77,6 @@ function readStop(it: any): Stop | null {
     time = undefined;
   }
   if (!title) return null;
-  return clean({ time: time?.slice(0, TIME_MAX), title, place: firstText([it.place, it.location], 60), note, icon: icon(it.icon) });
+  return clean({ time: time?.slice(0, TIME_MAX), title, place: firstText([it.place, it.location], 60), note, icon: icon(it.icon),
+    details: readDetailItems(it.details, here.at("details"), budget) });
 }

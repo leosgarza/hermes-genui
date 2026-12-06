@@ -1,10 +1,11 @@
 import { clean, firstList, firstText, https, keepFirst, num, slug, str, type Trail } from "../../core/fields";
 import { readChips, type Chip } from "../flow/read";
+import { readDetailItems, type DetailBudget, type DetailItem } from "../../core/DetailItems";
 
 /** How a step moves its flow on: what boxes hold from now on (node id → chips), a packet sent from the box lit before,
  *  and how many more times the repeated group runs. */
 export type FlowMove = { node?: string; holds?: Record<string, Chip[]>; send?: true; tick?: number };
-export type Step = FlowMove & { title: string; text?: string; image?: string };
+export type Step = FlowMove & { title: string; text?: string; image?: string; details?: DetailItem[] };
 export type StepsBlock = { type: "steps"; title?: string; for?: string; items: Step[] };
 
 /**
@@ -20,6 +21,7 @@ export type StepsBlock = { type: "steps"; title?: string; for?: string; items: S
 export function readSteps(raw: any, here: Trail): StepsBlock | null {
   const list = firstList([raw.items, raw.steps]) ?? [];
   const items: Step[] = [];
+  const budget: DetailBudget = { used: 0 };
   list.forEach((s: any, i: number) => {
     const title = firstText([s?.title, s?.label], 80);
     if (!title) {
@@ -31,6 +33,7 @@ export function readSteps(raw: any, here: Trail): StepsBlock | null {
       title, text: firstText([s.text, s.body, s.description], 600), node: slug(s.node), image: https(s.image),
       holds: readHolds(s.holds, here.at("items").at(i).at("holds")), send: s.send === true ? true as const : undefined,
       tick: tick !== null && Number.isInteger(tick) && tick >= 1 && tick <= 20 ? tick : undefined,
+      details: readDetailItems(s.details, here.at("items").at(i).at("details"), budget),
     }));
   });
   if (!items.length) return here.drop("steps has no titled step");

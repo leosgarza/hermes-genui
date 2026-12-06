@@ -1,6 +1,6 @@
 """timeline: a plan, day by day: groups of stops, each with a time and a title."""
 
-from .common import has_text, safe_text
+from .common import check_item_details, has_text, safe_text, text_details
 
 
 def check_timeline(block: dict, path: str) -> list[tuple[str, str]]:
@@ -10,14 +10,26 @@ def check_timeline(block: dict, path: str) -> list[tuple[str, str]]:
     → [("0", "timeline needs at least one stop with a title")]
     """
     groups = block.get("groups")
-    if not isinstance(groups, list):
-        flat = next((block[k] for k in ("items", "events", "stops", "steps") if isinstance(block.get(k), list)), [])
-        groups = [{"items": flat}]
-    for group in groups:
-        items = group.get("items") if isinstance(group, dict) else None
-        if isinstance(items, list) and any(isinstance(it, dict) and has_text(it.get("title")) for it in items):
-            return []
-    return [(path, "timeline needs at least one stop with a title")]
+    has_title = False
+    problems = []
+    detail_items, detail_paths = [], []
+    if isinstance(groups, list):
+        for gi, group in enumerate(groups):
+            items = group.get("items") if isinstance(group, dict) else None
+            if not isinstance(items, list):
+                continue
+            has_title |= any(isinstance(it, dict) and has_text(it.get("title")) for it in items)
+            detail_items.extend(items)
+            detail_paths.extend(f"{path}.groups.{gi}.items.{i}" for i in range(len(items)))
+    else:
+        key = next((k for k in ("items", "events", "stops", "steps") if isinstance(block.get(k), list)), "items")
+        raw_items = block.get(key)
+        items = raw_items if isinstance(raw_items, list) else []
+        has_title = any(isinstance(it, dict) and has_text(it.get("title")) for it in items)
+        detail_items = items
+        detail_paths = [f"{path}.{key}.{i}" for i in range(len(items))]
+    problems += check_item_details(detail_items, detail_paths, path)
+    return problems if has_title else [*problems, (path, "timeline needs at least one stop with a title")]
 
 
 def _stops(block: dict) -> list:
@@ -42,7 +54,9 @@ def text_timeline(block: dict) -> str:
             if not name:
                 continue
             time, place = safe_text(item.get("time"), 40), safe_text(item.get("place"))
-            stops.append("- " + (f"{time} · " if time else "") + name + (f" ({place})" if place else ""))
+            details = text_details(item.get("details")) if isinstance(item, dict) else ""
+            stops.append("- " + (f"{time} · " if time else "") + name + (f" ({place})" if place else "")
+                         + (f" · Details: {details}" if details else ""))
         if stops:
             lines += ([f"**{label}**"] if label else []) + stops
     return "\n".join(lines) if len(lines) > bool(title) else ""

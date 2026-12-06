@@ -1,6 +1,16 @@
 """progress: a track toward a goal, with checkpoints or threshold marks, a shape and coloured parts."""
 
-from .common import first_of, fmt_num, has_text, is_number, out_of, safe_text, with_unit
+from .common import (
+    check_optional_details,
+    first_of,
+    fmt_num,
+    has_text,
+    is_number,
+    out_of,
+    safe_text,
+    text_details,
+    with_unit,
+)
 
 # The shapes a track can be drawn in, the tones a fill or a band can take, and how many marks and parts fit.
 SHAPES = ("line", "circle", "dashboard")
@@ -58,6 +68,7 @@ def check_progress(block: dict, path: str) -> list[tuple[str, str]]:
         problems.append((path, f"tone is {ways(TONES)}"))
     problems += _mark_problems(block, path)
     problems += _segment_problems(block, path)
+    problems += check_optional_details(block, path)
     return problems
 
 
@@ -226,6 +237,6 @@ def text_progress(block: dict) -> str:
         parts.append(f"{label} {amount}" if label else amount)
     if parts:
         sentences.append(", ".join(parts))
-    if not sentences:
-        return base
-    return ". ".join([base, *sentences]) + "."
+    result = base if not sentences else ". ".join([base, *sentences]) + "."
+    details = text_details(block.get("details"))
+    return f"{result}\nDetails: {details}" if details else result

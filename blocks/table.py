@@ -1,6 +1,6 @@
 """table: columns and rows, sortable on Hermes Desktop."""
 
-from .common import cell_value, fmt_num, md_table, safe_text, table_cell
+from .common import cell_value, check_item_details, fmt_num, md_table, safe_text, table_cell, text_details
 
 MAX_TABLE_ROWS = 12
 COLUMN_KINDS = {"text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"}
@@ -43,6 +43,7 @@ def check_structured(block: dict, path: str) -> list[tuple[str, str]]:
     for i, aggregate in enumerate(block.get("aggregates") or []):
         if not isinstance(aggregate, dict) or aggregate.get("op") not in AGGREGATE_OPS:
             problems.append((f"{path}.aggregates.{i}", "aggregate op is sum, avg, min, max or count"))
+    problems += check_item_details(rows, [f"{path}.rows.{i}" for i in range(len(rows))], path)
     return problems
 
 
@@ -75,6 +76,7 @@ def check_table(block: dict, path: str) -> list[tuple[str, str]]:
             problems.append((f"{path}.rows.{i}", "row must be a list of cells"))
         elif len(row) > len(columns):
             problems.append((f"{path}.rows.{i}", f"row has {len(row)} cells, table has {len(columns)} columns"))
+    problems += check_item_details(rows, [f"{path}.rows.{i}" for i in range(len(rows))], path)
     return problems
 
 
@@ -105,8 +107,14 @@ def text_structured(block: dict) -> str:
     rows = [r for r in block.get("rows", []) if isinstance(r, dict)]
     if not columns or not rows:
         return ""
+    visible = rows[:MAX_TABLE_ROWS]
+    details = [table_cell(text_details(row.get("details"))) for row in visible]
+    has_details = any(details)
     names = [table_cell(c.get("label") or c.get("id")) for c in columns]
-    cells = [[structured_cell(row, column) for column in columns] for row in rows[:MAX_TABLE_ROWS]]
+    if has_details:
+        names.append("Details")
+    cells = [[structured_cell(row, column) for column in columns] + ([details[i]] if has_details else [])
+             for i, row in enumerate(visible)]
     caption = safe_text(block.get("caption") or block.get("title"))
     lines = ([f"**{caption}**"] if caption else []) + md_table(names, cells)
     if len(rows) > MAX_TABLE_ROWS:
@@ -145,12 +153,22 @@ def text_table(block: dict) -> str:
         return ""
     names = names[:8]
     columns = [table_cell(c) for c in names]
+    visible = rows[:MAX_TABLE_ROWS]
+    details = [table_cell(text_details(row.get("details")) if isinstance(row, dict) else "") for row in visible]
+    has_details = any(details)
+    if has_details:
+        columns.append("Details")
     cells = []
-    for row in rows[:MAX_TABLE_ROWS]:
+    for i, row in enumerate(visible):
         if isinstance(row, dict):
-            cells.append([cell_value(row[name]) if isinstance(name, str) and name in row else "" for name in names])
+            values = [cell_value(row[name]) if isinstance(name, str) and name in row else "" for name in names]
         elif isinstance(row, list):
-            cells.append([cell_value(v) for v in row])
+            values = [cell_value(v) for v in row]
+        else:
+            continue
+        if has_details:
+            values.append(details[i])
+        cells.append(values)
     caption = safe_text(block.get("caption") or block.get("title"))
     lines = ([f"**{caption}**"] if caption else []) + md_table(columns, cells)
     if len(rows) > MAX_TABLE_ROWS:

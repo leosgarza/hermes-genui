@@ -1,6 +1,7 @@
 // A plan, day by day: times down the left, a dot or icon on a line, then each stop's title, place and note.
 import type { TimelineBlock } from "./read";
 import { Icon } from "../../lib/Icon";
+import { ItemDetails } from "../../core/ItemDetails";
 
 export function Timeline({ title, groups }: TimelineBlock) {
   return (
@@ -22,6 +23,8 @@ export function Timeline({ title, groups }: TimelineBlock) {
                   <div className="hb-stop-title">{s.title}</div>
                   {s.place && <div className="hb-stop-place"><Icon name="pin" size={12} stroke={2.2} />{s.place}</div>}
                   {s.note && <div className="hb-stop-note">{s.note}</div>}
+                  <ItemDetails label={s.title} kind="Timeline stop" items={s.details}
+                    values={[{ name: "Time", value: s.time ?? "" }, { name: "Place", value: s.place ?? "" }, { name: "Note", value: s.note ?? "" }].filter((v) => v.value)} />
                 </div>
               </div>
             );
