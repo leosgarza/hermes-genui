@@ -1,0 +1,122 @@
+{
+  "base_commit": "4b428bb9966cade7ac7c4674dfa49d5c74df3a66",
+  "candidate_root": "/Volumes/GOS_Ext_Store/Projects/genui-nested-details",
+  "input": {
+    "type": "chart",
+    "kind": "bar",
+    "title": "Jobs finished by day",
+    "x": [
+      "Dec 1",
+      "Dec 2",
+      "Dec 3",
+      "Dec 4",
+      "Dec 5",
+      "Dec 6",
+      "Dec 7"
+    ],
+    "series": [
+      {
+        "name": "Finished",
+        "data": [
+          1,
+          2,
+          3,
+          4,
+          3,
+          2,
+          1
+        ]
+      }
+    ],
+    "details": [
+      [],
+      [],
+      [],
+      [
+        {
+          "label": "Job 1842 — nightly import completed",
+          "note": "Source matched; no retry was needed.",
+          "run": "Open job 1842"
+        },
+        {
+          "label": "Job 1846 — statement bundle checked",
+          "note": "All four pages passed the comparison."
+        },
+        "Job 1851 — account totals reconciled",
+        {
+          "label": "Job 1853 — final export written",
+          "note": "The completed file is ready to review."
+        }
+      ],
+      [],
+      [],
+      []
+    ]
+  },
+  "details_absent": {
+    "same_spec_without_details": true,
+    "react_inner_html_byte_identical": true,
+    "computed_rectangles_byte_identical": true,
+    "html_bytes": 3884,
+    "rectangles": [
+      ".hb-chart[0] 0.000 8.000 720.000 297.031",
+      ".hb-chart-svg[0] 17.000 84.031 686.000 210.000",
+      ".hb-chart-detail[0] 0.000 0.000 1400.000 913.000",
+      ".hb-chart-detail-card[0] 480.000 358.516 440.000 195.953",
+      ".hb-chart-detail-where[0] 502.000 378.516 396.000 16.672",
+      ".hb-chart-detail-title[0] 502.000 397.188 396.000 27.594",
+      ".hb-detail-row[0] 502.000 434.781 396.000 31.297",
+      ".hb-detail-ask[0] 502.000 480.078 101.125 36.000",
+      ".hb-overlay-close[0] 1354.000 14.000 32.000 32.000"
+    ]
+  },
+  "same_input_details": {
+    "base_item_count": 0,
+    "candidate_item_count": 4,
+    "ask_button_in_both": true,
+    "existing_value_rows_rects_equal_relative_to_card": true,
+    "base_rows_relative": [
+      ".hb-chart-detail-where[0] 22.000 20.000 396.000 16.672",
+      ".hb-chart-detail-title[0] 22.000 38.672 396.000 27.594",
+      ".hb-detail-row[0] 22.000 76.266 396.000 31.297"
+    ],
+    "candidate_rows_relative": [
+      ".hb-chart-detail-where[0] 22.000 20.000 396.000 16.672",
+      ".hb-chart-detail-title[0] 22.000 38.672 396.000 27.594",
+      ".hb-detail-row[0] 22.000 76.266 396.000 31.297"
+    ]
+  },
+  "python_details_absent": {
+    "base_equals_candidate": true,
+    "base": {
+      "valid_errors": [],
+      "invalid_errors": [
+        "0.series.0: data has 2 values but x has 7 labels"
+      ],
+      "text_fallback": "**Jobs finished by day**: Finished 1 → 1 (▲ 0%)"
+    },
+    "candidate": {
+      "valid_errors": [],
+      "invalid_errors": [
+        "0.series.0: data has 2 values but x has 7 labels"
+      ],
+      "text_fallback": "**Jobs finished by day**: Finished 1 → 1 (▲ 0%)"
+    }
+  },
+  "captures": {
+    "before": {
+      "path": "/Volumes/GOS_Ext_Store/Projects/genui-nested-details/candidate-freeze/before_chart_details.png",
+      "bytes": 54901,
+      "sha256": "6f6690e8a6215c44d23bd538463434d2e45cb74ca586302614bf69436900403f",
+      "width": 2080,
+      "height": 1800
+    },
+    "after": {
+      "path": "/Volumes/GOS_Ext_Store/Projects/genui-nested-details/candidate-freeze/after_chart_details.png",
+      "bytes": 111533,
+      "sha256": "b499a212af2c33f5242deb960d00fbd5bde23c797facf8c135072aea3e332b70",
+      "width": 2080,
+      "height": 1800
+    }
+  }
+}
