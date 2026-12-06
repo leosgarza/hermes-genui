@@ -1,0 +1,193 @@
+{
+  "stat": [
+    {
+      "type": "stat",
+      "label": "Revenue",
+      "value": 42,
+      "details": [
+        "Invoice 42",
+        {
+          "label": "Source ledger",
+          "note": "Matched to Q4 close.",
+          "run": "Explain this ledger"
+        },
+        "Reviewed by finance"
+      ]
+    }
+  ],
+  "kpis": [
+    {
+      "type": "kpis",
+      "items": [
+        {
+          "label": "Revenue",
+          "value": 42,
+          "details": [
+            "Invoice 42",
+            {
+              "label": "Source ledger",
+              "note": "Matched",
+              "run": "Explain this ledger"
+            }
+          ]
+        },
+        {
+          "label": "Returns",
+          "value": 3,
+          "details": [
+            "Return memo"
+          ]
+        }
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "type": "cards",
+      "items": [
+        {
+          "title": "Project North",
+          "status": "active",
+          "action": {
+            "label": "Open project",
+            "run": "Open North"
+          },
+          "details": [
+            "Budget approved",
+            {
+              "label": "Milestone",
+              "note": "On track",
+              "run": "Explain milestone"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "progress": [
+    {
+      "type": "progress",
+      "title": "Sprint",
+      "value": 5,
+      "goal": 10,
+      "details": [
+        "Two reviews left",
+        {
+          "label": "Source",
+          "note": "Updated today",
+          "run": "Explain progress"
+        }
+      ]
+    }
+  ],
+  "list": [
+    {
+      "type": "list",
+      "title": "Travel",
+      "items": [
+        {
+          "title": "Hotel",
+          "subtitle": "Lisbon",
+          "value": "$180",
+          "run": "Book hotel",
+          "details": [
+            "Breakfast included",
+            {
+              "label": "Rate source",
+              "note": "Verified",
+              "run": "Explain rate"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "table": [
+    {
+      "type": "table",
+      "caption": "Registry",
+      "filterable": true,
+      "columns": [
+        {
+          "id": "name",
+          "label": "Record"
+        },
+        {
+          "id": "status",
+          "label": "Status"
+        }
+      ],
+      "rows": [
+        {
+          "cells": {
+            "name": {
+              "text": "Record 11"
+            },
+            "status": {
+              "text": "Active"
+            }
+          },
+          "details": [
+            "Source record eleven",
+            {
+              "label": "Audit",
+              "note": "Reconciled",
+              "run": "Explain audit"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "type": "timeline",
+      "title": "Today",
+      "groups": [
+        {
+          "label": "Morning",
+          "items": [
+            {
+              "time": "09:00",
+              "title": "Review",
+              "place": "HQ",
+              "note": "Bring the file",
+              "details": [
+                "Agenda attached",
+                {
+                  "label": "Owner",
+                  "note": "Finance",
+                  "run": "Explain owner"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "type": "steps",
+      "title": "Close process",
+      "items": [
+        {
+          "title": "Review",
+          "text": "Check the close evidence.",
+          "details": [
+            "Source report",
+            {
+              "label": "Reviewer note",
+              "note": "All totals match",
+              "run": "Explain reviewer note"
+            }
+          ]
+        },
+        {
+          "title": "Approve",
+          "text": "Confirm the final amount."
+        }
+      ]
+    }
+  ]
+}
