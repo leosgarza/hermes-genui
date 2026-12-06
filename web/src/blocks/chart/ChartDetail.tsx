@@ -4,11 +4,13 @@
 // a note (a pie's share, a scatter point's own place in the drawing, a bridge bar's balance) and the chart's own
 // source — but held still, big enough to read, until you leave. The drawing behind it is NEVER re-instantiated:
 // the chart mounts this beside itself as one instance, and while it is up the dialog owns the keyboard (Escape,
-// and Tab that stays on the close control). Beside the figure, not inside the card: a card that transforms or
+// and Tab/Shift+Tab through its actual eligible controls). Beside the figure, not inside the card: a card that transforms or
 // contains its own box would shrink a fixed overlay mounted within it to the card (Chrome measures that;
 // tests/test_chart_drilldown_overlay.py keeps it so).
-import { useEffect, useRef } from "react";
-import { isTopLayer, popLayer, pushLayer } from "../../core/overlays";
+import { useContext, useEffect, useRef, useState } from "react";
+import { popLayer, pushLayer } from "../../core/overlays";
+import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
+import { dialogKeys } from "../../host/tabbable";
 import type { ChartKind } from "./chartData";
 import type { TipRow } from "./ChartTip";
 
@@ -34,7 +36,11 @@ export const KIND_WORDS: Record<ChartKind, string> = {
 };
 
 export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () => void }) {
+  const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const { send } = useContext(BlockActions);
+  const [said, setSaid] = useState<SendResult | "pending" | null>(null);
+  const taps = useRef(0);
   // The dialog IS its mount: one instance, mounted and unmounted as the drill opens and closes. It takes the
   // top of the overlay stack for exactly as long as it is up — over it only a photo can sit (core/overlays.ts).
   const layer = useRef(0);
@@ -46,25 +52,23 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
 
   useEffect(() => {
     close.current?.focus();  // the dialog owns the keyboard from its first frame
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // Whatever opened over this dialog — a photo — sits on top; the key answers the topmost layer first.
-        if (!isTopLayer(layer.current)) return;
-        e.stopImmediatePropagation();  // one keypress steps down exactly one layer, never two
-        onClose();
-      } else if (e.key === "Tab") {
-        if (!isTopLayer(layer.current)) return;  // the trap belongs to the topmost dialog alone
-        e.preventDefault();  // the close control is the dialog's only stop
-        e.stopImmediatePropagation();
-        close.current?.focus();
-      }
-    };
+    const root = dialog.current;
+    if (!root) return;
+    const onKey = dialogKeys(root, layer.current, onClose);  // recomputes actual eligible stops on every Tab
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const ask = () => {
+    const tap = ++taps.current;
+    setSaid("pending");
+    void send(askAbout(detail)).then((result) => {
+      if (tap === taps.current) setSaid(result);
+    });
+  };
+
   return (
-    <div className="hb-chart-detail" role="dialog" aria-modal="true" aria-label={`Chart details: ${detail.datum}`}
+    <div ref={dialog} className="hb-chart-detail" role="dialog" aria-modal="true" aria-label={`Chart details: ${detail.datum}`}
       onClick={(e) => e.target === e.currentTarget && onClose()}>
       <button ref={close} type="button" className="hb-overlay-close" aria-label="Close chart details" onClick={onClose}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
@@ -84,7 +88,19 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
         ))}
         {detail.note && <div className="hb-detail-note">{detail.note}</div>}
         {detail.source && <div className="hb-detail-source">{detail.source}</div>}
+        <div className="hb-detail-actions">
+          <button type="button" className="hb-detail-ask" onClick={ask}>Ask about this</button>
+          <span className="hb-detail-action-status" role="status" aria-live="polite">
+            {said === "pending" ? "Pending…" : said ? SENT_WORDS[said] : ""}
+          </span>
+        </div>
       </div>
     </div>
   );
+}
+
+/** A reader's explicit question names the data already on screen; the host keeps its ordinary submit/draft threshold. */
+function askAbout(detail: Detail): string {
+  const values = detail.rows.map((row) => `${row.name}: ${row.value}`).join("; ");
+  return `Tell me about ${detail.chartTitle || "this chart"} — ${detail.datum}.${values ? ` Values: ${values}.` : ""}`;
 }

@@ -63,12 +63,17 @@ describe("the detail dialog itself", () => {
     expect(close.getAttribute("aria-label")).toBe("Close chart details");
   });
 
-  it("Escape closes it, and Tab cannot leave it", () => {
+  it("Escape closes it, and Tab/Shift+Tab cycle through the eligible controls", () => {
     const onClose = vi.fn();
     const { container } = render(<ChartDetail detail={sample} onClose={onClose} />);
     const close = container.querySelector(".hb-overlay-close")!;
+    const ask = container.querySelector(".hb-detail-ask")!;
     fireEvent.keyDown(close, { key: "Tab" });
-    expect(document.activeElement).toBe(close);  // the trap holds: the close control is the only stop
+    expect(document.activeElement).toBe(ask);
+    fireEvent.keyDown(ask, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(ask);
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(close, { key: "Escape" });
     expect(onClose).toHaveBeenCalledOnce();
@@ -164,9 +169,11 @@ describe("chart drill-down (up-and-down charts)", () => {
     expect(dialog.textContent).toContain("Mar");
     expect(document.activeElement).toBe(dialog.querySelector("button"));  // the dialog owns the keyboard
     expect(container.querySelector("svg.hb-chart-svg")).toBe(before);     // the SAME chart node, never re-mounted
-    fireEvent.keyDown(dialog.querySelector("button")!, { key: "Tab" });
-    expect(document.activeElement).toBe(dialog.querySelector("button"));  // Tab cannot leave the dialog
-    fireEvent.keyDown(dialog.querySelector("button")!, { key: "Escape" });
+    fireEvent.keyDown(dialog.querySelector(".hb-overlay-close")!, { key: "Tab" });
+    expect(document.activeElement).toBe(dialog.querySelector(".hb-detail-ask"));
+    fireEvent.keyDown(dialog.querySelector(".hb-detail-ask")!, { key: "Tab" });
+    expect(document.activeElement).toBe(dialog.querySelector(".hb-overlay-close"));
+    fireEvent.keyDown(dialog.querySelector(".hb-overlay-close")!, { key: "Escape" });
     expect(container.querySelector(".hb-chart-detail")).toBeNull();
     expect(container.querySelector("svg.hb-chart-svg")).toBe(before);     // still the same node after the round trip
     expect(document.activeElement).toBe(svg);                             // the keyboard went back to the drawing
