@@ -8,7 +8,6 @@
 // contains its own box would shrink a fixed overlay mounted within it to the card (Chrome measures that;
 // tests/test_chart_drilldown_overlay.py keeps it so).
 import { useContext, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { DetailItems, type DetailItem } from "../../core/DetailItems";
 import { popLayer, pushLayer } from "../../core/overlays";
 import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
@@ -111,7 +110,7 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
       </div>
     </div>
   );
-  return itemSubject ? createPortal(content, document.body) : content;
+  return content;
 }
 
 /** A reader's question names the chart, datum, values and visible item labels; run prompts stay behind their own buttons. */

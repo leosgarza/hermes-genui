@@ -117,6 +117,16 @@ def test_real_chrome_item_dialog_focus_trap_and_table_row_identity():
     with _real_page(bundle_js) as cdp:
         _click(cdp, 'button[aria-label="Show details for Returns"]')
         wait_js(cdp, "!!document.querySelector('.hb-chart-detail')")
+        overlay = cdp.js("""(() => {
+          const box = document.querySelector('.hb-chart-detail').getBoundingClientRect();
+          const style = getComputedStyle(document.querySelector('.hb-chart-detail'));
+          return {position: style.position, left: box.left, top: box.top,
+            right: box.right, bottom: box.bottom, width: innerWidth, height: innerHeight};
+        })()""")
+        assert overlay["position"] == "fixed"
+        assert abs(overlay["left"]) <= 1 and abs(overlay["top"]) <= 1
+        assert abs(overlay["right"] - overlay["width"]) <= 1
+        assert abs(overlay["bottom"] - overlay["height"]) <= 1
         assert cdp.js("document.querySelector('.hb-chart-detail').getAttribute('aria-label')") == "Details: Returns"
         text = cdp.js("document.querySelector('.hb-chart-detail').textContent")
         assert "Return memo" in text and "verified" in text and "Invoice 42" not in text
