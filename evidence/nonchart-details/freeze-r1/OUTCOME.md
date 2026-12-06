@@ -19,4 +19,4 @@
 
 ## Limits
 
-The only lint findings are the three unchanged parent-baseline findings. Visual files are supplied, but no independent pixel/vision assessment is claimed. `candidate.patch` reproduces the product/evidence tree at `bdb39ea`; `MANIFEST.sha256` records those changed files plus this outcome and patch. The manifest itself is intentionally not self-hashed.
+The only lint findings are the three unchanged parent-baseline findings. Visual files are supplied, but no independent pixel/vision assessment is claimed. `candidate.patch` is a raw binary-capable Git diff that reproduces the product/evidence tree at `bdb39ea`; its preserved context includes original trailing whitespace, while the product diff itself passes `git diff --check`. `MANIFEST.sha256` records the changed files plus this outcome and patch; the manifest itself is intentionally not self-hashed.
