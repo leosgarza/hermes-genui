@@ -6,7 +6,7 @@ import { axisNames, chartScales, fmt, partColour, type ChartSpec } from "./chart
 import { scatterLayout, scatterTip, TICK_GAP, type Dot, type ScatterLayout } from "./layout";
 import { useWidth } from "./useWidth";
 import { pickKeys } from "./pick";
-import { ChartTip } from "./ChartTip";
+import { ChartTip, tipWithDetails } from "./ChartTip";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { ChartLegend } from "./Legend";
 
@@ -22,8 +22,12 @@ export function ScatterChart({ spec }: { spec: ChartSpec }) {
   const down = useRef<{ x: number; y: number } | null>(null);
   const scales = useMemo(() => chartScales(spec, null), [spec]);
   const layout = useMemo(() => scatterLayout(spec, width, scales), [spec, width, scales]);
-  const tip = useMemo(() => (hover === null || !layout.dots[hover] ? null : scatterTip(spec, hover, layout)),
-    [spec, hover, layout]);
+  const tip = useMemo(() => {
+    if (hover === null || !layout.dots[hover]) return null;
+    const point = layout.dots[hover].point;
+    const items = point?.detailIndex === undefined ? undefined : spec.details?.[point.detailIndex];
+    return tipWithDetails(scatterTip(spec, hover, layout), items);
+  }, [spec, hover, layout]);
 
   /** Picks the dot nearest the pointer, if one is near enough. The pick is a DOT INDEX, so repeated x values
    *  (and twins drawn at one pixel, where the pointer distance decides) each stay their own datum. */
@@ -44,8 +48,10 @@ export function ScatterChart({ spec }: { spec: ChartSpec }) {
   /** One point, read closely: where it sits on each axis, and its own place in the reading order. */
   function detailAt(i: number): Detail {
     const t = scatterTip(spec, i, layout);
+    const point = layout.dots[i]?.point;
+    const items = point?.detailIndex === undefined ? undefined : spec.details?.[point.detailIndex];
     return { datum: t.title, chartTitle: spec.title, kind: KIND_WORDS.scatter, rows: t.rows,
-      note: `Point ${i + 1} of ${layout.dots.length}`, source: spec.source };
+      note: `Point ${i + 1} of ${layout.dots.length}`, source: spec.source, items };
   }
   const open = (i: number | null) => i !== null && setDrill({ at: i, detail: detailAt(i) });
   const close = () => {

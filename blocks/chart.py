@@ -3,7 +3,7 @@ funnel, pareto, radar, control, bubble, box or treemap."""
 
 import re
 
-from .common import change_chip, fmt_num, has_text, is_number, safe_text, short_text
+from .common import change_chip, check_detail_items, fmt_num, has_text, is_number, safe_text, short_text
 
 CHART_KINDS = ("line", "bar", "area", "stacked", "hbar", "combo", "pie", "donut",
                "scatter", "waterfall", "histogram", "range", "gauge", "bullet", "funnel", "pareto",
@@ -86,7 +86,7 @@ def _range_points(block: dict, x: object, series: object, path: str
     return x, [converted, *rest], []
 
 
-def check_chart(block: dict, path: str) -> list[tuple[str, str]]:
+def _check_chart_data(block: dict, path: str) -> list[tuple[str, str]]:
     """x labels; 1-3 series (stacked and area up to 6, histogram and range exactly 1); every series as long as x,
     holding numbers or null gaps; at least one number, a histogram at least one count above zero and no negative ones,
     and for a pie or donut at least one positive one. A scatter's and a waterfall's series hold points instead of data
@@ -171,6 +171,44 @@ def check_chart(block: dict, path: str) -> list[tuple[str, str]]:
             return [(path, f"labels has {len(names)} names but x has {len(x)} labels")]
     problems = _check_centre(block, kind, path) + _check_highlight(block, kind, x, path)
     return problems + _check_tone(block, kind, len(series), path) + _check_controls(block, kind, path)
+
+
+def check_chart(block: dict, path: str) -> list[tuple[str, str]]:
+    """Check the chart shape, then its optional per-datum list. Without `details`, keep the old result byte-for-byte."""
+    problems = _check_chart_data(block, path)
+    if "details" not in block:
+        return problems
+    count, axis, unit = _detail_sequence(block)
+    return problems + check_detail_items(block.get("details"), f"{path}.details", count, axis, unit)
+
+
+def _detail_sequence(block: dict) -> tuple[int, str, str]:
+    """The stable datum order for a chart's detail lists; never infer it from a value or label."""
+    kind = chart_kind(block.get("kind"))
+    series = block.get("series")
+    x = block.get("x")
+
+    if kind == "gauge":
+        return 1, "gauge", "readings"
+    if kind == "box" and not isinstance(x, list):
+        return len(series) if isinstance(series, list) else 0, "box", "groups"
+    if kind in ("scatter", "waterfall"):
+        first = series[0] if isinstance(series, list) and series and isinstance(series[0], dict) else {}
+        if isinstance(block.get("points"), list) and not isinstance(first.get("points"), list):
+            return len(block["points"]), kind, "points" if kind == "scatter" else "steps"
+        points = [s.get("points") for s in series if isinstance(s, dict)] if isinstance(series, list) else []
+        count = sum(len(p) for p in points if isinstance(p, list))
+        return count, kind, "points" if kind == "scatter" else "steps"
+
+    if isinstance(x, list) and (x or kind != "range"):
+        return len(x), "x", "labels"
+
+    if kind == "range":
+        first = series[0] if isinstance(series, list) and series and isinstance(series[0], dict) else {}
+        points = first.get("points") if isinstance(first.get("points"), list) else block.get("points")
+        if isinstance(points, list):
+            return len(points), "range", "points"
+    return len(x) if isinstance(x, list) else 0, "x", "labels"
 
 
 def _check_controls(block: dict, kind: str, path: str) -> list[tuple[str, str]]:
@@ -611,6 +649,51 @@ def _centre_words(block: dict, x: list) -> str:
     return "".join(f" · {part}" for part in parts)
 
 
+def _detail_label_words(item: object) -> str:
+    """A detail's text-only label and optional note, never its action prompt."""
+    if isinstance(item, str):
+        return safe_text(item, 80)
+    if not isinstance(item, dict):
+        return ""
+    label = safe_text(item.get("label"), 80)
+    note = safe_text(item.get("note"), 120)
+    return f"{label} ({note})" if label and note else label
+
+
+def _detail_labels(kind: str, x: list, series: list[dict]) -> list[str]:
+    """Labels in the same source index order as a detail list, including point-shaped chart kinds."""
+    if kind == "scatter":
+        points = [p for s in series for p in (s.get("points") or []) if isinstance(p, dict)]
+        return [safe_text(p.get("label"), 40) or f"Point {i + 1}" for i, p in enumerate(points)]
+    if kind == "waterfall":
+        points = series[0].get("points") if series else []
+        if isinstance(points, list):
+            return [safe_text(p.get("label"), 40) or (f"Total {i + 1}" if p.get("total") is True else f"Step {i + 1}")
+                    if isinstance(p, dict) else f"Step {i + 1}" for i, p in enumerate(points)]
+    if kind == "gauge":
+        return ["Reading"]
+    if kind == "box":
+        if x:
+            return [safe_text(label, 40) or f"Group {i + 1}" for i, label in enumerate(x)]
+        return [safe_text(s.get("name"), 40) or f"Group {i + 1}" for i, s in enumerate(series[:8])]
+    return [safe_text(label, 40) or f"Datum {i + 1}" for i, label in enumerate(x)]
+
+
+def _detail_lines(details: object, labels: list[str]) -> list[str]:
+    """One plain-text line per datum with items; an empty datum contributes no line."""
+    if not isinstance(details, list):
+        return []
+    lines = []
+    for i, entry in enumerate(details):
+        if not isinstance(entry, list):
+            continue
+        items = [words for words in (_detail_label_words(item) for item in entry) if words]
+        if items:
+            label = labels[i] if i < len(labels) else f"Datum {i + 1}"
+            lines.append(f"{label}: {', '.join(items)}")
+    return lines
+
+
 def text_chart(block: dict) -> str:
     """The title (and unit), then each series first → last, a histogram's bins and counts, a range's windows, a
     scatter's ranges and highest point, a bridge's steps, or a pie's top slices. A written caveat becomes a second
@@ -622,14 +705,19 @@ def text_chart(block: dict) -> str:
     """
     series = [s for s in block.get("series", []) if isinstance(s, dict)]
     x = list(block.get("x") or [])
+    details = block.get("details")
+    detail_order = None
     if block.get("sortDesc") is True and chart_kind(block.get("kind")) in ("bar", "hbar") and series:
         values = [v if is_number(v) else None for v in series[0].get("data", [])]
         order = sorted(range(len(x)), key=lambda i: (values[i] is None, -(values[i] or 0), i))
+        detail_order = order
         x = [x[i] for i in order if i < len(x)]
         series = [
             {**s, "data": [s.get("data", [])[i] if i < len(s.get("data", [])) else None for i in order]}
             for s in series
         ]
+    if detail_order is not None and isinstance(details, list):
+        details = [details[i] if i < len(details) else None for i in detail_order]
     kind = chart_kind(block.get("kind"))
     if kind in ("scatter", "waterfall", "range") and isinstance(block.get("points"), list):
         first = series[0] if series and isinstance(series[0], dict) else {}
@@ -683,6 +771,9 @@ def text_chart(block: dict) -> str:
     unit = safe_text(block.get("unit"), 20)
     head = f"**{title or 'Chart'}**" + (f" ({unit})" if unit else "")
     line = f"{head}: {body}"
+    detail_lines = _detail_lines(details, _detail_labels(kind, x, series))
+    if detail_lines:
+        line += "\n" + "\n".join(detail_lines)
     caveat = safe_text(block.get("caveat"), 120)
     return f"{line}\n_{caveat}_" if caveat else line
 

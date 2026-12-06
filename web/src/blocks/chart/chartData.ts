@@ -1,5 +1,6 @@
 // The sums behind the chart kinds: which kind a name means, pie slices, stacking, scales, how a value reads.
 // Shared by the chart reader (read.ts) and the drawings (Chart.tsx, PieChart.tsx, HBarChart.tsx).
+import type { DetailItem } from "../../core/DetailItems";
 import { niceTicks } from "./geometry";
 import { formatAmount, formatCompact, formatIndian, formatNumber, formatPercent } from "../../lib/format";
 import { usesLakhCrore } from "../../lib/locale";
@@ -22,6 +23,8 @@ export type ChartPoint = {
   label?: string;
   /** waterfall: a bar pinned from zero to the running balance, not a step. Only true counts. */
   total?: boolean;
+  /** The input datum index that produced this point, for its nested details after points are sorted or dropped. */
+  detailIndex?: number;
 };
 
 /** A range chart's window at one x: its bottom, its top, and the optional dot; each may be unknown (null). */
@@ -38,6 +41,8 @@ export type ChartSeries = { name?: string; data: (number | null)[]; unit?: strin
 export type ChartSpec = {
   type: ChartKind; title?: string; x: (string | number)[];
   series: ChartSeries[]; unit?: string; source?: string;
+  /** One shared list per datum, in the input x/point order after the reader's transformations. */
+  details?: DetailItem[][];
   /** A limit of the data, set apart from the title and the source; never repeated in the axis labels. */
   caveat?: string;
   /** Optional axis captions. On hbar the single horizontal caption names the value axis. */
@@ -176,7 +181,7 @@ export function changePct(data: (number | null)[]): number | null {
   return ((v[v.length - 1] - v[0]) / Math.abs(v[0])) * 100;
 }
 
-const MAX_SLICES = 8;
+export const MAX_SLICES = 8;
 
 /** A pie's slices from the labels and the first series: only positive values are kept (a share can't be zero or
  *  negative, and a gap has no share), and past 8 slices the 7 biggest stay, in their order, and the rest become one

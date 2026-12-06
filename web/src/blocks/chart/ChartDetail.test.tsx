@@ -63,12 +63,16 @@ describe("the detail dialog itself", () => {
     expect(close.getAttribute("aria-label")).toBe("Close chart details");
   });
 
-  it("Escape closes it, and Tab/Shift+Tab cycle through the eligible controls", () => {
+  it("Escape closes it, and Tab/Shift+Tab cycle through the close, ask, and real item-action controls", () => {
     const onClose = vi.fn();
-    const { container } = render(<ChartDetail detail={sample} onClose={onClose} />);
+    const detail = { ...sample, items: [{ label: "Job B", run: "Tell me about Job B" }] };
+    const { container } = render(<ChartDetail detail={detail} onClose={onClose} />);
     const close = container.querySelector(".hb-overlay-close")!;
     const ask = container.querySelector(".hb-detail-ask")!;
+    const itemAction = container.querySelector(".hb-detail-item-action")!;
     fireEvent.keyDown(close, { key: "Tab" });
+    expect(document.activeElement).toBe(itemAction);
+    fireEvent.keyDown(itemAction, { key: "Tab" });
     expect(document.activeElement).toBe(ask);
     fireEvent.keyDown(ask, { key: "Tab" });
     expect(document.activeElement).toBe(close);
@@ -123,6 +127,34 @@ describe("chart drill-down (up-and-down charts)", () => {
     expect(container.querySelector(".hb-chart-detail")).toBeNull();
     // At rest, the chart markup remains byte-for-byte compatible with release/0.5.0.
     expect(container.querySelector("svg.hb-chart-svg")!.outerHTML).not.toContain("aria-haspopup");
+  });
+
+  it("adds a hover count for only the picked datum's nested items", () => {
+    const blocks = chart({ kind: "bar", title: "Jobs finished", x: ["Dec 4", "Dec 5"],
+      series: [{ name: "Finished", data: [4, 3] }], details: [["Job A", "Job B"], []] });
+    const { container } = render(<Blocks blocks={blocks} />);
+    const svg = container.querySelector<SVGSVGElement>("svg.hb-chart-svg")!;
+    svg.focus();
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    expect(container.querySelector(".hb-tip")!.textContent).toContain("2 items — click to open");
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    expect(container.querySelector(".hb-tip")!.textContent).not.toContain("items — click to open");
+  });
+
+  it("a repeated bar-chart label opens the selected datum's details by index", () => {
+    const blocks = chart({ kind: "bar", title: "Repeated dates", x: ["Day", "Day", "Next", "Next"],
+      series: [{ name: "Finished", data: [1, 2, 3, 4] }],
+      details: [["First day item"], ["Second day item"], ["Third day item"], ["Fourth day item"]] });
+    const { container } = render(<Blocks blocks={blocks} />);
+    const svg = container.querySelector<SVGSVGElement>("svg.hb-chart-svg")!;
+    svg.focus();
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    fireEvent.keyDown(svg, { key: "Enter" });
+    const dialog = container.querySelector<HTMLElement>(".hb-chart-detail")!;
+    expect(dialog.getAttribute("aria-label")).toBe("Chart details: Day");
+    expect(dialog.textContent).toContain("Second day item");
+    expect(dialog.textContent).not.toContain("First day item");
   });
 
   it("a click on a column opens the focused detail of that datum, not a re-drawn chart", () => {
@@ -220,8 +252,8 @@ describe("chart drill-down (up-and-down charts)", () => {
 });
 
 describe("scatter drill-down opens the dot that was picked, by place", () => {
-  const dots = (points: object[]) => chart({ kind: "scatter", title: "Weight against price", unit: "kg",
-    series: [{ name: "Samples", points }] });
+  const dots = (points: object[], details?: unknown[]) => chart({ kind: "scatter", title: "Weight against price", unit: "kg",
+    series: [{ name: "Samples", points }], ...(details ? { details } : {}) });
 
   /** Click where a dot is drawn: its own centre, read back from the DOM the layout just wrote. */
   const clickDot = (container: HTMLElement, k: number) => {
@@ -235,12 +267,17 @@ describe("scatter drill-down opens the dot that was picked, by place", () => {
     return container.querySelector<HTMLElement>(".hb-chart-detail")!;
   };
 
-  it("a repeated x: clicking the HIGHER dot opens that point, and the detail says which point it is", () => {
-    const { container } = render(<Blocks blocks={dots([{ x: 1, y: 10, label: "Light" }, { x: 1, y: 90, label: "Heavy" }])} />);
+  it("a repeated x: clicking the HIGHER dot opens that point and its item list by source index", () => {
+    const { container } = render(<Blocks blocks={dots(
+      [{ x: 1, y: 10, label: "Light" }, { x: 1, y: 90, label: "Heavy" }],
+      [["Light's items"], ["Heavy's items"]],
+    )} />);
     expect(container.querySelectorAll("circle.hb-chart-dot").length).toBe(2);
     const dialog = clickDot(container, 1);  // dots read left to right, then top to bottom: index 1 is lower on screen
     expect(dialog.getAttribute("aria-label")).toBe("Chart details: Heavy");
     expect(dialog.textContent).toContain("Point 2 of 2");
+    expect(dialog.textContent).toContain("Heavy's items");
+    expect(dialog.textContent).not.toContain("Light's items");
     expect(dialog.textContent).toContain("Point");  // the kicker word for one piece of a scatter
   });
 
@@ -289,6 +326,22 @@ describe("waterfall drill-down reads the bridge", () => {
     expect(dialog.textContent).toContain("Step · Monthly profit");
     expect(dialog.textContent).toContain("balance");
     expect(dialog.textContent).toContain("₹112");
+  });
+
+  it("a picked waterfall step carries its own details by source index", () => {
+    const blocks = chart({ kind: "waterfall", title: "Bridge", series: [{ points: [
+      { label: "Start", value: 10, total: true }, { label: "Move", value: 3 }, { label: "End", value: 13, total: true },
+    ] }], details: [["Start item"], ["Move item"], ["End item"]] });
+    const { container } = render(<Blocks blocks={blocks} />);
+    const svg = container.querySelector<SVGSVGElement>("svg.hb-chart-svg")!;
+    svg.focus();
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    fireEvent.keyDown(svg, { key: "Enter" });
+    const dialog = container.querySelector<HTMLElement>(".hb-chart-detail")!;
+    expect(dialog.getAttribute("aria-label")).toBe("Chart details: Move");
+    expect(dialog.textContent).toContain("Move item");
+    expect(dialog.textContent).not.toContain("Start item");
   });
 
   it("a total opens as a Total, from the keyboard too", () => {
@@ -356,6 +409,39 @@ describe("pie and row drill-down", () => {
     fireEvent.keyDown(grid, { key: "ArrowDown" });  // to the second row
     fireEvent.keyDown(grid, { key: "Enter" });
     expect(container.querySelector<HTMLElement>(".hb-chart-detail")!.textContent).toContain("ICICI");
+  });
+
+  it("a repeated row label keeps its nested items by index", () => {
+    const blocks = chart({ kind: "hbar", title: "Duplicate labels",
+      x: ["Same", "Same"], series: [{ name: "Finished", data: [4, 4] }],
+      details: [["First row item"], ["Second row item"]] });
+    const { container } = render(<Blocks blocks={blocks} />);
+    fireEvent.click(container.querySelectorAll(".hb-hbar-label")[1]);
+    const dialog = container.querySelector<HTMLElement>(".hb-chart-detail")!;
+    expect(dialog.textContent).toContain("Second row item");
+    expect(dialog.textContent).not.toContain("First row item");
+  });
+
+  it("a descending hbar reorders nested items with the selected row", () => {
+    const blocks = chart({ kind: "hbar", title: "Ranked", sortDesc: true,
+      x: ["A", "B", "C"], series: [{ name: "Finished", data: [2, 7, 4] }],
+      details: [["A item"], ["B item"], ["C item"]] });
+    const { container } = render(<Blocks blocks={blocks} />);
+    expect(container.querySelector(".hb-hbar-label")!.textContent).toBe("B");
+    fireEvent.click(container.querySelector(".hb-hbar-label")!);
+    const dialog = container.querySelector<HTMLElement>(".hb-chart-detail")!;
+    expect(dialog.textContent).toContain("B item");
+    expect(dialog.textContent).not.toContain("A item");
+  });
+
+  it("a repeated pie label keeps nested items attached to the selected slice index", () => {
+    const blocks = chart({ kind: "pie", title: "Repeated slices", x: ["Same", "Same"],
+      series: [{ name: "Count", data: [4, 4] }], details: [["First slice item"], ["Second slice item"]] });
+    const { container } = render(<Blocks blocks={blocks} />);
+    fireEvent.click(container.querySelectorAll(".hb-pie-legend tbody tr")[1]);
+    const dialog = container.querySelector<HTMLElement>(".hb-chart-detail")!;
+    expect(dialog.textContent).toContain("Second slice item");
+    expect(dialog.textContent).not.toContain("First slice item");
   });
 });
 

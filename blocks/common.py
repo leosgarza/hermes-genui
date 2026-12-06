@@ -150,6 +150,69 @@ def acts_before_the_model(message: object) -> bool:
     return text[:1] in ("/", "@", "!") or AT_REFERENCE.search(text) is not None
 
 
+DETAILS_PER_DATUM = 20
+DETAILS_PER_CHART = 200
+DETAIL_LABEL_MAX = 80
+DETAIL_NOTE_MAX = 120
+
+
+def check_detail_items(
+    value: object,
+    path: str,
+    count: int,
+    axis: str = "x",
+    unit: str = "labels",
+) -> list[tuple[str, str]]:
+    """Check the shared per-datum detail shape and limits.
+
+    `value` is an array aligned to the chart's x labels (or the point sequence for a chart with point data). Each
+    entry is null or an array of short labels / {label, note?, run?} items. `run` uses the same safety rule as other
+    board actions. `None` for the entire field is deliberately not accepted; it is an optional field instead.
+    """
+    if not isinstance(value, list):
+        target = "x labels" if axis == "x" else f"{axis} {unit}"
+        return [(path, f"details needs a list aligned with {target}")]
+    if len(value) != count:
+        aligned = f"x has {count} labels" if axis == "x" else f"{axis} has {count} {unit}"
+        return [(path, f"details has {len(value)} entries but {aligned}")]
+
+    problems: list[tuple[str, str]] = []
+    total = 0
+    for i, entry in enumerate(value):
+        at = f"{path}.{i}"
+        if entry is None:
+            continue
+        if not isinstance(entry, list):
+            problems.append((at, "entry needs a list or null"))
+            continue
+        total += len(entry)
+        if len(entry) > DETAILS_PER_DATUM:
+            problems.append((at, "entry takes at most 20 items"))
+        for j, item in enumerate(entry):
+            item_at = f"{at}.{j}"
+            if isinstance(item, str):
+                if not (has_text(item) and len(item) <= DETAIL_LABEL_MAX):
+                    problems.append((item_at, "item needs a label of at most 80 characters"))
+                continue
+            if not isinstance(item, dict):
+                problems.append((item_at, "item needs text or an object with a label"))
+                continue
+            label = item.get("label")
+            if not (has_text(label) and len(label) <= DETAIL_LABEL_MAX):
+                problems.append((f"{item_at}.label", "item needs a label of at most 80 characters"))
+            if not short_text(item.get("note"), DETAIL_NOTE_MAX):
+                problems.append((f"{item_at}.note", "note is text of at most 120 characters"))
+            if "run" in item:
+                run = item.get("run")
+                if not has_text(run):
+                    problems.append((f"{item_at}.run", "run needs a prompt"))
+                elif acts_before_the_model(run):
+                    problems.append((f"{item_at}.run", NO_SEND))
+    if total > DETAILS_PER_CHART:
+        problems.append((path, "details takes at most 200 items"))
+    return problems
+
+
 # A short lowercase name another block can point at: a flow's id, its nodes' ids, a steps block's `for`.
 SLUG = re.compile(r"[a-z][a-z0-9_-]{0,23}")
 SLUG_RULE = 'a short lowercase slug like "tf" (a-z, 0-9, - or _; up to 24)'

@@ -6,7 +6,7 @@ import { binTotals, changePct, chartLabel, chartScales, fmt, fmtSpan, kindToDraw
 import { seriesEnds, xyLayout, xyTip, type XYLayout } from "./layout";
 import { useWidth } from "./useWidth";
 import { pickKeys } from "./pick";
-import { ChartTip } from "./ChartTip";
+import { ChartTip, tipWithDetails } from "./ChartTip";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { ChartLegend } from "./Legend";
 import { LineMarks, Crosshair, Gridlines } from "./LineMarks";
@@ -64,7 +64,8 @@ function XYChart({ spec }: { spec: ChartSpec }) {
   const bands = useMemo(() => (piled ? stackSeries(spec.series, n) : null), [spec, n, piled]);
   const scales = useMemo(() => chartScales(spec, bands), [spec, bands]);
   const layout = useMemo(() => xyLayout(spec, width, scales), [spec, width, scales]);
-  const tip = useMemo(() => (hover === null ? null : xyTip(spec, hover, layout)), [spec, hover, layout]);
+  const tip = useMemo(() => hover === null ? null : tipWithDetails(xyTip(spec, hover, layout), spec.details?.[hover]),
+    [spec, hover, layout]);
 
   /** Picks the x label nearest the pointer. */
   function pickAt(e: PointerEvent) {
@@ -79,7 +80,8 @@ function XYChart({ spec }: { spec: ChartSpec }) {
   /** One datum, read closely: the same full values the hover card says, held still, with the chart's source. */
   function detailAt(i: number): Detail {
     const t = xyTip(spec, i, layout);
-    return { datum: t.title, chartTitle: spec.title, kind: KIND_WORDS[spec.type], rows: t.rows, note: t.note, source: spec.source };
+    return { datum: t.title, chartTitle: spec.title, kind: KIND_WORDS[spec.type], rows: t.rows, note: t.note,
+      source: spec.source, items: spec.details?.[i] };
   }
   const open = (i: number | null) => i !== null && setDrill({ at: i, detail: detailAt(i) });
   const close = () => {

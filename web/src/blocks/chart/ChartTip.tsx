@@ -5,7 +5,12 @@ import { useLayoutEffect, useRef, useState } from "react";
 export type TipRow = { colour: string; name: string; value: string };
 
 /** What the card shows and where it points: x and y in px from the top left of the card's positioned parent. */
-export type Tip = { x: number; y: number; title: string; rows: TipRow[]; note?: string };
+export type Tip = { x: number; y: number; title: string; rows: TipRow[]; note?: string; detailsCount?: number };
+
+/** Add one short hint without changing a hover card whose datum has no nested details. */
+export function tipWithDetails(tip: Tip | null, items: readonly unknown[] | undefined): Tip | null {
+  return tip && items?.length ? { ...tip, detailsCount: items.length } : tip;
+}
 
 const GAP = 12;  // between the pointer and the card
 
@@ -52,6 +57,9 @@ export function ChartTip({ tip }: { tip: Tip | null }) {
             </div>
           ))}
           {shown.note && <div className="hb-tip-note">{shown.note}</div>}
+          {shown.detailsCount && shown.detailsCount > 0 && (
+            <div className="hb-tip-note">{shown.detailsCount} {shown.detailsCount === 1 ? "item" : "items"} — click to open</div>
+          )}
         </>
       )}
     </div>

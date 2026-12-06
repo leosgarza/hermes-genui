@@ -3,7 +3,7 @@
 import { Fragment, useRef, useState } from "react";
 import { chartLabel, fmt, partColour, seriesName, type ChartSpec } from "./chartData";
 import { hbarBarOf, hbarSpan } from "./hbarLayout";  // the shared layout math — the export measures what this draws
-import { ChartTip, type Tip, type TipRow } from "./ChartTip";
+import { ChartTip, tipWithDetails, type Tip, type TipRow } from "./ChartTip";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { ChartLegend } from "./Legend";
 import { pickKeys } from "./pick";
@@ -57,12 +57,13 @@ export function HBarChart({ spec }: { spec: ChartSpec }) {
     });
     const t = track.getBoundingClientRect();
     const b = box.current.getBoundingClientRect();
-    setTip({ x: t.left - b.left + (t.width * end) / 100, y: t.top - b.top, title: String(spec.x[i]), rows: rowsAt(i) });
+    setTip(tipWithDetails({ x: t.left - b.left + (t.width * end) / 100, y: t.top - b.top, title: String(spec.x[i]), rows: rowsAt(i) },
+      spec.details?.[i]));
   }
   function open(i: number) {
     pick(i);
     setDrill({ at: i, detail: { datum: String(spec.x[i]), chartTitle: spec.title, kind: KIND_WORDS.hbar,
-      rows: rowsAt(i), source: spec.source } });
+      rows: rowsAt(i), source: spec.source, items: spec.details?.[i] } });
   }
   const close = () => {
     setDrill(null);

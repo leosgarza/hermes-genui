@@ -7,7 +7,7 @@
 import { useMemo, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { type ChartSpec } from "./chartData";
 import { pickKeys } from "./pick";
-import { ChartTip, type Tip } from "./ChartTip";
+import { ChartTip, tipWithDetails, type Tip } from "./ChartTip";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { useWidth } from "./useWidth";
 
@@ -43,11 +43,11 @@ export function useStatFrame<M extends StatPick>(spec: ChartSpec, build: (width:
     if (!r || !r.width || !r.height) return null;
     return p.locate(((e.clientX - r.left) / r.width) * width, ((e.clientY - r.top) / r.height) * p.H);
   };
-  const tip = hover === null ? null : p.tip(hover);
+  const tip = hover === null ? null : tipWithDetails(p.tip(hover), spec.details?.[hover]);
   const detailOf = (i: number): Detail | null => {
     const t = p.tip(i);
     return t && { datum: t.title, chartTitle: spec.title, kind: KIND_WORDS[spec.type], rows: t.rows,
-      note: p.note?.(i) ?? t.note, source: spec.source };
+      note: p.note?.(i) ?? t.note, source: spec.source, items: spec.details?.[i] };
   };
   const open = (i: number | null) => {
     const d = i === null ? null : detailOf(i);

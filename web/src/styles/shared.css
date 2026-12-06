@@ -75,3 +75,25 @@
   .hb-pill { transition: none; }
   .hb-appear { animation: none; }
 }
+
+/* Shared per-datum details: used by chart drill-down now and by other blocks as they adopt nested items. */
+.hb-detail-items-section { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hb-line); }
+.hb-detail-items-heading { font-size: 12px; font-weight: 650; color: var(--hb-muted); }
+.hb-detail-items { display: grid; gap: 9px; margin: 8px 0 0; padding: 0; list-style: none; }
+.hb-detail-item { min-width: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--hb-ink-2); }
+.hb-detail-item-copy { min-width: 0; }
+.hb-detail-item-action {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hb-accent-ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--hb-accent-ink) 45%, transparent);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.hb-detail-item-action:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 2px; }
+.hb-detail-item-note { margin-top: 2px; font-size: 12px; color: var(--hb-muted); }

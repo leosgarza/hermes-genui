@@ -53,6 +53,18 @@ describe("ChartTip", () => {
     expect(card.querySelector(".hb-tip-note")!.textContent).toBe("40% of total");
   });
 
+  it("adds the short item-count hint only when the hovered datum has details", () => {
+    const { container, rerender } = render(<ChartTip tip={tip} />);
+    const card = container.querySelector(".hb-tip")!;
+    expect(card.textContent).not.toContain("items — click to open");
+    const withDetails = { ...tip, detailsCount: 4 };
+    rerender(<ChartTip tip={withDetails} />);
+    expect(card.textContent).toContain("4 items — click to open");
+    const noDetails = { ...tip, detailsCount: 0 };
+    rerender(<ChartTip tip={noDetails} />);
+    expect(card.textContent).not.toContain("items — click to open");
+  });
+
   it("fades out keeping its last contents when hidden", () => {
     const { container, rerender } = render(<ChartTip tip={tip} />);
     rerender(<ChartTip tip={null} />);

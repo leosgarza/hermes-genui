@@ -123,6 +123,13 @@ describe("what each kind now shows", () => {
     expect(hi.textContent).toBe("100%");
     expect(Number(lo.getAttribute("x"))).toBeLessThan(Number(hi.getAttribute("x")));
   });
+  it("gauge: the single reading opens its nested item", () => {
+    const { container } = draw({ ...BOARDS.gauge, details: [["Reading item"]] });
+    const svg = container.querySelector<SVGSVGElement>("svg.hb-chart-svg")!;
+    fireEvent.keyDown(svg, { key: "ArrowRight" });
+    fireEvent.keyDown(svg, { key: "Enter" });
+    expect(container.querySelector<HTMLElement>(".hb-chart-detail")!.textContent).toContain("Reading item");
+  });
   it("treemap as a heatmap: green up, red down, the sign kept, a tooltip on every tile", () => {
     const { container } = draw(BOARDS.heatmap);
     const tiles = [...container.querySelectorAll("rect.hb-treemap-tile")];
@@ -147,6 +154,18 @@ describe("pointer", () => {
     fireEvent.pointerDown(svg, { clientX: x, clientY: y });
     fireEvent.click(svg, { clientX: x, clientY: y });
     expect(container.querySelector(".hb-chart-detail")).not.toBeNull();
+  });
+  it("a treemap tile opens its nested item by its tile index", () => {
+    const { container } = draw({ ...BOARDS.heatmap, details: [["IT item"], ["Banks item"], ["Auto item"]] });
+    const svg = container.querySelector("svg.hb-chart-svg") as SVGSVGElement;
+    const H = Number(svg.getAttribute("viewBox")!.split(" ")[3]);
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 560, bottom: H, width: 560, height: H, x: 0, y: 0, toJSON: () => ({}) });
+    const tile = container.querySelector("rect.hb-treemap-tile") as SVGRectElement;
+    const x = Number(tile.getAttribute("x")) + Number(tile.getAttribute("width")) / 2;
+    const y = Number(tile.getAttribute("y")) + Number(tile.getAttribute("height")) / 2;
+    fireEvent.pointerDown(svg, { clientX: x, clientY: y });
+    fireEvent.click(svg, { clientX: x, clientY: y });
+    expect(container.querySelector<HTMLElement>(".hb-chart-detail")!.textContent).toContain("IT item");
   });
   it("hovering a bubble shows its name and size", () => {
     const { container } = draw(BOARDS.bubble);

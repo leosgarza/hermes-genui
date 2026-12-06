@@ -1,6 +1,7 @@
-import { chartKind, isOnRightScale, kindToDraw, maxSeries, pieSlices, scatterPoints, waterfallBars,
+import { chartKind, isOnRightScale, kindToDraw, maxSeries, MAX_SLICES, pieSlices, scatterPoints, waterfallBars,
   type ChartKind, type ChartPoint, type ChartSeries, type ChartSpan, type ChartSpec } from "./chartData";
-import { clean, keepFirst, num, str, type Trail } from "../../core/fields";
+import { actsBeforeTheModel, clean, keepFirst, NO_SEND, num, str, type Trail } from "../../core/fields";
+import type { DetailItem } from "../../core/DetailItems";
 
 export type ChartBlock = { type: "chart"; spec: ChartSpec };
 
@@ -51,7 +52,7 @@ export function readChart(raw: any, here: Trail): ChartBlock | null {
   if (type === "box") return wrap(readBox(raw, here));
   if (type === "treemap") return wrap(readTreemap(raw, here));
   const points = type === "scatter" || type === "waterfall";
-  const spec = points ? readPoints(raw, type, here) : readSpec(raw);
+  const spec = points ? readPoints(raw, type, here) : readSpec(raw, here);
   if (!spec) return points ? null : here.drop("chart needs x labels and at least one series");  // readPoints said why
   if (type === "bubble") readNames(raw, spec);
   if (type === "bullet") readScale(raw, spec);
@@ -67,7 +68,71 @@ function caption(value: unknown, max: number): string | undefined {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
 }
 
-function readSpec(d: any): ChartSpec | null {
+/** Read safe nested items without changing a chart that has no `details` field. */
+function readDetails(value: unknown, count: number, here: Trail, axis = "x", unit = "labels"): DetailItem[][] | undefined {
+  if (value === undefined) return undefined;
+  const target = axis === "x" ? "x labels" : `${axis} ${unit}`;
+  if (!Array.isArray(value)) {
+    here.at("details").drop(`details needs a list aligned with ${target}`);
+    return undefined;
+  }
+  if (value.length !== count) {
+    const aligned = axis === "x" ? `x has ${count} labels` : `${axis} has ${count} ${unit}`;
+    here.at("details").drop(`details has ${value.length} entries but ${aligned}`);
+    return undefined;
+  }
+  let total = 0;
+  let chartOverflow = false;
+  return value.map((entry, i) => {
+    if (entry === null) return [];
+    if (!Array.isArray(entry)) {
+      here.at("details").at(i).drop("entry needs a list or null");
+      return [];
+    }
+    if (entry.length > 20) here.at("details").at(i).drop("entry takes at most 20 items");
+    const items: DetailItem[] = [];
+    for (const [j, raw] of entry.slice(0, 20).entries()) {
+      if (total >= 200) {
+        if (!chartOverflow) here.at("details").drop("details takes at most 200 items");
+        chartOverflow = true;
+        break;
+      }
+      total++;
+      if (typeof raw === "string") {
+        const label = str(raw, 80);
+        if (label) items.push(label);
+        else here.at("details").at(i).at(j).drop("item needs a label of at most 80 characters");
+        continue;
+      }
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        here.at("details").at(i).at(j).drop("item needs text or an object with a label");
+        continue;
+      }
+      const label = str((raw as any).label, 80);
+      if (!label) {
+        here.at("details").at(i).at(j).at("label").drop("item needs a label of at most 80 characters");
+        continue;
+      }
+      const note = str((raw as any).note, 120);
+      let run = str((raw as any).run, 300);
+      if (run && actsBeforeTheModel(run)) {
+        here.at("details").at(i).at(j).at("run").drop(NO_SEND);
+        run = undefined;
+      }
+      items.push({ label, ...(note ? { note } : {}), ...(run ? { run } : {}) });
+    }
+    return items;
+  });
+}
+
+function pieDetailIndices(xCount: number, data: (number | null)[]): number[][] {
+  const visible = data.map((value, i) => value !== null && value > 0 && i < xCount ? i : -1).filter((i) => i >= 0);
+  if (visible.length <= MAX_SLICES) return visible.map((i) => [i]);
+  const kept = new Set([...visible].sort((a, b) => (data[b] ?? 0) - (data[a] ?? 0) || a - b).slice(0, MAX_SLICES - 1));
+  return [...visible.filter((i) => kept.has(i)).map((i) => [i]), visible.filter((i) => !kept.has(i))];
+}
+
+function readSpec(d: any, here: Trail): ChartSpec | null {
   const rawSeries = Array.isArray(d.series) ? d.series : [];
   const type = chartKind(d.kind);
   const unit = typeof d.unit === "string" ? d.unit : undefined;
@@ -95,13 +160,16 @@ function readSpec(d: any): ChartSpec | null {
   }
   if (!x.length) return null;
   if (!series.length || series.every((s) => s.data.every((v) => v === null))) return null;
+  let details = readDetails(d.details, x.length, here);
   if (type === "pie" || type === "donut") {
+    const detailIndices = details ? pieDetailIndices(x.length, series[0].data) : null;
     const slices = pieSlices(x, series[0].data);
     if (!slices.x.length) return null;
+    if (details && detailIndices) details = detailIndices.map((indices) => indices.flatMap((i) => details?.[i] ?? []));
     x = slices.x;
     series = [{ ...series[0], data: slices.data }];
   }
-  const spec = specOf(d, type, x, series, unit);
+  const spec = specOf(d, type, x, series, unit, details);
   if (type === "pie" || type === "donut") readWheel(spec, d, x);
   return spec;
 }
@@ -121,16 +189,25 @@ function readPoints(d: any, type: "scatter" | "waterfall", here: Trail): ChartSp
   if (!rawSeries.length) {
     return here.drop(type === "scatter" ? "scatter needs series with points" : "waterfall needs series with points");
   }
+  const pointOffsets: number[] = [];
+  let pointCount = 0;
+  for (const s of rawSeries) {
+    pointOffsets.push(pointCount);
+    pointCount += Array.isArray(s?.points) ? s.points.length : 0;
+  }
+  const details = readDetails(d.details, pointCount, here, type, type === "scatter" ? "points" : "steps");
   const series = keepFirst(rawSeries, maxSeries(type), here, `${type} series`)
-    .map((s: any, k: number) => (type === "scatter" ? readScatterSeries(s, k, here) : readWaterfallSeries(s, here)));
+    .map((s: any, k: number) => (type === "scatter"
+      ? readScatterSeries(s, k, here, pointOffsets[k] ?? 0, details !== undefined)
+      : readWaterfallSeries(s, here, details !== undefined)));
   if (type === "scatter") {
     if (!scatterPoints(series).length) return here.drop("scatter needs a point with a number on both scales");
-    return specOf(d, type, [], series, d.unit);
+    return specOf(d, type, [], series, d.unit, details);
   }
   const points = series[0].points ?? [];
   if (waterfallBars(points).every((bar) => bar === null)) return here.drop("waterfall needs a point with a value or a total");
   const x = points.map((p, i) => p.label ?? (p.total ? `Total ${i + 1}` : `Step ${i + 1}`));
-  return specOf(d, type, x, series, d.unit);
+  return specOf(d, type, x, series, d.unit, details);
 }
 
 /**
@@ -145,7 +222,8 @@ function readGauge(d: any, here: Trail): ChartSpec | null {
   const data = first && Array.isArray(first.data) ? first.data : null;
   const value = data ? data.map((v: unknown) => num(v)).find((v: number | null) => v !== null) ?? null : null;
   if (value === null) return here.drop("a gauge needs one number");
-  const spec = specOf(d, "gauge", [], [{ data: [value] }], d.unit);
+  const details = readDetails(d.details, 1, here, "gauge", "readings");
+  const spec = specOf(d, "gauge", [], [{ data: [value] }], d.unit, details);
   readScale(d, spec);
   return spec;
 }
@@ -158,16 +236,19 @@ function readGauge(d: any, here: Trail): ChartSpec | null {
 function readBox(d: any, here: Trail): ChartSpec | null {
   const rawSeries = Array.isArray(d.series) ? d.series : [];
   const labels: string[] = Array.isArray(d.x) ? d.x.map(String) : [];
-  const groups = rawSeries
-    .filter((s: any) => s && Array.isArray(s.data))
-    .map((s: any, k: number) => ({ name: typeof s.name === "string" ? s.name : undefined,
-      data: s.data.map((v: unknown) => num(v)).filter((v: number | null): v is number => v !== null),
-      label: labels[k] }))
-    .filter((g: any) => g.data.length)
-    .slice(0, maxSeries("box"));
+  const detailCount = Array.isArray(d.x) ? labels.length : rawSeries.length;
+  const details = readDetails(d.details, detailCount, here, Array.isArray(d.x) ? "x" : "box", "groups");
+  const eligible = rawSeries.map((s: any, sourceIndex: number) => ({ s, sourceIndex }))
+    .filter(({ s }: any) => s && Array.isArray(s.data));
+  const groups = eligible.map(({ s, sourceIndex }: any, k: number) => ({
+    name: typeof s.name === "string" ? s.name : undefined,
+    data: s.data.map((v: unknown) => num(v)).filter((v: number | null): v is number => v !== null),
+    label: labels[k], sourceIndex,
+  })).filter((g: any) => g.data.length).slice(0, maxSeries("box"));
   if (!groups.length) return here.drop("a box plot needs a group with numbers");
+  const groupDetails = details ? groups.map((g: any) => details[g.sourceIndex] ?? []) : undefined;
   return specOf(d, "box", groups.map((g: any, k: number) => g.label ?? g.name ?? `Group ${k + 1}`),
-    groups.map((g: any) => ({ name: g.name, data: g.data })), d.unit);
+    groups.map((g: any) => ({ name: g.name, data: g.data })), d.unit, groupDetails);
 }
 
 /**
@@ -198,7 +279,8 @@ function readTreemap(d: any, here: Trail): ChartSpec | null {
     sizeBy = "move";
   }
   if (!weights || !weights.some((v) => v !== null && v > 0)) return here.drop("a treemap needs a positive size or a change");
-  const spec = specOf(d, "treemap", x, [{ name: typeof first?.name === "string" ? first.name : undefined, data: weights }], d.unit);
+  const details = readDetails(d.details, x.length, here);
+  const spec = specOf(d, "treemap", x, [{ name: typeof first?.name === "string" ? first.name : undefined, data: weights }], d.unit, details);
   if (change) {
     spec.change = change;
     spec.changeUnit = typeof d.changeUnit === "string" ? d.changeUnit : sizeBy && typeof d.unit === "string" ? d.unit : "%";
@@ -230,9 +312,11 @@ function readScale(d: any, spec: ChartSpec): void {
   }
 }
 
-function specOf(d: any, type: ChartKind, x: (string | number)[], series: ChartSeries[], unit: unknown): ChartSpec {
+function specOf(d: any, type: ChartKind, x: (string | number)[], series: ChartSeries[], unit: unknown,
+               details?: DetailItem[][]): ChartSpec {
   const spec: ChartSpec = { type, title: typeof d.title === "string" ? d.title : undefined, x, series,
     unit: typeof unit === "string" ? unit : undefined, source: typeof d.source === "string" ? d.source : undefined };
+  if (details !== undefined) spec.details = details;
   if (typeof d.figure === "boolean") spec.figure = d.figure;
   if (d.tone === "change") spec.tone = "change";
   const caveat = caption(d.caveat, 120);
@@ -266,6 +350,7 @@ function sortByFirstSeries(spec: ChartSpec): void {
   });
   spec.x = order.map((i) => spec.x[i]);
   spec.series = spec.series.map((s) => ({ ...s, data: order.map((i) => s.data[i] ?? null) }));
+  if (spec.details) spec.details = order.map((i) => spec.details?.[i] ?? []);
 }
 
 /** One series as written → its name, its numbers (anything else a gap), its own unit, and which scale it uses. A
@@ -300,36 +385,36 @@ function readSeries(s: any, k: number, type: ChartKind, chartUnit: string | unde
 }
 
 /** A scatter's series: its name and the points that have a number along the bottom, in the order written. */
-function readScatterSeries(s: any, k: number, here: Trail): ChartSeries {
+function readScatterSeries(s: any, k: number, here: Trail, detailOffset: number, hasDetails: boolean): ChartSeries {
   const raw = Array.isArray(s?.points) ? s.points : [];
   const points = keepFirst(raw, SCATTER_POINTS, here.at(`series.${k}`), "points").flatMap((p: any, i: number) => {
-    const point = readScatterPoint(p, here.at(`series.${k}.points.${i}`));
+    const point = readScatterPoint(p, here.at(`series.${k}.points.${i}`), hasDetails ? detailOffset + i : undefined);
     return point ? [point] : [];
   });
   return { name: typeof s?.name === "string" ? s.name : undefined, data: [], points };
 }
 
 /** A scatter point: its x (a point without one has no place on the drawing), its y (null when unknown), its name. */
-function readScatterPoint(raw: any, here: Trail): ChartPoint | null {
+function readScatterPoint(raw: any, here: Trail, detailIndex?: number): ChartPoint | null {
   const x = num(raw?.x);
   if (x === null) return here.drop("a point needs a number on both scales");
-  return clean({ x, y: num(raw?.y), label: str(raw?.label, 40) });
+  return clean({ x, y: num(raw?.y), label: str(raw?.label, 40), detailIndex });
 }
 
 /** A waterfall's series: its name and every point, since an unknown step keeps its place and its label. */
-function readWaterfallSeries(s: any, here: Trail): ChartSeries {
+function readWaterfallSeries(s: any, here: Trail, hasDetails: boolean): ChartSeries {
   const raw = Array.isArray(s?.points) ? s.points : [];
   const points = raw.flatMap((p: any, i: number) => {
-    const point = readWaterfallPoint(p, here.at(`points.${i}`));
+    const point = readWaterfallPoint(p, here.at(`points.${i}`), hasDetails ? i : undefined);
     return point ? [point] : [];
   });
   return { name: typeof s?.name === "string" ? s.name : undefined, data: [], points };
 }
 
 /** A waterfall point: its label, its signed step (null when unknown) and whether it is a total (`total: true` only). */
-function readWaterfallPoint(raw: any, here: Trail): ChartPoint | null {
+function readWaterfallPoint(raw: any, here: Trail, detailIndex?: number): ChartPoint | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return here.drop("a point is an object with a label and a value");
-  return clean({ label: str(raw.label, 40), value: num(raw.value), total: raw.total === true ? true : undefined });
+  return clean({ label: str(raw.label, 40), value: num(raw.value), total: raw.total === true ? true : undefined, detailIndex });
 }
 
 /** A range series as written → one window per x label plus the name, the unit and the middle of each window as `data`.

@@ -7,7 +7,7 @@ import { barPath } from "./geometry";
 import { TICK_GAP, waterfallLayout, waterfallTip, waterfallValue, type WaterfallLayout } from "./layout";
 import { useWidth } from "./useWidth";
 import { pickKeys } from "./pick";
-import { ChartTip, type Tip } from "./ChartTip";
+import { ChartTip, tipWithDetails, type Tip } from "./ChartTip";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 
 export function WaterfallChart({ spec }: { spec: ChartSpec }) {
@@ -18,7 +18,9 @@ export function WaterfallChart({ spec }: { spec: ChartSpec }) {
   const [drill, setDrill] = useState<{ at: number; detail: Detail } | null>(null);
   const down = useRef<{ x: number; y: number } | null>(null);
   const layout = useMemo(() => waterfallLayout(spec, width), [spec, width]);
-  const tip: Tip | null = hover === null || !layout.bars[hover] ? null : waterfallTip(spec, hover, layout);
+  const detailIndex = hover === null ? undefined : spec.series[0]?.points?.[hover]?.detailIndex ?? hover;
+  const tip: Tip | null = hover === null || !layout.bars[hover] ? null
+    : tipWithDetails(waterfallTip(spec, hover, layout), detailIndex === undefined ? undefined : spec.details?.[detailIndex]);
   const unit = spec.series[0]?.unit ?? spec.unit;
   const last = layout.bars.length - 1;
   // The picked bar's balance, or the closing one; none when the run stopped short (a bar after an unknown step).
@@ -45,7 +47,9 @@ export function WaterfallChart({ spec }: { spec: ChartSpec }) {
   function detailAt(i: number): Detail {
     const t = waterfallTip(spec, i, layout);
     const kind = layout.bars[i]?.total ? "Total" : KIND_WORDS.waterfall;
-    return { datum: t.title, chartTitle: spec.title, kind, rows: t.rows, note: t.note, source: spec.source };
+    const detailIndex = spec.series[0]?.points?.[i]?.detailIndex ?? i;
+    return { datum: t.title, chartTitle: spec.title, kind, rows: t.rows, note: t.note, source: spec.source,
+      items: spec.details?.[detailIndex] };
   }
   const open = (i: number | null) => {
     if (i === null || !layout.bars[i]) return;

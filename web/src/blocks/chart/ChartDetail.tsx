@@ -8,6 +8,7 @@
 // contains its own box would shrink a fixed overlay mounted within it to the card (Chrome measures that;
 // tests/test_chart_drilldown_overlay.py keeps it so).
 import { useContext, useEffect, useRef, useState } from "react";
+import { DetailItems, type DetailItem } from "../../core/DetailItems";
 import { popLayer, pushLayer } from "../../core/overlays";
 import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
 import { dialogKeys } from "../../host/tabbable";
@@ -24,6 +25,7 @@ export type Detail = {
   rows: TipRow[];
   note?: string;
   source?: string;
+  items?: DetailItem[];
 };
 
 /** One word for one piece of each drawing, used as the detail's kicker. A waterfall says "Step" for a move and
@@ -59,13 +61,14 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const ask = () => {
+  const act = (message: string) => {
     const tap = ++taps.current;
     setSaid("pending");
-    void send(askAbout(detail)).then((result) => {
+    void send(message).then((result) => {
       if (tap === taps.current) setSaid(result);
     });
   };
+  const ask = () => act(askAbout(detail));
 
   return (
     <div ref={dialog} className="hb-chart-detail" role="dialog" aria-modal="true" aria-label={`Chart details: ${detail.datum}`}
@@ -86,6 +89,12 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
             <b className="hb-detail-value">{row.value}</b>
           </div>
         ))}
+        {detail.items && detail.items.length > 0 && (
+          <section className="hb-detail-items-section" aria-label={`${detail.items.length} items`}>
+            <div className="hb-detail-items-heading">{detail.items.length} {detail.items.length === 1 ? "item" : "items"}</div>
+            <DetailItems items={detail.items} onRun={act} />
+          </section>
+        )}
         {detail.note && <div className="hb-detail-note">{detail.note}</div>}
         {detail.source && <div className="hb-detail-source">{detail.source}</div>}
         <div className="hb-detail-actions">
@@ -99,8 +108,15 @@ export function ChartDetail({ detail, onClose }: { detail: Detail; onClose: () =
   );
 }
 
-/** A reader's explicit question names the data already on screen; the host keeps its ordinary submit/draft threshold. */
+/** A reader's question names the chart, datum, values and visible item labels; run prompts stay behind their own buttons. */
 function askAbout(detail: Detail): string {
-  const values = detail.rows.map((row) => `${row.name}: ${row.value}`).join("; ");
-  return `Tell me about ${detail.chartTitle || "this chart"} — ${detail.datum}.${values ? ` Values: ${values}.` : ""}`;
+  const askWords = (value: string) => value.replace(/@(?=\w[\w-]*:|(?:diff|staged)\b)/g, "at ");
+  const values = detail.rows.map((row) => `${askWords(row.name)}: ${askWords(row.value)}`).join("; ");
+  const items = (detail.items ?? []).map((item) => {
+    const words = typeof item === "string" ? item : item.note ? `${item.label} (${item.note})` : item.label;
+    return askWords(words);
+  }).filter(Boolean);
+  const subject = askWords(detail.chartTitle || "this chart");
+  const datum = askWords(detail.datum);
+  return `Tell me about ${subject} — ${datum}.${values ? ` Values: ${values}.` : ""}${items.length ? ` Items: ${items.join("; ")}.` : ""}`;
 }

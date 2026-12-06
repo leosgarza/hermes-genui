@@ -2,7 +2,7 @@
 // listing each slice's name, value and share, so no label is squeezed onto a slice.
 import { useRef, useState } from "react";
 import { chartLabel, fmt, partColour, seriesName, shareNote, sharePct, type ChartSpec } from "./chartData";
-import { ChartTip, type Tip, type TipRow } from "./ChartTip";
+import { ChartTip, tipWithDetails, type Tip, type TipRow } from "./ChartTip";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { pickKeys } from "./pick";
 
@@ -92,13 +92,14 @@ export function PieChart({ spec }: { spec: ChartSpec }) {
     const [x, y] = at((slices[i].start + slices[i].end) / 2, donut ? (OUTER + HOLE) / 2 : OUTER * 0.6);
     const drawing = el.getBoundingClientRect();
     const around = body.getBoundingClientRect();
-    setTip({ x: drawing.left - around.left + x * scale, y: drawing.top - around.top + y * scale, title: String(spec.x[i]),
-      rows: sliceRows(i), note: valuesAreShares ? undefined : shareNote(values, values[i]) });
+    setTip(tipWithDetails({ x: drawing.left - around.left + x * scale, y: drawing.top - around.top + y * scale, title: String(spec.x[i]),
+      rows: sliceRows(i), note: valuesAreShares ? undefined : shareNote(values, values[i]) }, spec.details?.[i]));
   }
   function open(i: number) {
     pick(i);
     setDrill({ at: i, detail: { datum: String(spec.x[i]), chartTitle: spec.title, kind: KIND_WORDS[spec.type],
-      rows: sliceRows(i), note: valuesAreShares ? undefined : shareNote(values, values[i]), source: spec.source } });
+      rows: sliceRows(i), note: valuesAreShares ? undefined : shareNote(values, values[i]), source: spec.source,
+      items: spec.details?.[i] } });
   }
   const close = () => {
     setDrill(null);
