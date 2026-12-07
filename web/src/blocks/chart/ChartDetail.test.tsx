@@ -452,22 +452,35 @@ describe("point details inside the dialog", () => {
     expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (2): Fix login bug, Ship release notes');
   });
 
-  it("names records from structured table cells using the first cell", () => {
+  it("takes structured-table names only from the first column id", () => {
     const { container, fill } = withActions(quarters({ point_info: { Q1: [{ type: "table", columns: [{ id: "job", label: "Job" }, { id: "owner", label: "Owner" }], rows: [
-      { cells: { job: { text: "Renew certificate" }, owner: { text: "Sam" } } },
+      { cells: { owner: { text: "Sam" } } },
     ] }] } }));
     const dialog = clickColumn(container, "Q1")!;
     fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!);
-    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (1): Renew certificate');
+    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (1): and 1 more');
   });
 
-  it("names record rows and caps the list", () => {
-    const rows = Array.from({ length: 12 }, (_, i) => [`Job ${i + 1}`, "Owner"]);
-    const { container, fill, send } = withActions(quarters({ point_info: { Q1: [{ type: "table", columns: ["Job", "Owner"], rows }] } }));
+  it("counts every table row, including unnamed rows, while capping listed names", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => i === 1 || i === 10
+      ? { cells: { owner: { text: `Owner ${i + 1}` } } }
+      : { cells: { job: { text: `Job ${i + 1}` }, owner: { text: "Owner" } } });
+    const { container, fill, send } = withActions(quarters({ point_info: { Q1: [{ type: "table", columns: [{ id: "job", label: "Job" }, { id: "owner", label: "Owner" }], rows }] } }));
     const dialog = clickColumn(container, "Q1")!;
     fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!);
-    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (12): Job 1, Job 2, Job 3, Job 4, Job 5, Job 6, Job 7, Job 8, Job 9, Job 10 and 2 more');
+    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (12): Job 1, Job 3, Job 4, Job 5, Job 6, Job 7, Job 8, Job 9, Job 10, Job 12 and 2 more');
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("finds the first record block depth-first inside a supported section", () => {
+    const { container, fill } = withActions(quarters({ point_info: { Q1: [{ type: "section", title: "Records", collapsed: false, children: [
+      { type: "text", text: "Intro" },
+      { type: "list", items: [{ title: "Nested record" }] },
+      { type: "list", items: [{ title: "Later record" }] },
+    ] }] } }));
+    const dialog = clickColumn(container, "Q1")!;
+    fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!);
+    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (1): Nested record');
   });
 
   it("an open dialog keeps the details it opened with through a live update; the next open shows the new ones", () => {

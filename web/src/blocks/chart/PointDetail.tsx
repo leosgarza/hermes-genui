@@ -16,24 +16,37 @@ export const PointInfo = createContext<Record<string, Block[]> | undefined>(unde
 export const askAbout = (datum: string, chartTitle?: string, names: string[] = [], total = names.length) => {
   const listed = names.slice(0, 10);
   const more = Math.max(0, total - listed.length);
-  return `Tell me more about ${datum}${chartTitle ? ` in "${chartTitle}"` : ""}${total ? ` (${total}): ${listed.join(", ")}${more ? ` and ${more} more` : ""}` : ""}`;
+  const summary = listed.length
+    ? `${listed.join(", ")}${more ? ` and ${more} more` : ""}`
+    : more ? `and ${more} more` : "";
+  return `Tell me more about ${datum}${chartTitle ? ` in "${chartTitle}"` : ""}${total ? ` (${total}): ${summary}` : ""}`;
 };
 
 function recordNames(blocks: Block[]): { names: string[]; total: number } {
-  for (const block of blocks) {
-    if (block.type === "table") {
-      const table = block as any;
-      const rows = table.rows ?? [];
-      const names = rows.map((row: any) => Array.isArray(row) ? row[0] : (Object.values(row.cells ?? {})[0] as any)?.text ?? "").filter(Boolean);
-      return { names, total: names.length };
+  const find = (items: Block[]): { names: string[]; total: number } | undefined => {
+    for (const block of items) {
+      if (block.type === "table") {
+        const table = block as any;
+        const rows = table.rows ?? [];
+        const firstId = table.columns?.[0]?.id;
+        const names = rows.map((row: any) => Array.isArray(row)
+          ? row[0]
+          : (firstId === undefined ? undefined : row.cells?.[firstId])?.text ?? "").filter(Boolean);
+        return { names, total: rows.length };
+      }
+      if (block.type === "list") {
+        const rows = (block as any).items ?? [];
+        const names = rows.map((row: any) => row.title ?? row.text).filter(Boolean);
+        return { names, total: names.length };
+      }
+      if (["row", "section", "grid", "columns"].includes(block.type)) {
+        const nested = find((block as any).children ?? []);
+        if (nested) return nested;
+      }
     }
-    if (block.type === "list") {
-      const rows = (block as any).items ?? [];
-      const names = rows.map((row: any) => row.title ?? row.text).filter(Boolean);
-      return { names, total: names.length };
-    }
-  }
-  return { names: [], total: 0 };
+    return undefined;
+  };
+  return find(blocks) ?? { names: [], total: 0 };
 }
 
 /** The detail dialog for one datum, with what the chart wrote for that x label: its details when it has them, else —
