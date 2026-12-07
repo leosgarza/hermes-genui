@@ -9,7 +9,7 @@ import type { ChartBlock } from "./read";
 import { Blocks } from "../../core/Blocks";
 import { ChartDetail, KIND_WORDS, type Detail } from "./ChartDetail";
 import { isTopLayer, popLayer, pushLayer } from "../../core/overlays";
-import { BlockActions } from "../../host/actions";
+import { BlockActions, NO_FILL } from "../../host/actions";
 import { HostCapsContext, InInfo, type HostCaps } from "../../core/info/context";
 import { ChartTip } from "./ChartTip";
 import { PointInfo } from "./PointDetail";
@@ -405,7 +405,7 @@ describe("point details inside the dialog", () => {
     expect(info.textContent).toContain("Launch quarter");
     expect(dialog.querySelector(".hb-detail-row")).not.toBeNull();  // the values are still there
     expect(dialog.querySelector(".hb-info-corner, .hb-info-mark")).toBeNull();
-    expect(dialog.textContent).not.toContain("Ask about this point");
+    expect(dialog.textContent).toContain("Ask about this point");
   });
 
   it("a point without details, on a chart that has some, offers Ask about this point: it fills, never sends, and closes", () => {
@@ -427,12 +427,47 @@ describe("point details inside the dialog", () => {
     expect(fill).toHaveBeenCalledWith("Tell me more about Q2");
   });
 
-  it("a chart with no point details shows neither: the dialog is as it was", () => {
+  it("a chart with no point details still offers Ask", () => {
     const { container } = withActions(quarters({ point_info: undefined }));
     const dialog = clickColumn(container, "Q2")!;
     expect(dialog.querySelector(".hb-chart-detail-info")).toBeNull();
-    expect(dialog.textContent).not.toContain("Ask about this point");
-    expect(dialog.querySelectorAll("button").length).toBe(1);  // the close control alone
+    expect(dialog.textContent).toContain("Ask about this point");
+    expect(dialog.querySelectorAll("button").length).toBe(2);
+  });
+
+  it("hides Ask when the default no-op or an explicit no-draft adapter is used", () => {
+    const { container } = render(<Blocks blocks={quarters()} />);
+    expect(clickColumn(container, "Q2")!.textContent).not.toContain("Ask about this point");
+    const disabled = render(<BlockActions.Provider value={{ send: vi.fn(async () => "nowhere" as const), fill: vi.fn(), canFill: false }}><Blocks blocks={quarters()} /></BlockActions.Provider>);
+    expect(clickColumn(disabled.container, "Q2")!.textContent).not.toContain("Ask about this point");
+    expect(NO_FILL).toBeDefined();
+  });
+
+  it("names records from list items", () => {
+    const { container, fill } = withActions(quarters({ point_info: { Q1: [{ type: "list", items: [
+      { title: "Fix login bug" }, { text: "Ship release notes" },
+    ] }] } }));
+    const dialog = clickColumn(container, "Q1")!;
+    fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!);
+    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (2): Fix login bug, Ship release notes');
+  });
+
+  it("names records from structured table cells using the first cell", () => {
+    const { container, fill } = withActions(quarters({ point_info: { Q1: [{ type: "table", columns: [{ id: "job", label: "Job" }, { id: "owner", label: "Owner" }], rows: [
+      { cells: { job: { text: "Renew certificate" }, owner: { text: "Sam" } } },
+    ] }] } }));
+    const dialog = clickColumn(container, "Q1")!;
+    fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!);
+    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (1): Renew certificate');
+  });
+
+  it("names record rows and caps the list", () => {
+    const rows = Array.from({ length: 12 }, (_, i) => [`Job ${i + 1}`, "Owner"]);
+    const { container, fill, send } = withActions(quarters({ point_info: { Q1: [{ type: "table", columns: ["Job", "Owner"], rows }] } }));
+    const dialog = clickColumn(container, "Q1")!;
+    fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!);
+    expect(fill).toHaveBeenCalledWith('Tell me more about Q1 in "Revenue" (12): Job 1, Job 2, Job 3, Job 4, Job 5, Job 6, Job 7, Job 8, Job 9, Job 10 and 2 more');
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("an open dialog keeps the details it opened with through a live update; the next open shows the new ones", () => {
@@ -505,7 +540,7 @@ describe("point details inside the dialog", () => {
   });
 
   it("Tab cycles through every stop in the dialog, starting on the close control, and Shift+Tab goes back", () => {
-    const { container } = render(<ChartDetail detail={sample} onClose={() => {}} ask="Tell me more" />);
+    const { container } = render(<BlockActions.Provider value={{ send: vi.fn(async () => "nowhere" as const), fill: vi.fn() }}><ChartDetail detail={sample} onClose={() => {}} ask="Tell me more" /></BlockActions.Provider>);
     const close = container.querySelector<HTMLButtonElement>(".hb-overlay-close")!;
     const ask = [...container.querySelectorAll("button")].find((b) => b.textContent === "Ask about this point")!;
     expect(document.activeElement).toBe(close);
