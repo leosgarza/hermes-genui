@@ -7,6 +7,7 @@ and the Desktop half fetches the JSON by that id. Blocks are never deleted, so o
 import json
 import re
 import secrets
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -105,14 +106,30 @@ def _unused_id(stores: list[Path]) -> str:
 
 
 def _write_whole(path: Path, text: str) -> None:
-    """Write a file so a reader sees the old one or the new one, never half of it: the text goes to <name>.tmp in
-    the same folder, which then replaces the file in one step.
+    """Publish one whole file using a private temporary file in the same directory.
 
-    _write_whole(.../7f3a09bc.json, "[...]") → writes 7f3a09bc.json.tmp, then renames it to 7f3a09bc.json
+    Each writer owns its temporary file, so concurrent publications cannot
+    overwrite or consume one another's unfinished files. Replacement remains
+    atomic for a single destination; this does not serialize logical updates.
     """
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)  # os.replace: one step, on the same disk
+    temporary: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=path.name + ".",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = Path(handle.name)
+            handle.write(text)
+
+        temporary.replace(path)
+        temporary = None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def _read_json(path: Path) -> object | None:

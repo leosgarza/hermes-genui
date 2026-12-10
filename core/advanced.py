@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 
 from .check import check_blocks, child_lists
+from .store import _write_whole
 
 __all__ = ["CAPABILITY_FAIL_TAIL", "GATE_FALLBACK", "GATE_FALLBACK_PLAIN", "MODES", "OFF_REFUSAL", "SWITCH_OFF",
            "SWITCH_OFF_PLAIN", "check_widgets", "configure", "default_root", "filter_menu", "gate_failure", "mode",
@@ -118,13 +119,6 @@ def _read(root: Path | None = None) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
         return {}
     return data
-
-
-def _write_whole(path: Path, text: str) -> None:
-    """Write a file so a reader sees the old one or the new one, never half of it (store._write_whole's pattern)."""
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
 
 
 def status(model: str) -> str | None:
