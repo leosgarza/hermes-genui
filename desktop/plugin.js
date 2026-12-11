@@ -13505,7 +13505,7 @@ function BlockTag({ id, streaming, load }) {
     drawn2.current = null;
   }
   useLayoutEffect12(() => {
-    if (streaming || !validId) return;
+    if (!validId) return;
     const token = self.current.token;
     const claim2 = claim(address, token);
     setRole(claim2 ? "home" : "pointer");
@@ -13525,9 +13525,9 @@ function BlockTag({ id, streaming, load }) {
       offPoke();
       if (release(address, token)) forgetBlock(id);
     };
-  }, [address, id, streaming, validId]);
+  }, [address, id, validId]);
   useEffect15(() => {
-    if (streaming || !validId || role !== "home") return;
+    if (!validId || role !== "home") return;
     let alive = true;
     const ask = viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
     Promise.resolve(ask).then((data) => {
@@ -13593,7 +13593,7 @@ function BlockTag({ id, streaming, load }) {
     return () => {
       alive = false;
     };
-  }, [address, id, streaming, validId, role, refresh, viewing]);
+  }, [address, id, validId, role, refresh, viewing]);
   const close = () => {
     setExpanded(false);
     expandRef.current?.focus();
@@ -13636,7 +13636,7 @@ function BlockTag({ id, streaming, load }) {
     getHost: () => tagRef.current
   });
   if (!validId && !streaming) return null;
-  if (streaming || role === "unknown") return /* @__PURE__ */ jsx83(Note, { text: "drawing\u2026", pulse: true });
+  if (role === "unknown") return /* @__PURE__ */ jsx83(Note, { text: "drawing\u2026", pulse: true });
   if (role === "pointer") return /* @__PURE__ */ jsx83(LivePointer, { id, address });
   if (state.kind === "loading") return /* @__PURE__ */ jsx83(Note, { text: "drawing\u2026", pulse: true });
   if (state.kind === "failed") return null;
