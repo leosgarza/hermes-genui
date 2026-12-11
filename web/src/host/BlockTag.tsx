@@ -43,6 +43,9 @@ import { useExportChrome } from "./ExportChrome";
 import { isTopLayer, popLayer, pushLayer } from "../core/overlays";
 
 const ID_PATTERN = /^[0-9a-f]{8}$/;
+// How long a streaming tag waits before asking the server: long enough to outlast the gap between tokens of a
+// reply that keeps writing, short enough that a board still lands about as the reader's eye reaches it.
+const STREAM_SETTLE_MS = 300;
 
 /** A get_block answer that carries the stored envelope beside its projection (the local door does). */
 function isEnvelopeCarrying(data: unknown): data is { stored: unknown } {
@@ -78,8 +81,9 @@ type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unk
 
 /**
  * load fetches the stored JSON for an id (in the app: the plugin's REST route).
- *   streaming → no longer waits: the host only hands over a tag once its closing brace has arrived (an unclosed
- *     directive stays prose), so a complete id is fetched and drawn at once, while the reply is still streaming
+ *   streaming → no longer waits for the reply to finish: the host only hands over a tag once its closing brace has
+ *     arrived (an unclosed directive stays prose), so a complete id is fetched and drawn while the reply is still
+ *     streaming — after a short beat (STREAM_SETTLE_MS) so a tag remounted on every token asks once
  *   id "zzz" → renders nothing (never fetched: a stray half-written tag must not leave a note in the reply)
  *   fetch fails, or nothing in it can be drawn → renders nothing
  * The blocks drawn get the app's actions (send, fill, rest) with this tag's id added, so a checklist saves its
@@ -102,6 +106,8 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // The chrome's anchor: the tag wraps the board (never inside .hb-blocks) so corners and the menu pair with it.
   const tagRef = useRef<HTMLDivElement | null>(null);
   const previousId = useRef(id);
+  const streamingRef = useRef(streaming);  // read when a fetch starts; a reply finishing never re-asks
+  streamingRef.current = streaming;
 
   // The roster claim (core/boardRoster.ts): the token belongs to this instance; the claim is taken in a
   // LAYOUT effect so no flash of the wrong role ever paints, and it is released on unmount whatever path
@@ -159,10 +165,18 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     let alive = true;
     // The live view answers load() (the tag's own door call); an archived version reached back into answers
     // the same door with its number — retrieval by address, never a redraw.
-    const ask = viewing === null || !actions.rest
+    const ask = () => viewing === null || !actions.rest
       ? load(id)
       : actions.rest(`/blocks/${id}?version=${viewing}`);
-    Promise.resolve(ask)
+    // While the reply streams, the host may remount this tag on every token (the model keeps writing on the
+    // very next line, so the paragraph never settles). The live ask therefore waits a beat and is cancelled
+    // by the cleanup below: a tag remounted on every token asks once, after it settles. A finished reply, a
+    // reopened chat and a version the reader picked ask at once.
+    let beat: ReturnType<typeof setTimeout> | undefined;
+    const settled = streamingRef.current && viewing === null
+      ? new Promise<void>((resolve) => { beat = setTimeout(resolve, STREAM_SETTLE_MS); })
+      : null;
+    Promise.resolve(settled ? settled.then(ask) : ask())
       .then((data) => {
         const {
           blocks, version: boardVersion, updatedAt: boardUpdatedAt, links: boardLinks, followUps: boardFollowUps,
@@ -231,6 +245,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       });
     return () => {
       alive = false;
+      clearTimeout(beat);
     };
     // actions.rest is left out of the deps on purpose: it is a per-render closure over the same door.
   }, [address, id, validId, role, refresh, viewing]);
