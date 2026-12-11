@@ -13465,6 +13465,7 @@ function IconDownload() {
 // src/host/BlockTag.tsx
 import { jsx as jsx83, jsxs as jsxs74 } from "react/jsx-runtime";
 var ID_PATTERN = /^[0-9a-f]{8}$/;
+var STREAM_SETTLE_MS = 300;
 function isEnvelopeCarrying(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
 }
@@ -13488,6 +13489,8 @@ function BlockTag({ id, streaming, load }) {
   const drawn2 = useRef27(null);
   const tagRef = useRef27(null);
   const previousId = useRef27(id);
+  const streamingRef = useRef27(streaming);
+  streamingRef.current = streaming;
   const self = useRef27(null);
   if (self.current === null) self.current = { token: /* @__PURE__ */ Symbol("hb-tag") };
   const [role, setRole] = useState37("unknown");
@@ -13529,8 +13532,12 @@ function BlockTag({ id, streaming, load }) {
   useEffect15(() => {
     if (!validId || role !== "home") return;
     let alive = true;
-    const ask = viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
-    Promise.resolve(ask).then((data) => {
+    const ask = () => viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
+    let beat;
+    const settled = streamingRef.current && viewing === null ? new Promise((resolve) => {
+      beat = setTimeout(resolve, STREAM_SETTLE_MS);
+    }) : null;
+    Promise.resolve(settled ? settled.then(ask) : ask()).then((data) => {
       const {
         blocks,
         version: boardVersion,
@@ -13592,6 +13599,7 @@ function BlockTag({ id, streaming, load }) {
     });
     return () => {
       alive = false;
+      clearTimeout(beat);
     };
   }, [address, id, validId, role, refresh, viewing]);
   const close = () => {
