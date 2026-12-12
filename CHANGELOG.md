@@ -4,6 +4,11 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+### Boards in wide spaces
+
+- A board on its own page or in a wide pane can fill that space and resize with it. Boards in chat keep their
+  reading width. Hosts opt in with `data-hb-fill`; individual block size limits are unchanged.
+
 ### Prompt ideas: the ✦ button
 
 - **✦ in the message box** opens a list in two tabs: **Recipes** and **My prompts** (ones you pasted and saved, the

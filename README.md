@@ -375,6 +375,15 @@ out with the same components.
 Buttons under each board ask the obvious next question, such as *Make it $1,500*, *Add a day in Sequoia* or *More
 technical*, so you can keep going without typing.
 
+### Hosting a board in a wide space
+
+A board on its own page or in a wide pane can fill that space and resize with it. Add `data-hb-fill` to an
+element around the board. Boards in chat keep their usual reading width.
+
+```html
+<div data-hb-fill> ...the board renders here... </div>
+```
+
 ## 🔍 How it works
 
 ```mermaid
