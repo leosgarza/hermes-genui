@@ -1,5 +1,4 @@
 // A board hosted on a wide page can fill it (the host lever data-hb-fill), while chat keeps the 1100px reading
-// measure. jsdom resolves the real stylesheet; the real-browser widths are measured in e2e/fill-width.mjs.
 import { cleanup, render } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Blocks } from "./Blocks";
