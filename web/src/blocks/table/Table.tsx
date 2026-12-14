@@ -7,7 +7,7 @@
 import { useState } from "react";
 import type { LegacyTable, TableBlock } from "./read";
 import { StructuredTable } from "./StructuredTable";
-import { bigNumber, changeOf, isChangeColumn, miniBar } from "./cells";
+import { bigNumber, changeOf, isChangeColumn, miniBar, wraps } from "./cells";
 import { cellNumber, isNumberColumn, nextSort, sortedOrder, type SortState } from "./sort";
 import { InlineText } from "../../lib/InlineText";
 
@@ -30,7 +30,7 @@ export function Table(props: TableBlock) {
     numeric[c] ? "hb-num" : "",
     c === 0 ? "hb-first" : "",
     c === bestColumn ? "hb-best-col" : "",
-    text.length > 28 ? "hb-wrap" : "",
+    wraps(text) ? "hb-wrap" : "",
     extra,
   ].filter(Boolean).join(" ");
 

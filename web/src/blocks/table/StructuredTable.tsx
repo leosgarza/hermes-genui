@@ -20,7 +20,7 @@ import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
 import { useInfo } from "../../core/info/useInfo";
 import { Icon } from "../../lib/Icon";
 import { formatNumber } from "../../lib/format";
-import { shownCell } from "./cells";
+import { shownCell, wraps } from "./cells";
 import { livePicks, pickedMessage, rowKey, rowMatches, selectedRows } from "./pick";
 import type { Aggregate, AggregateOp, StructuredRow, StructuredTable as TableBlock } from "./read";
 
@@ -268,9 +268,12 @@ export function StructuredTable(table: TableBlock) {
   );
 }
 
-/** `hb-align-right` etc., and `hb-table-sticky-first` on the first column of a table where a row has details. */
-function cellClass(align: string | undefined, sticky: boolean): string | undefined {
-  const classes = [align ? `hb-align-${align}` : "", sticky ? "hb-table-sticky-first" : ""].filter(Boolean);
+function cellClass(align: string | undefined, sticky: boolean, wrap = false): string | undefined {
+  const classes = [
+    align ? `hb-align-${align}` : "",
+    sticky ? "hb-table-sticky-first" : "",
+    wrap ? "hb-wrap" : "",
+  ].filter(Boolean);
   return classes.length ? classes.join(" ") : undefined;
 }
 
@@ -298,7 +301,9 @@ function TableRow({ row, rows, columns, id, first, span, sticky, pick, previousl
           </td>
         )}
         {columns.map((column, ci) => (
-          <td key={column.id} className={cellClass(column.align, sticky && ci === 0)}>
+          <td key={column.id} className={cellClass(
+            column.align, sticky && ci === 0, wraps(row.cells[column.id]?.text ?? "", column.kind),
+          )}>
             {column.kind === "sources" ? (
               <span className="hb-table-sources">
                 {row.sources.length ? row.sources.map((s, si) => externalResources && s.url ? (
