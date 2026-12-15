@@ -260,7 +260,7 @@ function installLinkOpener(doc, open) {
 }
 
 // src/host/BlockTag.tsx
-import { useContext as useContext46, useEffect as useEffect15, useLayoutEffect as useLayoutEffect14, useReducer as useReducer3, useRef as useRef28, useState as useState39 } from "react";
+import { useContext as useContext46, useEffect as useEffect16, useLayoutEffect as useLayoutEffect15, useReducer as useReducer3, useRef as useRef29, useState as useState39 } from "react";
 
 // src/core/Blocks.tsx
 import { Component as ReactComponent, Fragment as Fragment32, useContext as useContext43, useEffect as useEffect12, useRef as useRef26 } from "react";
@@ -4407,12 +4407,12 @@ function at(turn, r) {
   return [+(C + r * Math.sin(a)).toFixed(2), +(C - r * Math.cos(a)).toFixed(2)];
 }
 function slicePath(start, end, hole) {
-  const stop = Math.min(end, start + 0.9999);
-  const large = stop - start > 0.5 ? 1 : 0;
+  const stop2 = Math.min(end, start + 0.9999);
+  const large = stop2 - start > 0.5 ? 1 : 0;
   const [x1, y1] = at(start, OUTER);
-  const [x2, y2] = at(stop, OUTER);
+  const [x2, y2] = at(stop2, OUTER);
   if (hole === 0) return `M${C},${C} L${x1},${y1} A${OUTER},${OUTER} 0 ${large} 1 ${x2},${y2} Z`;
-  const [x3, y3] = at(stop, hole);
+  const [x3, y3] = at(stop2, hole);
   const [x4, y4] = at(start, hole);
   return `M${x1},${y1} A${OUTER},${OUTER} 0 ${large} 1 ${x2},${y2} L${x3},${y3} A${hole},${hole} 0 ${large} 0 ${x4},${y4} Z`;
 }
@@ -12274,7 +12274,7 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
   useEffect7(() => {
     const el = canvas.current;
     if (!el) return;
-    const grow = playing && !lessMotion();
+    const grow2 = playing && !lessMotion();
     let frame = 0;
     const draw = () => {
       const fit = fitCanvas(el, height);
@@ -12282,7 +12282,7 @@ function Pile({ k, name, amount, counts, startDots, tallest, playing, unit }) {
       const now = performance.now();
       const palette = [1, 2, 3, 4].map((i) => colourOf2(el, `--hb-chart-${i}`));
       born.current.length = Math.min(born.current.length, count2);
-      while (born.current.length < count2) born.current.push(grow ? now : 0);
+      while (born.current.length < count2) born.current.push(grow2 ? now : 0);
       let growing = false;
       fit.ctx.clearRect(0, 0, fit.width, fit.height);
       for (let n = 0; n < count2; n++) {
@@ -12461,16 +12461,16 @@ function valuesOver(trees, names, tName, times) {
   const budget = newBudget(MAX_CHART_WORK);
   return trees.map((tree) => times.map((t) => evaluate(tree, new Map(names).set(tName, t), budget)));
 }
-function usePlay(playing, stop, clock, time, show) {
+function usePlay(playing, stop2, clock, time, show) {
   useEffect8(() => {
     if (!playing) return;
     let last = performance.now();
-    let frame = requestAnimationFrame(function tick(now) {
+    let frame = requestAnimationFrame(function tick2(now) {
       clock.current = Math.min(time.to, clock.current + (now - last) / 1e3 * (time.to / time.seconds));
       last = now;
       show(whole(clock.current, time.step));
-      if (clock.current >= time.to) return stop();
-      frame = requestAnimationFrame(tick);
+      if (clock.current >= time.to) return stop2();
+      frame = requestAnimationFrame(tick2);
     });
     return () => cancelAnimationFrame(frame);
   }, [playing]);
@@ -12496,7 +12496,7 @@ function readSteps(raw, here) {
       here.at("items").at(i).drop("step needs a title");
       return;
     }
-    const tick = num(s.tick);
+    const tick2 = num(s.tick);
     items.push(clean({
       title,
       text: firstText([s.text, s.body, s.description], 600),
@@ -12504,7 +12504,7 @@ function readSteps(raw, here) {
       image: https(s.image),
       holds: readHolds(s.holds, here.at("items").at(i).at("holds")),
       send: s.send === true ? true : void 0,
-      tick: tick !== null && Number.isInteger(tick) && tick >= 1 && tick <= 20 ? tick : void 0
+      tick: tick2 !== null && Number.isInteger(tick2) && tick2 >= 1 && tick2 <= 20 ? tick2 : void 0
     }));
   });
   if (!items.length) return here.drop("steps has no titled step");
@@ -12741,12 +12741,12 @@ function readTimeline(raw, here, depth, readChild) {
     }
     const stops = [];
     list.forEach((it, i) => {
-      const stop = readStop(it);
-      if (!stop) {
+      const stop2 = readStop(it);
+      if (!stop2) {
         at2.at("items").at(i).drop("stop has no title");
         return;
       }
-      stops.push({ ...stop, ...readItemInfo(it, at2.at("items").at(i), depth, readChild) });
+      stops.push({ ...stop2, ...readItemInfo(it, at2.at("items").at(i), depth, readChild) });
     });
     if (!stops.length) {
       at2.drop("group has no stop with a title");
@@ -13112,7 +13112,7 @@ function TimelineStop({ stop: s, last, id }) {
     meta: [s.time, s.place].filter(Boolean).join(" \xB7 ") || void 0,
     id
   });
-  const stop = /* @__PURE__ */ jsxs68("div", { className: details2.has ? "hb-stop hb-stop-open" : "hb-stop", onClick: details2.has ? details2.open : void 0, children: [
+  const stop2 = /* @__PURE__ */ jsxs68("div", { className: details2.has ? "hb-stop hb-stop-open" : "hb-stop", onClick: details2.has ? details2.open : void 0, children: [
     /* @__PURE__ */ jsx77("span", { className: "hb-stop-time", children: s.time ?? "" }),
     /* @__PURE__ */ jsxs68("span", { className: "hb-stop-rail", children: [
       /* @__PURE__ */ jsx77("span", { className: "hb-stop-dot", children: s.icon ? /* @__PURE__ */ jsx77(Icon, { name: s.icon, size: 12, stroke: 2.4 }) : /* @__PURE__ */ jsx77("span", { className: "hb-stop-pip" }) }),
@@ -13131,7 +13131,7 @@ function TimelineStop({ stop: s, last, id }) {
     ] })
   ] });
   return /* @__PURE__ */ jsxs68(Fragment31, { children: [
-    stop,
+    stop2,
     details2.peek
   ] });
 }
@@ -13660,6 +13660,9 @@ function entry(id) {
 function shout(e) {
   for (const cb of e.listeners) cb();
 }
+function boardRosterAddress(sessionId, place2, id) {
+  return `${sessionId ?? ""}|${place2}|${id}`;
+}
 function claim(id, token) {
   const e = entry(id);
   if (e.owner === token) return true;
@@ -14187,9 +14190,449 @@ function IconDownload() {
   );
 }
 
+// src/stream/streamed-board-store.ts
+var MAX_CALL_PREVIEWS = 32;
+var MAX_PROVISIONAL_BOARDS = 24;
+var PROVISIONAL_TTL_MS = 12e4;
+var previews = /* @__PURE__ */ new Map();
+var subscribers = /* @__PURE__ */ new Map();
+var provisionalBoards = /* @__PURE__ */ new Map();
+function streamedCallKey(sessionId, turnId, callKey) {
+  return JSON.stringify([sessionId, turnId, callKey]);
+}
+function boardKey(sessionId, boardId2) {
+  return JSON.stringify([sessionId, boardId2]);
+}
+function notify(key) {
+  for (const subscriber of subscribers.get(key) ?? []) subscriber();
+}
+function getCallPreview(key) {
+  return previews.get(key) ?? null;
+}
+function subscribeCallPreview(key, subscriber) {
+  const current = subscribers.get(key) ?? /* @__PURE__ */ new Set();
+  current.add(subscriber);
+  subscribers.set(key, current);
+  return () => {
+    current.delete(subscriber);
+    if (current.size === 0) subscribers.delete(key);
+  };
+}
+function setCallPreview(key, state) {
+  const previous = previews.get(key);
+  if (previous === state) return;
+  previews.delete(key);
+  previews.set(key, state);
+  while (previews.size > MAX_CALL_PREVIEWS) {
+    const oldest = previews.keys().next().value;
+    if (oldest === void 0) break;
+    previews.delete(oldest);
+    notify(oldest);
+  }
+  notify(key);
+}
+function clearCallPreview(key) {
+  if (!previews.delete(key)) return;
+  notify(key);
+}
+function pruneExpiredBoards(now = Date.now()) {
+  for (const [key, board] of provisionalBoards) {
+    if (board.expiresAt <= now) provisionalBoards.delete(key);
+  }
+}
+function retainProvisionalBoard(sessionId, boardId2, turnId, blocks) {
+  if (!sessionId || !/^[0-9a-f]{8}$/.test(boardId2) || blocks.length === 0) return;
+  pruneExpiredBoards();
+  const key = boardKey(sessionId, boardId2);
+  provisionalBoards.delete(key);
+  provisionalBoards.set(key, { sessionId, boardId: boardId2, turnId, blocks, expiresAt: Date.now() + PROVISIONAL_TTL_MS, adopted: false });
+  while (provisionalBoards.size > MAX_PROVISIONAL_BOARDS) {
+    const oldest = provisionalBoards.keys().next().value;
+    if (oldest === void 0) break;
+    provisionalBoards.delete(oldest);
+  }
+}
+function peekProvisionalBoard(sessionId, boardId2) {
+  pruneExpiredBoards();
+  const board = provisionalBoards.get(boardKey(sessionId, boardId2));
+  if (!board) return null;
+  const { expiresAt: _expiresAt, adopted: _adopted, ...visible } = board;
+  return visible;
+}
+var takenListeners = /* @__PURE__ */ new Set();
+function subscribeBoardTaken(listener) {
+  takenListeners.add(listener);
+  return () => {
+    takenListeners.delete(listener);
+  };
+}
+function clearStreamingSession(sessionId, keepPendingBoards = false) {
+  for (const [key, preview] of previews) {
+    if (preview.sessionId === sessionId) clearCallPreview(key);
+  }
+  if (!keepPendingBoards) {
+    for (const [key, board] of provisionalBoards) {
+      if (board.sessionId === sessionId) provisionalBoards.delete(key);
+    }
+  }
+}
+function clearAllStreamingState() {
+  for (const key of previews.keys()) notify(key);
+  previews.clear();
+  provisionalBoards.clear();
+}
+var MAX_HELPER_CALLS = 64;
+var helperCalls = /* @__PURE__ */ new Set();
+var hostCalls = /* @__PURE__ */ new Set();
+var ignoredHelperCalls = /* @__PURE__ */ new Set();
+var helperExpected = false;
+var streamingMasterOn = false;
+function remember(set, id) {
+  set.add(id);
+  while (set.size > MAX_HELPER_CALLS) {
+    const oldest = set.values().next().value;
+    if (oldest === void 0) break;
+    set.delete(oldest);
+  }
+}
+function sameCall(helperId, hostId) {
+  return helperId === hostId || helperId.startsWith(`${hostId}#`);
+}
+function markHostShown(hostCallId) {
+  if (!hostCallId || hostCalls.has(hostCallId)) return;
+  for (const helperId of helperCalls) if (sameCall(helperId, hostCallId)) return;
+  remember(hostCalls, hostCallId);
+}
+function markToolProgressCall(callId) {
+  if (!callId) return false;
+  if (helperCalls.has(callId)) return true;
+  if (ignoredHelperCalls.has(callId)) return false;
+  for (const hostId of hostCalls) {
+    if (sameCall(callId, hostId)) {
+      remember(ignoredHelperCalls, callId);
+      return false;
+    }
+  }
+  remember(helperCalls, callId);
+  return true;
+}
+function toolProgressCovers(hostCallId) {
+  if (!hostCallId) return false;
+  for (const helperId of helperCalls) if (sameCall(helperId, hostCallId)) return true;
+  return false;
+}
+function setToolProgressExpected(expected) {
+  helperExpected = expected;
+}
+function toolProgressExpected() {
+  return helperExpected || helperCalls.size > 0;
+}
+function setStreamingMaster(on) {
+  streamingMasterOn = on;
+  if (!on) {
+    for (const key of previews.keys()) notify(key);
+    previews.clear();
+    provisionalBoards.clear();
+  }
+}
+function streamingMasterEnabled() {
+  return streamingMasterOn;
+}
+
+// src/host/pacedReveal.ts
+import { useEffect as useEffect15, useLayoutEffect as useLayoutEffect14, useRef as useRef28 } from "react";
+var MIN_BURST = 3;
+var CONTENT_KEYS = /* @__PURE__ */ new Set([
+  "text",
+  "title",
+  "body",
+  "label",
+  "value",
+  "caption",
+  "description",
+  "content",
+  "subtitle",
+  "heading",
+  "summary",
+  "detail",
+  "note",
+  "rows",
+  "cells",
+  "items",
+  "columns",
+  "headers",
+  "data",
+  "unit",
+  "prefix",
+  "suffix",
+  "footer",
+  "header",
+  "name",
+  "children",
+  "blocks"
+]);
+var boards2 = /* @__PURE__ */ new Map();
+var nextId = 0;
+var clickBound = false;
+function enabledBySetting() {
+  try {
+    return localStorage.getItem("hermes.genui.pacedReveal.v1") !== "0";
+  } catch {
+    return false;
+  }
+}
+function numberSetting(key, fallback, min, max) {
+  try {
+    const value = Number.parseFloat(localStorage.getItem(key) ?? "");
+    if (Number.isFinite(value)) return Math.min(max, Math.max(min, value));
+  } catch {
+  }
+  return fallback;
+}
+function revealConfig() {
+  return {
+    rate: numberSetting("hermes.genui.pacedReveal.rate.v1", 200, 50, 2e4),
+    floor: numberSetting("hermes.genui.pacedReveal.floorMs.v1", 600, 0, 2e4),
+    cap: numberSetting("hermes.genui.pacedReveal.capMs.v1", 2e4, 600, 3e4)
+  };
+}
+function fadeDuration() {
+  try {
+    if (localStorage.getItem("hermes.genui.pacedReveal.fade.v1") === "0") return 0;
+  } catch {
+    return 0;
+  }
+  return numberSetting("hermes.genui.pacedReveal.fadeMs.v1", 250, 0, 1e3);
+}
+function prefersReducedMotion() {
+  try {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  } catch {
+    return false;
+  }
+}
+function isBuildingHolder(blocks) {
+  if (!blocks || blocks.length !== 1) return false;
+  const block = blocks[0];
+  return block.type === "callout" && /Building your board/i.test(String(block.title ?? ""));
+}
+function contentCharacters(blocks) {
+  let total = 0;
+  const walk = (value) => {
+    if (typeof value === "string") total += value.length;
+    else if (Array.isArray(value)) value.forEach(walk);
+    else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) if (CONTENT_KEYS.has(key)) walk(child);
+    }
+  };
+  walk(blocks);
+  return total;
+}
+function ensureStyle() {
+  if (typeof document === "undefined" || !document.head) return;
+  let style = document.getElementById("hb-paced-reveal-style");
+  if (!style) {
+    style = document.createElement("style");
+    style.id = "hb-paced-reveal-style";
+    document.head.appendChild(style);
+  }
+  const css = ".hb-slot[data-hb-hide]>*{opacity:0;transform:translateY(6px);visibility:hidden;pointer-events:none}.hb-slot[data-hb-in]>*{transition:opacity var(--hb-pr-ms,250ms) ease,transform var(--hb-pr-ms,250ms) ease}@media (prefers-reduced-motion: reduce){.hb-slot[data-hb-in]>*{transition:none}}";
+  if (style.textContent !== css) style.textContent = css;
+}
+function tagFor(state) {
+  if (typeof document === "undefined") return null;
+  return document.querySelector(`[data-hb-pr="${state.uid}"]`);
+}
+function slotsFor(tag) {
+  const blocks = tag.querySelector(".hb-blocks");
+  if (!blocks) return [];
+  return Array.from(blocks.children).filter((child) => child instanceof HTMLElement && child.classList.contains("hb-slot"));
+}
+function apply(state) {
+  const tag = tagFor(state);
+  if (!tag) return;
+  const slots = slotsFor(tag);
+  const fade = state.fadeMs > 0;
+  if (fade) tag.style.setProperty("--hb-pr-ms", `${state.fadeMs}ms`);
+  slots.forEach((slot, index) => {
+    const hidden = slot.hasAttribute("data-hb-hide");
+    if (index >= state.shown) {
+      if (!hidden) slot.setAttribute("data-hb-hide", "1");
+      slot.removeAttribute("data-hb-in");
+    } else if (hidden) {
+      slot.removeAttribute("data-hb-hide");
+      if (fade) {
+        slot.setAttribute("data-hb-in", "1");
+        window.setTimeout(() => slot.removeAttribute("data-hb-in"), state.fadeMs + 80);
+      }
+    }
+  });
+}
+function stop(state) {
+  if (state.timer !== null) clearTimeout(state.timer);
+  state.timer = null;
+}
+function settle(state) {
+  stop(state);
+  state.sessionStarted = 0;
+  state.shown = state.target;
+  apply(state);
+}
+function schedule(state) {
+  if (state.timer !== null || state.dead) return;
+  const left = state.target - state.shown;
+  if (left <= 0) return;
+  const now = Date.now();
+  const interval = Math.max(16, Math.min((state.deadline - now) / left, state.hardDeadline - now));
+  state.timer = setTimeout(() => tick(state), interval);
+}
+function tick(state) {
+  state.timer = null;
+  if (state.dead) return;
+  if (state.shown >= state.target) {
+    state.sessionStarted = 0;
+    return;
+  }
+  if (Date.now() >= state.hardDeadline) state.shown = state.target;
+  else state.shown += 1;
+  apply(state);
+  if (state.shown < state.target) schedule(state);
+  else state.sessionStarted = 0;
+}
+function grow(state, blocks) {
+  const config = revealConfig();
+  const now = Date.now();
+  const ms = Math.min(config.cap, Math.max(config.floor, contentCharacters(blocks.slice(state.shown)) / config.rate * 1e3));
+  if (!state.sessionStarted) {
+    state.sessionStarted = now;
+    state.hardDeadline = now + config.cap;
+    state.deadline = now + ms;
+  } else {
+    state.deadline = Math.min(state.hardDeadline, Math.max(state.deadline, now + ms));
+  }
+  schedule(state);
+}
+function bindClick() {
+  if (typeof document === "undefined" || clickBound) return;
+  clickBound = true;
+  document.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!target?.closest?.(".hb-blocks")) return;
+    const tag = target.closest("[data-hb-pr]");
+    const state = tag ? boards2.get(tag.getAttribute("data-hb-pr") ?? "") : void 0;
+    if (state && state.shown < state.target) settle(state);
+  }, true);
+}
+function plan(state, blocks, enabled) {
+  const count2 = blocks?.length ?? 0;
+  if (!count2 || !blocks) {
+    stop(state);
+    return;
+  }
+  const previous = state.prev;
+  state.prev = blocks;
+  state.target = count2;
+  if (!enabled) {
+    stop(state);
+    state.sessionStarted = 0;
+    state.shown = count2;
+    return;
+  }
+  if (!previous) {
+    if (state.live) {
+      state.shown = Math.max(state.shown, Math.min(1, count2));
+      if (count2 - state.shown < MIN_BURST) {
+        state.shown = count2;
+        return;
+      }
+      grow(state, blocks);
+    } else {
+      state.shown = count2;
+    }
+    return;
+  }
+  if (isBuildingHolder(previous)) {
+    state.shown = Math.min(1, count2);
+  } else {
+    let common = 0;
+    const limit = Math.min(previous.length, count2);
+    while (common < limit && identityOf(previous[common]) === identityOf(blocks[common])) common += 1;
+    const shownSoFar = Math.min(state.shown, previous.length);
+    if (count2 <= shownSoFar || common < shownSoFar) {
+      stop(state);
+      state.sessionStarted = 0;
+      state.shown = count2;
+      return;
+    }
+  }
+  if (state.shown >= count2) {
+    stop(state);
+    state.sessionStarted = 0;
+    state.shown = count2;
+    return;
+  }
+  const growth = count2 > previous.length || isBuildingHolder(previous);
+  if (state.timer !== null || state.sessionStarted) {
+    if (growth) grow(state, blocks);
+    else schedule(state);
+    return;
+  }
+  if (count2 - state.shown < MIN_BURST) {
+    state.shown = count2;
+    return;
+  }
+  grow(state, blocks);
+}
+function usePacedReveal(blocks, reduced, streaming) {
+  const enabled = !reduced && enabledBySetting();
+  const count2 = blocks?.length ?? 0;
+  const live = streaming || isBuildingHolder(blocks);
+  const ref = useRef28(null);
+  if (!ref.current) {
+    ref.current = {
+      uid: `p${++nextId}`,
+      shown: enabled && live && count2 >= MIN_BURST + 1 ? 1 : count2,
+      prev: null,
+      target: count2,
+      timer: null,
+      sessionStarted: 0,
+      hardDeadline: 0,
+      deadline: 0,
+      dead: false,
+      live: false,
+      fadeMs: 0
+    };
+  }
+  const state = ref.current;
+  if (live) state.live = true;
+  useEffect15(() => {
+    state.dead = false;
+    boards2.set(state.uid, state);
+    return () => {
+      state.dead = true;
+      stop(state);
+      boards2.delete(state.uid);
+    };
+  }, []);
+  useLayoutEffect14(() => {
+    state.dead = false;
+    boards2.set(state.uid, state);
+    state.fadeMs = enabled && !prefersReducedMotion() ? fadeDuration() : 0;
+    if (enabled) {
+      ensureStyle();
+      bindClick();
+    }
+    plan(state, blocks, enabled);
+    apply(state);
+  });
+  return state.uid;
+}
+
 // src/host/BlockTag.tsx
 import { jsx as jsx84, jsxs as jsxs74 } from "react/jsx-runtime";
 var ID_PATTERN = /^[0-9a-f]{8}$/;
+var BUILD_POLL_MS = 500;
+var BUILD_GIVE_UP_MS = 3e5;
 function isEnvelopeCarrying(data) {
   return typeof data === "object" && data !== null && !Array.isArray(data) && "stored" in data;
 }
@@ -14204,16 +14647,17 @@ function BlockTag({ id, streaming, load }) {
   const validId = typeof id === "string" && ID_PATTERN.test(id);
   const actions = useContext46(BlockActions);
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
-  const [state, setState] = useState39({ kind: "loading" });
+  const provisional = validId && actions.sessionScope ? peekProvisionalBoard(actions.sessionScope, id) : null;
+  const [state, setState] = useState39(() => provisional ? { kind: "drawn", blocks: provisional.blocks, stored: null, version: null } : { kind: "loading" });
   const [viewing, setViewing] = useState39(null);
   const [expanded, setExpanded] = useState39(false);
-  const hostRef = useRef28(null);
-  const expandRef = useRef28(null);
-  const closeRef = useRef28(null);
-  const drawn2 = useRef28(null);
-  const tagRef = useRef28(null);
-  const previousId = useRef28(id);
-  const self = useRef28(null);
+  const hostRef = useRef29(null);
+  const expandRef = useRef29(null);
+  const closeRef = useRef29(null);
+  const drawn2 = useRef29(provisional?.blocks ?? null);
+  const tagRef = useRef29(null);
+  const previousId = useRef29(id);
+  const self = useRef29(null);
   if (self.current === null) self.current = { token: /* @__PURE__ */ Symbol("hb-tag") };
   const [role, setRole] = useState39("unknown");
   const [refresh, setRefresh] = useState39(0);
@@ -14221,15 +14665,15 @@ function BlockTag({ id, streaming, load }) {
   const [live, setLive] = useState39({});
   if (previousId.current !== id) {
     previousId.current = id;
-    setState({ kind: "loading" });
+    setState(provisional ? { kind: "drawn", blocks: provisional.blocks, stored: null, version: null } : { kind: "loading" });
     setViewing(null);
     setExpanded(false);
     setRole("unknown");
     setRefresh(0);
     setLive({});
-    drawn2.current = null;
+    drawn2.current = provisional?.blocks ?? null;
   }
-  useLayoutEffect14(() => {
+  useLayoutEffect15(() => {
     if (!validId) return;
     const token = self.current.token;
     const claim2 = claim(address, token);
@@ -14251,7 +14695,7 @@ function BlockTag({ id, streaming, load }) {
       if (release(address, token)) forgetBlock(id);
     };
   }, [address, id, validId]);
-  useEffect15(() => {
+  useEffect16(() => {
     if (!validId || role !== "home") return;
     let alive = true;
     const ask = viewing === null || !actions.rest ? load(id) : actions.rest(`/blocks/${id}?version=${viewing}`);
@@ -14319,14 +14763,29 @@ function BlockTag({ id, streaming, load }) {
       alive = false;
     };
   }, [address, id, validId, role, refresh, viewing]);
+  const buildingSince = useRef29(0);
+  const isBuilding = state.kind === "drawn" && state.stored?.building === true;
+  if (isBuilding && buildingSince.current === 0) buildingSince.current = Date.now();
+  if (!isBuilding) buildingSince.current = 0;
+  useEffect16(() => {
+    if (!isBuilding || role !== "home" || !validId) return;
+    const timer = window.setTimeout(() => {
+      if (Date.now() - buildingSince.current > BUILD_GIVE_UP_MS) {
+        setState({ kind: "failed" });
+        return;
+      }
+      setRefresh((r) => r + 1);
+    }, BUILD_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [isBuilding, role, validId, state]);
   const close = () => {
     setExpanded(false);
     expandRef.current?.focus();
   };
-  useEffect15(() => {
+  useEffect16(() => {
     if (expanded) closeRef.current?.focus();
   }, [expanded]);
-  useEffect15(() => {
+  useEffect16(() => {
     if (!expanded) return;
     const layer = pushLayer();
     const onKey = (e) => {
@@ -14360,13 +14819,21 @@ function BlockTag({ id, streaming, load }) {
     getBoard: () => tagRef.current?.querySelector(".hb-blocks") ?? null,
     getHost: () => tagRef.current
   });
+  const pacedBlocks = state.kind === "drawn" ? state.blocks : provisional?.blocks;
+  const pacedId = usePacedReveal(pacedBlocks, (() => {
+    try {
+      return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    } catch {
+      return false;
+    }
+  })(), streaming);
   if (!validId && !streaming) return null;
   if (role === "unknown") return /* @__PURE__ */ jsx84(Note, { text: "drawing\u2026", pulse: true });
   if (role === "pointer") return /* @__PURE__ */ jsx84(LivePointer, { id, address });
   if (state.kind === "loading") return /* @__PURE__ */ jsx84(Note, { text: "drawing\u2026", pulse: true });
   if (state.kind === "failed") return null;
   return /* @__PURE__ */ jsxs74(BlockActions.Provider, { value: { ...actions, blockId: id }, children: [
-    /* @__PURE__ */ jsxs74("div", { className: "hb-tag", ref: tagRef, ...chrome.bind, children: [
+    /* @__PURE__ */ jsxs74("div", { className: "hb-tag", ref: tagRef, "data-hb-pr": pacedId, ...chrome.bind, children: [
       /* @__PURE__ */ jsx84(
         "button",
         {
@@ -14470,16 +14937,16 @@ function IconClose() {
 }
 
 // src/host/spoken.tsx
-import { useCallback as useCallback5, useEffect as useEffect16, useMemo as useMemo14, useRef as useRef29, useState as useState40 } from "react";
+import { useCallback as useCallback5, useEffect as useEffect17, useMemo as useMemo14, useRef as useRef30, useState as useState40 } from "react";
 import { jsx as jsx85, jsxs as jsxs75 } from "react/jsx-runtime";
 var NOTE_MS = 6e3;
 var REPEAT_MS = 1200;
 var SPOKEN = /* @__PURE__ */ new Set(["drafted", "blocked", "failed", "closed"]);
 function SpokenActions({ value, children }) {
   const [said, setSaid] = useState40(null);
-  const timer = useRef29(void 0);
-  const last = useRef29(null);
-  useEffect16(() => () => clearTimeout(timer.current), []);
+  const timer = useRef30(void 0);
+  const last = useRef30(null);
+  useEffect17(() => () => clearTimeout(timer.current), []);
   const inner = value.send;
   const send = useCallback5((text, opts) => {
     const now = Date.now();
@@ -14535,27 +15002,1193 @@ function registerBlocksTag(ctx, { area, sendIn, fillIn: fillIn2 }) {
   });
 }
 
+// src/stream/hermes-adapter.tsx
+import { useCallback as useCallback6, useSyncExternalStore as useSyncExternalStore3 } from "react";
+
+// src/stream/show-blocks-reader.ts
+var DEFAULT_MAX_INPUT_CHARS = 512 * 1024;
+var DEFAULT_MAX_BLOCKS = 40;
+var DEFAULT_MAX_ERRORS = 64;
+var isWhitespace = (value) => value === " " || value === "\n" || value === "\r" || value === "	";
+var DEFERRED_TOOL_CALL_HEADER = /^\s*\{\s*"calls"\s*:\s*\[\s*\{\s*"name"\s*:\s*("(?:\\.|[^"\\])*")\s*,\s*"arguments"\s*:\s*/s;
+var MAX_DEFERRED_NESTING = 128;
+function readRootFirstKey(text) {
+  let index = 0;
+  while (index < text.length && isWhitespace(text[index])) index += 1;
+  if (index === text.length) return { kind: "incomplete" };
+  if (text[index] !== "{") return { kind: "invalid" };
+  index += 1;
+  while (index < text.length && isWhitespace(text[index])) index += 1;
+  if (index === text.length) return { kind: "incomplete" };
+  if (text[index] !== '"') return { kind: "invalid" };
+  const start = index;
+  let escaped = false;
+  for (index += 1; index < text.length; index += 1) {
+    const current = text[index];
+    if (escaped) escaped = false;
+    else if (current === "\\") escaped = true;
+    else if (current === '"') {
+      try {
+        const value = JSON.parse(text.slice(start, index + 1));
+        return typeof value === "string" ? { kind: "key", value } : { kind: "invalid" };
+      } catch {
+        return { kind: "invalid" };
+      }
+    }
+  }
+  return { kind: "incomplete" };
+}
+function deferredArgumentsSnapshot(text) {
+  const header = DEFERRED_TOOL_CALL_HEADER.exec(text);
+  if (!header) return null;
+  try {
+    if (JSON.parse(header[1]) !== "show_blocks") return null;
+  } catch {
+    return null;
+  }
+  const start = header[0].length;
+  if (text[start] !== "{") return null;
+  const stack2 = [];
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index += 1) {
+    const current = text[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (current === "\\") escaped = true;
+      else if (current === '"') inString = false;
+      continue;
+    }
+    if (current === '"') inString = true;
+    else if (current === "{") stack2.push("}");
+    else if (current === "[") stack2.push("]");
+    else if (current === "}" || current === "]") {
+      if (stack2.at(-1) !== current) return text.slice(start, index + 1);
+      stack2.pop();
+      if (stack2.length === 0) return text.slice(start, index + 1);
+    }
+    if (stack2.length > MAX_DEFERRED_NESTING) return null;
+  }
+  return text.slice(start);
+}
+var ShowBlocksReader = class _ShowBlocksReader {
+  validateBlock;
+  maxInputChars;
+  maxBlocks;
+  maxErrors;
+  text = "";
+  inputMode = "unknown";
+  deferredReader = null;
+  cursor = 0;
+  stage = "root-start";
+  pendingKey = null;
+  keyStart = -1;
+  keyCursor = -1;
+  keyEscaped = false;
+  valueScan = null;
+  arrayExpect = "value-or-end";
+  blocksPropertyCount = 0;
+  blocksArrayFound = false;
+  blockStart = -1;
+  blockDepth = 0;
+  blockInString = false;
+  blockEscaped = false;
+  nextBlockIndex = 0;
+  completed = /* @__PURE__ */ new Map();
+  diagnostics = [];
+  _state = "open";
+  constructor(validateBlock2, options = {}) {
+    if (typeof validateBlock2 !== "function") throw new TypeError("validateBlock must be a function");
+    this.validateBlock = validateBlock2;
+    this.maxInputChars = Math.max(1, Math.floor(options.maxInputChars ?? DEFAULT_MAX_INPUT_CHARS));
+    this.maxBlocks = Math.max(1, Math.floor(options.maxBlocks ?? DEFAULT_MAX_BLOCKS));
+    this.maxErrors = Math.max(1, Math.floor(options.maxErrors ?? DEFAULT_MAX_ERRORS));
+  }
+  get state() {
+    if (this._state === "open" && this.inputMode === "deferred") {
+      return this.deferredReader?.state ?? "open";
+    }
+    return this._state;
+  }
+  get textLength() {
+    return this.text.length;
+  }
+  get errors() {
+    if (this.inputMode === "deferred" && this.deferredReader) return this.deferredReader.errors;
+    return this.diagnostics.map((error) => ({ ...error }));
+  }
+  /** Append one provider fragment. A repeated or matching overlapping replay is ignored. */
+  pushFragment(fragment, offset = this.text.length) {
+    if (this._state !== "open") return [];
+    if (typeof fragment !== "string" || !Number.isSafeInteger(offset) || offset < 0) {
+      this.noteError("invalid-fragment", this.cursor);
+      return [];
+    }
+    if (offset > this.text.length) {
+      this.noteError("offset-gap", this.text.length);
+      return [];
+    }
+    let suffix = fragment;
+    if (offset < this.text.length) {
+      const overlap2 = Math.min(fragment.length, this.text.length - offset);
+      if (this.text.slice(offset, offset + overlap2) !== fragment.slice(0, overlap2)) {
+        this.noteError("replay-conflict", offset);
+        return [];
+      }
+      if (overlap2 === fragment.length) return [];
+      suffix = fragment.slice(overlap2);
+    }
+    if (!suffix) return [];
+    const remaining = this.maxInputChars - this.text.length;
+    if (suffix.length > remaining) {
+      this.text += suffix.slice(0, Math.max(0, remaining));
+      this._state = "oversized";
+      this.noteError("input-too-large", this.maxInputChars);
+      this.completed.clear();
+      this.deferredReader?.reset();
+      this.stage = "failed";
+      return [];
+    }
+    this.text += suffix;
+    if (this.inputMode === "unknown") {
+      const rootKey = readRootFirstKey(this.text);
+      if (rootKey.kind === "incomplete") return [];
+      this.inputMode = rootKey.kind === "key" && rootKey.value === "calls" ? "deferred" : "direct";
+    }
+    if (this.inputMode === "deferred") return this.scanDeferred();
+    return this.scan();
+  }
+  /** Accept an accumulated argument snapshot, ignoring identical/older replays. */
+  pushSnapshot(snapshot, options = {}) {
+    if (this._state !== "open") return [];
+    if (typeof snapshot !== "string") {
+      this.fail("invalid-snapshot", this.cursor);
+      return [];
+    }
+    const isOlderPrefix = snapshot.length < this.text.length && this.text.startsWith(snapshot);
+    if (isOlderPrefix) return [];
+    let updates;
+    if (snapshot.startsWith(this.text)) {
+      updates = this.pushFragment(snapshot.slice(this.text.length), this.text.length);
+    } else {
+      this.reset();
+      updates = this.pushFragment(snapshot, 0);
+    }
+    if (this._state === "open") {
+      if (options.aborted) this.finish({ aborted: true });
+      else if (options.final) this.finish();
+    }
+    return updates;
+  }
+  /** Close the stream. Aborts and malformed final arguments remove all provisional blocks. */
+  finish(options = {}) {
+    if (this._state !== "open") return;
+    if (this.inputMode === "unknown") {
+      const rootKey = readRootFirstKey(this.text);
+      this.inputMode = rootKey.kind === "key" && rootKey.value === "calls" ? "deferred" : "direct";
+    }
+    if (this.inputMode === "deferred") {
+      if (options.aborted) {
+        this.deferredReader?.finish({ aborted: true });
+        this._state = "aborted";
+        return;
+      }
+      this.scanDeferred();
+      if (!this.deferredReader) {
+        this.fail("invalid-deferred-tool-call", this.text.length);
+        return;
+      }
+      this.deferredReader.finish();
+      this._state = this.deferredReader.state;
+      return;
+    }
+    if (options.aborted) {
+      this.completed.clear();
+      this._state = "aborted";
+      this.stage = "failed";
+      return;
+    }
+    let root;
+    try {
+      root = JSON.parse(this.text);
+    } catch {
+      this.fail("invalid-final-json", this.text.length);
+      return;
+    }
+    if (root === null || typeof root !== "object" || Array.isArray(root) || !Array.isArray(root.blocks) || !this.blocksArrayFound || this.blocksPropertyCount !== 1 || this.stage !== "done") {
+      this.fail("invalid-final-arguments", this.text.length);
+      return;
+    }
+    this._state = "finished";
+  }
+  /** Current completed blocks, in their original top-level array order. */
+  snapshot() {
+    if (this.inputMode === "deferred") return this.deferredReader?.snapshot() ?? [];
+    return [...this.completed.values()].sort((left, right) => left.index - right.index);
+  }
+  /** Start over after a genuinely different full-text snapshot. */
+  reset() {
+    this.text = "";
+    this.inputMode = "unknown";
+    this.deferredReader = null;
+    this.cursor = 0;
+    this.stage = "root-start";
+    this.pendingKey = null;
+    this.keyStart = -1;
+    this.keyCursor = -1;
+    this.keyEscaped = false;
+    this.valueScan = null;
+    this.arrayExpect = "value-or-end";
+    this.blocksPropertyCount = 0;
+    this.blocksArrayFound = false;
+    this.blockStart = -1;
+    this.blockDepth = 0;
+    this.blockInString = false;
+    this.blockEscaped = false;
+    this.nextBlockIndex = 0;
+    this.completed.clear();
+    this.diagnostics.length = 0;
+    this._state = "open";
+  }
+  scanDeferred() {
+    const snapshot = deferredArgumentsSnapshot(this.text);
+    if (snapshot === null) return [];
+    if (!this.deferredReader) {
+      this.deferredReader = new _ShowBlocksReader(this.validateBlock, {
+        maxInputChars: this.maxInputChars,
+        maxBlocks: this.maxBlocks,
+        maxErrors: this.maxErrors
+      });
+    }
+    return this.deferredReader.pushSnapshot(snapshot);
+  }
+  scan() {
+    const updates = [];
+    while (this._state === "open") {
+      if (this.stage === "root-start") {
+        this.skipWhitespace();
+        if (this.cursor >= this.text.length) break;
+        if (this.text[this.cursor] !== "{") {
+          this.fail("expected-root-object", this.cursor);
+          break;
+        }
+        this.cursor += 1;
+        this.stage = "root-key-or-end";
+        continue;
+      }
+      if (this.stage === "root-key-or-end") {
+        this.skipWhitespace();
+        if (this.cursor >= this.text.length) break;
+        const current = this.text[this.cursor];
+        if (current === "}") {
+          this.cursor += 1;
+          this.stage = "done";
+          this.skipWhitespace();
+          if (this.cursor < this.text.length) this.fail("trailing-json-data", this.cursor);
+          continue;
+        }
+        if (current !== '"') {
+          this.fail("expected-root-key", this.cursor);
+          break;
+        }
+        this.keyStart = this.cursor;
+        this.keyCursor = this.cursor + 1;
+        this.keyEscaped = false;
+        this.stage = "root-key-string";
+        continue;
+      }
+      if (this.stage === "root-key-string") {
+        let closed = false;
+        while (this.keyCursor < this.text.length) {
+          const current = this.text[this.keyCursor];
+          if (this.keyEscaped) {
+            this.keyEscaped = false;
+            this.keyCursor += 1;
+          } else if (current === "\\") {
+            this.keyEscaped = true;
+            this.keyCursor += 1;
+          } else if (current === '"') {
+            let key;
+            try {
+              key = JSON.parse(this.text.slice(this.keyStart, this.keyCursor + 1));
+            } catch {
+              this.fail("invalid-root-key", this.keyStart);
+              break;
+            }
+            if (typeof key !== "string") {
+              this.fail("invalid-root-key", this.keyStart);
+              break;
+            }
+            this.pendingKey = key;
+            this.cursor = this.keyCursor + 1;
+            this.keyCursor = -1;
+            this.keyStart = -1;
+            this.stage = "root-colon";
+            closed = true;
+            break;
+          } else {
+            this.keyCursor += 1;
+          }
+        }
+        if (this._state !== "open") break;
+        if (!closed) break;
+        continue;
+      }
+      if (this.stage === "root-colon") {
+        this.skipWhitespace();
+        if (this.cursor >= this.text.length) break;
+        if (this.text[this.cursor] !== ":") {
+          this.fail("expected-root-colon", this.cursor);
+          break;
+        }
+        this.cursor += 1;
+        this.stage = "root-value";
+        continue;
+      }
+      if (this.stage === "root-value") {
+        this.skipWhitespace();
+        if (this.cursor >= this.text.length) break;
+        if (this.pendingKey === "blocks") {
+          this.blocksPropertyCount += 1;
+          if (this.blocksPropertyCount > 1) {
+            this.fail("duplicate-blocks-property", this.cursor);
+            break;
+          }
+          if (this.text[this.cursor] === "[") {
+            this.blocksArrayFound = true;
+            this.cursor += 1;
+            this.arrayExpect = "value-or-end";
+            this.stage = "blocks-array";
+            this.pendingKey = null;
+            continue;
+          }
+        }
+        this.beginValueScan("root");
+        continue;
+      }
+      if (this.stage === "root-after-value") {
+        this.skipWhitespace();
+        if (this.cursor >= this.text.length) break;
+        const current = this.text[this.cursor];
+        if (current === ",") {
+          this.cursor += 1;
+          this.stage = "root-key-or-end";
+          continue;
+        }
+        if (current === "}") {
+          this.cursor += 1;
+          this.stage = "done";
+          this.skipWhitespace();
+          if (this.cursor < this.text.length) this.fail("trailing-json-data", this.cursor);
+          continue;
+        }
+        this.fail("expected-root-separator", this.cursor);
+        break;
+      }
+      if (this.stage === "blocks-array") {
+        this.skipWhitespace();
+        if (this.cursor >= this.text.length) break;
+        const current = this.text[this.cursor];
+        if (this.arrayExpect === "comma-or-end") {
+          if (current === ",") {
+            this.cursor += 1;
+            this.arrayExpect = "value-or-end";
+            continue;
+          }
+          if (current === "]") {
+            this.cursor += 1;
+            this.stage = "root-after-value";
+            continue;
+          }
+          this.fail("expected-block-separator", this.cursor);
+          break;
+        }
+        if (current === "]") {
+          this.cursor += 1;
+          this.stage = "root-after-value";
+          continue;
+        }
+        if (current === ",") {
+          this.fail("unexpected-block-separator", this.cursor);
+          break;
+        }
+        if (this.nextBlockIndex >= this.maxBlocks) {
+          this.fail("too-many-blocks", this.cursor);
+          break;
+        }
+        if (current === "{") {
+          this.blockStart = this.cursor;
+          this.blockDepth = 0;
+          this.blockInString = false;
+          this.blockEscaped = false;
+          this.stage = "block-object";
+          continue;
+        }
+        this.beginValueScan("array");
+        continue;
+      }
+      if (this.stage === "block-object") {
+        let completed = false;
+        while (this.cursor < this.text.length) {
+          const current = this.text[this.cursor];
+          if (this.blockInString) {
+            if (this.blockEscaped) this.blockEscaped = false;
+            else if (current === "\\") this.blockEscaped = true;
+            else if (current === '"') this.blockInString = false;
+            this.cursor += 1;
+            continue;
+          }
+          if (current === '"') {
+            this.blockInString = true;
+            this.cursor += 1;
+            continue;
+          }
+          if (current === "{") {
+            this.blockDepth += 1;
+            this.cursor += 1;
+            continue;
+          }
+          if (current === "}") {
+            this.blockDepth -= 1;
+            this.cursor += 1;
+            if (this.blockDepth < 0) {
+              this.fail("malformed-block-object", this.cursor - 1);
+              break;
+            }
+            if (this.blockDepth === 0) {
+              this.completeBlock(this.text.slice(this.blockStart, this.cursor), updates);
+              this.blockStart = -1;
+              this.nextBlockIndex += 1;
+              this.arrayExpect = "comma-or-end";
+              this.stage = "blocks-array";
+              completed = true;
+              break;
+            }
+            continue;
+          }
+          this.cursor += 1;
+        }
+        if (this._state !== "open") break;
+        if (!completed) break;
+        continue;
+      }
+      if (this.stage === "skip-value") {
+        const result = this.continueValueScan();
+        if (result === "wait") break;
+        if (result === "error") break;
+        const after = this.valueScan?.after;
+        this.valueScan = null;
+        if (after === "array") {
+          this.stage = "blocks-array";
+          this.arrayExpect = "comma-or-end";
+        } else {
+          this.stage = "root-after-value";
+          this.pendingKey = null;
+        }
+        continue;
+      }
+      if (this.stage === "done") {
+        this.skipWhitespace();
+        if (this.cursor < this.text.length) this.fail("trailing-json-data", this.cursor);
+        break;
+      }
+      break;
+    }
+    return updates;
+  }
+  beginValueScan(after) {
+    const current = this.text[this.cursor];
+    if (current === '"') {
+      this.cursor += 1;
+      this.valueScan = { kind: "string", after, escaped: false, inString: true, stack: [] };
+    } else if (current === "{" || current === "[") {
+      this.cursor += 1;
+      this.valueScan = {
+        kind: "compound",
+        after,
+        escaped: false,
+        inString: false,
+        stack: [current === "{" ? "}" : "]"]
+      };
+    } else {
+      this.valueScan = { kind: "primitive", after, escaped: false, inString: false, stack: [] };
+    }
+    this.stage = "skip-value";
+  }
+  continueValueScan() {
+    const scan = this.valueScan;
+    if (!scan) {
+      this.fail("missing-value-scan", this.cursor);
+      return "error";
+    }
+    if (scan.kind === "primitive") {
+      while (this.cursor < this.text.length) {
+        const current = this.text[this.cursor];
+        if (isWhitespace(current) || current === "," || current === "]" || current === "}" || current === ":") {
+          return "done";
+        }
+        this.cursor += 1;
+      }
+      return "wait";
+    }
+    if (scan.kind === "string") {
+      while (this.cursor < this.text.length) {
+        const current = this.text[this.cursor];
+        this.cursor += 1;
+        if (scan.escaped) scan.escaped = false;
+        else if (current === "\\") scan.escaped = true;
+        else if (current === '"') {
+          scan.inString = false;
+          return "done";
+        }
+      }
+      return "wait";
+    }
+    while (this.cursor < this.text.length) {
+      const current = this.text[this.cursor];
+      this.cursor += 1;
+      if (scan.inString) {
+        if (scan.escaped) scan.escaped = false;
+        else if (current === "\\") scan.escaped = true;
+        else if (current === '"') scan.inString = false;
+        continue;
+      }
+      if (current === '"') {
+        scan.inString = true;
+        continue;
+      }
+      if (current === "{") {
+        scan.stack.push("}");
+        continue;
+      }
+      if (current === "[") {
+        scan.stack.push("]");
+        continue;
+      }
+      if (current === "}" || current === "]") {
+        if (scan.stack.pop() !== current) {
+          this.fail("malformed-json-value", this.cursor - 1);
+          return "error";
+        }
+        if (scan.stack.length === 0) return "done";
+      }
+    }
+    return "wait";
+  }
+  completeBlock(raw, updates) {
+    const index = this.nextBlockIndex;
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      this.noteError("invalid-block-json", this.blockStart);
+      return;
+    }
+    let block;
+    try {
+      block = this.validateBlock(parsed);
+    } catch {
+      block = null;
+    }
+    if (block === null || block === void 0 || block === false) {
+      this.noteError("invalid-block-schema", this.blockStart);
+      return;
+    }
+    const completed = { key: `show-block:${index}`, index, block };
+    const prior = this.completed.get(index);
+    if (prior && this.sameBlock(prior.block, completed.block)) return;
+    this.completed.set(index, completed);
+    updates.push(completed);
+  }
+  sameBlock(left, right) {
+    try {
+      return JSON.stringify(left) === JSON.stringify(right);
+    } catch {
+      return left === right;
+    }
+  }
+  skipWhitespace() {
+    while (this.cursor < this.text.length && isWhitespace(this.text[this.cursor])) this.cursor += 1;
+  }
+  noteError(reason, at2) {
+    if (this.diagnostics.length >= this.maxErrors) return;
+    this.diagnostics.push({ reason, at: at2 });
+  }
+  fail(reason, at2) {
+    this.noteError(reason, at2);
+    this.completed.clear();
+    this._state = "invalid";
+    this.stage = "failed";
+  }
+};
+
+// src/stream/hermes-adapter.tsx
+import { jsx as jsx87, jsxs as jsxs76 } from "react/jsx-runtime";
+var MAX_ACTIVE_CALLS = 8;
+var HOLD_LIMIT_MS = 1e4;
+var HELPER_GRACE_MS = 400;
+var PREVIEW_SLOT = '[data-slot="tool-argument-preview"]';
+var MAX_RESULT_SCAN_DEPTH = 4;
+var BOARD_ID = /::blocks\{id="([0-9a-f]{8})"\}/;
+function listHasAReadableRow(value) {
+  const rows = Array.isArray(value.items) ? value.items : Array.isArray(value.rows) ? value.rows : [];
+  return rows.some((row) => {
+    if (typeof row === "string") return row.trim().length > 0;
+    if (!row || typeof row !== "object") return false;
+    const fields = row;
+    return ["title", "name", "label", "text"].some((key) => typeof fields[key] === "string" && fields[key].trim().length > 0);
+  });
+}
+function validateBlock(value) {
+  if (value && typeof value === "object" && value.type === "list" && !listHasAReadableRow(value)) return null;
+  const { blocks } = readBlocksNoted([value]);
+  return blocks.length === 1 ? blocks[0] : null;
+}
+function validateRaw(value) {
+  return validateBlock(value) ? value : null;
+}
+function contiguousBlocks(entry2) {
+  const ordered = [...entry2.reader.snapshot()].sort((left, right) => left.index - right.index);
+  const blocks = [];
+  for (const piece of ordered) {
+    if (piece.index !== blocks.length) break;
+    blocks.push(piece.block);
+  }
+  return blocks;
+}
+function textOf(value, depth = 0) {
+  if (depth > MAX_RESULT_SCAN_DEPTH) return [];
+  if (typeof value === "string") return value.length <= 64e3 ? [value] : [];
+  if (Array.isArray(value)) return value.slice(0, 16).flatMap((item) => textOf(item, depth + 1));
+  if (value && typeof value === "object") {
+    return Object.values(value).slice(0, 16).flatMap((item) => textOf(item, depth + 1));
+  }
+  return [];
+}
+function boardIdFromResult(value) {
+  for (const text of textOf(value)) {
+    const match = BOARD_ID.exec(text);
+    if (match) return match[1];
+  }
+  return null;
+}
+function sessionIdOf(event) {
+  if (typeof event.session_id === "string") return event.session_id;
+  return typeof event.payload?.session_id === "string" ? event.payload.session_id : "";
+}
+function newDiagnostics() {
+  return { callbacks: 0, showBlocksCallbacks: 0, completes: 0, completesWithoutFinishedCall: 0, holdsMade: 0, holdsSkipped: 0 };
+}
+function diagnostics() {
+  const holder = globalThis;
+  return holder.__hermesGenuiStreamDiagnostics ??= newDiagnostics();
+}
+function placeAtSpot(spot2, element) {
+  if (spot2.before && spot2.before.parentNode === spot2.parent) spot2.parent.insertBefore(element, spot2.before);
+  else spot2.parent.appendChild(element);
+}
+var previewSpots = /* @__PURE__ */ new Map();
+function rememberSpot(key, node) {
+  if (!node) return;
+  const wrapper = node.closest(PREVIEW_SLOT);
+  const parent = wrapper?.parentElement;
+  if (!wrapper || !parent) return;
+  previewSpots.set(key, {
+    node,
+    parent,
+    before: wrapper.nextSibling,
+    // the row after the live preview: the still copy goes back in this very place
+    wrapperClass: wrapper.className,
+    innerClass: wrapper.firstElementChild?.className ?? ""
+  });
+}
+function StreamedBoardPreview(props) {
+  const key = streamedCallKey(props.sessionId, props.turnId, props.callKey);
+  const subscribe2 = useCallback6((notify2) => subscribeCallPreview(key, notify2), [key]);
+  const getSnapshot = useCallback6(() => getCallPreview(key), [key]);
+  const call = useSyncExternalStore3(subscribe2, getSnapshot, getSnapshot);
+  if (props.toolName !== "show_blocks" || props.aborted || !call || call.blocks.length === 0 || call.status !== "open" && call.status !== "finished") return null;
+  if (!streamingMasterEnabled()) return null;
+  if (toolProgressCovers(props.callId)) return null;
+  return /* @__PURE__ */ jsxs76(
+    "section",
+    {
+      className: "hb-stream-preview",
+      "aria-label": "Board being built",
+      "data-call-key": props.callKey,
+      ref: (node) => rememberSpot(key, node),
+      children: [
+        /* @__PURE__ */ jsx87("div", { className: "hb-stream-preview-label", "aria-live": "polite", children: call.status === "finished" ? "Board ready" : "Building board" }),
+        /* @__PURE__ */ jsx87(Blocks, { blocks: call.blocks })
+      ]
+    }
+  );
+}
+function registerShowBlocksStreaming(ctx) {
+  const calls = /* @__PURE__ */ new Map();
+  if (typeof ctx.onEvent !== "function") return;
+  const holders = /* @__PURE__ */ new Map();
+  const retryHolders = /* @__PURE__ */ new Map();
+  const releaseHolder = (holderKey) => {
+    const held = holders.get(holderKey);
+    if (!held) return;
+    holders.delete(holderKey);
+    clearTimeout(held.timer);
+    held.element.remove();
+  };
+  const releaseSession = (sessionId) => {
+    for (const [holderKey, held] of [...holders]) if (held.sessionId === sessionId) releaseHolder(holderKey);
+    releaseRetry(sessionId);
+  };
+  const releaseRetry = (sessionId) => {
+    const held = retryHolders.get(sessionId);
+    if (!held) return;
+    retryHolders.delete(sessionId);
+    clearTimeout(held.timer);
+    held.element.remove();
+  };
+  const holdRetry = (entry2) => {
+    const spot2 = previewSpots.get(entry2.key);
+    if (!spot2 || !spot2.parent.isConnected) return;
+    releaseRetry(entry2.sessionId);
+    const outer = document.createElement("div");
+    outer.className = spot2.wrapperClass;
+    outer.setAttribute("data-hb-retrying", "true");
+    outer.setAttribute("aria-label", "Retrying board");
+    const inner = document.createElement("div");
+    inner.className = spot2.innerClass;
+    const preview = spot2.node.cloneNode(true);
+    preview.setAttribute("aria-label", "Retrying board");
+    const label2 = preview.querySelector(".hb-stream-preview-label");
+    if (label2) label2.textContent = "Retrying board";
+    inner.appendChild(preview);
+    outer.appendChild(inner);
+    placeAtSpot(spot2, outer);
+    retryHolders.set(entry2.sessionId, {
+      element: outer,
+      timer: setTimeout(() => releaseRetry(entry2.sessionId), HOLD_LIMIT_MS)
+    });
+  };
+  const hold = (entry2, boardId2) => {
+    const spot2 = previewSpots.get(entry2.key);
+    if (!spot2 || !spot2.parent.isConnected) {
+      diagnostics().holdsSkipped += 1;
+      return;
+    }
+    diagnostics().holdsMade += 1;
+    const holderKey = JSON.stringify([entry2.sessionId, boardId2]);
+    releaseHolder(holderKey);
+    const outer = document.createElement("div");
+    outer.className = spot2.wrapperClass;
+    outer.setAttribute("data-hb-settling", boardId2);
+    outer.setAttribute("aria-hidden", "true");
+    const inner = document.createElement("div");
+    inner.className = spot2.innerClass;
+    inner.appendChild(spot2.node.cloneNode(true));
+    outer.appendChild(inner);
+    placeAtSpot(spot2, outer);
+    holders.set(holderKey, {
+      element: outer,
+      sessionId: entry2.sessionId,
+      timer: setTimeout(() => releaseHolder(holderKey), HOLD_LIMIT_MS)
+    });
+  };
+  const unsubscribeTaken = subscribeBoardTaken((sessionId, boardId2) => {
+    const holderKey = JSON.stringify([sessionId, boardId2]);
+    const taken = holders.get(holderKey);
+    if (!taken) return;
+    taken.element.style.display = "none";
+    let released = false;
+    const letGo = () => {
+      if (released) return;
+      released = true;
+      releaseHolder(holderKey);
+    };
+    requestAnimationFrame(() => requestAnimationFrame(letGo));
+    setTimeout(letGo, 1500);
+  });
+  const dropCall = (entry2) => {
+    if (entry2.graceTimer) clearTimeout(entry2.graceTimer);
+    calls.delete(entry2.key);
+    previewSpots.delete(entry2.key);
+    clearCallPreview(entry2.key);
+  };
+  const publish = (entry2) => {
+    if (!streamingMasterEnabled()) return;
+    const status3 = entry2.reader.state;
+    const covered = toolProgressCovers(entry2.callId);
+    const waiting = !covered && toolProgressExpected() && Date.now() - entry2.startedAt < HELPER_GRACE_MS;
+    if (waiting && !entry2.graceTimer && calls.get(entry2.key) === entry2) {
+      entry2.graceTimer = setTimeout(() => {
+        entry2.graceTimer = void 0;
+        if (calls.get(entry2.key) === entry2) publish(entry2);
+      }, HELPER_GRACE_MS - (Date.now() - entry2.startedAt) + 5);
+    }
+    const blocks = !covered && !waiting && (status3 === "open" || status3 === "finished") ? contiguousBlocks(entry2) : [];
+    if (blocks.length > 0) markHostShown(entry2.callId);
+    const signature2 = JSON.stringify(blocks);
+    if (entry2.publishedStatus === status3 && entry2.publishedBlocks === signature2) return;
+    entry2.publishedStatus = status3;
+    entry2.publishedBlocks = signature2;
+    setCallPreview(entry2.key, {
+      sessionId: entry2.sessionId,
+      turnId: entry2.turnId,
+      callKey: entry2.callKey,
+      callId: entry2.callId,
+      status: status3,
+      blocks
+    });
+  };
+  const makeCall = (sessionId, payload) => {
+    const turnId = typeof payload.turn_id === "string" ? payload.turn_id : "";
+    const callKey = typeof payload.call_key === "string" ? payload.call_key : "";
+    const key = streamedCallKey(sessionId, turnId, callKey);
+    const entry2 = {
+      key,
+      sessionId,
+      turnId,
+      callKey,
+      callId: typeof payload.call_id === "string" ? payload.call_id : null,
+      callIndex: typeof payload.call_index === "number" ? payload.call_index : null,
+      reader: new ShowBlocksReader(validateBlock),
+      startedAt: Date.now()
+    };
+    calls.set(key, entry2);
+    while (calls.size > MAX_ACTIVE_CALLS) {
+      const oldest = calls.values().next().value;
+      if (!oldest) break;
+      dropCall(oldest);
+    }
+    return entry2;
+  };
+  const onDelta = (event) => {
+    if (!streamingMasterEnabled()) return;
+    const payload = event.payload;
+    const diagnostic = globalThis;
+    const counts = diagnostic.__hermesGenuiStreamDiagnostics ??= newDiagnostics();
+    counts.callbacks += 1;
+    if (payload?.tool_name === "show_blocks") counts.showBlocksCallbacks += 1;
+    if (!payload || payload.tool_name !== "show_blocks") return;
+    const sessionId = typeof event.session_id === "string" ? event.session_id : typeof payload.session_id === "string" ? payload.session_id : "";
+    const turnId = typeof payload.turn_id === "string" ? payload.turn_id : "";
+    const callKey = typeof payload.call_key === "string" ? payload.call_key : "";
+    if (!sessionId || !turnId || !callKey) return;
+    const key = streamedCallKey(sessionId, turnId, callKey);
+    let entry2 = calls.get(key);
+    const offset = typeof payload.offset === "number" ? payload.offset : 0;
+    if (!entry2 || entry2.reader.state !== "open" && offset === 0) entry2 = makeCall(sessionId, payload);
+    if (typeof payload.call_id === "string") entry2.callId = payload.call_id;
+    if (typeof payload.call_index === "number") entry2.callIndex = payload.call_index;
+    entry2.reader.pushFragment(typeof payload.fragment === "string" ? payload.fragment : "", offset);
+    if (payload.aborted === true) entry2.reader.finish({ aborted: true });
+    else if (payload.final === true) entry2.reader.finish();
+    publish(entry2);
+    if (entry2.reader.snapshot().length > 0 && retryHolders.has(sessionId)) {
+      requestAnimationFrame(() => requestAnimationFrame(() => releaseRetry(sessionId)));
+    }
+  };
+  const onComplete = (event) => {
+    if (!streamingMasterEnabled()) return;
+    const payload = event.payload;
+    if (!payload || payload.name !== "show_blocks") return;
+    const sessionId = typeof event.session_id === "string" ? event.session_id : typeof payload.session_id === "string" ? payload.session_id : "";
+    if (!sessionId) return;
+    const toolId = typeof payload.tool_id === "string" ? payload.tool_id : "";
+    const candidates = [...calls.values()].filter((entry3) => entry3.sessionId === sessionId && entry3.reader.state === "finished" && (!toolId || entry3.callId === toolId));
+    const entry2 = candidates.length === 1 ? candidates[0] : void 0;
+    diagnostics().completes += 1;
+    if (!entry2) {
+      diagnostics().completesWithoutFinishedCall += 1;
+      for (const candidate of [...calls.values()]) {
+        if (candidate.sessionId === sessionId && (toolId ? candidate.callId === toolId : true)) dropCall(candidate);
+      }
+      return;
+    }
+    const boardId2 = payload.error ? null : boardIdFromResult(payload.result);
+    const blocks = contiguousBlocks(entry2);
+    if (boardId2 && blocks.length > 0) {
+      retainProvisionalBoard(sessionId, boardId2, entry2.turnId, blocks);
+      hold(entry2, boardId2);
+    } else if (payload.error && blocks.length > 0) {
+      holdRetry(entry2);
+    }
+    dropCall(entry2);
+  };
+  const onTurnStart = (event) => {
+    const sessionId = sessionIdOf(event);
+    if (!sessionId) return;
+    for (const entry2 of [...calls.values()]) if (entry2.sessionId === sessionId) dropCall(entry2);
+    releaseSession(sessionId);
+    clearStreamingSession(sessionId);
+  };
+  const onTurnEnd = (event) => {
+    const sessionId = sessionIdOf(event);
+    if (!sessionId) return;
+    for (const entry2 of [...calls.values()]) if (entry2.sessionId === sessionId) dropCall(entry2);
+    releaseSession(sessionId);
+    clearStreamingSession(sessionId, true);
+  };
+  ctx.register({
+    id: "hermes-genui-streaming-board",
+    area: "transcript.toolArguments",
+    data: {
+      tools: ["show_blocks"],
+      render: (props) => /* @__PURE__ */ jsx87(StreamedBoardPreview, { ...props })
+    }
+  });
+  ctx.onEvent("tool.arguments.delta", onDelta);
+  ctx.onEvent("tool.complete", onComplete);
+  ctx.onEvent("message.start", onTurnStart);
+  ctx.onEvent("message.complete", onTurnEnd);
+  ctx.onEvent("error", onTurnEnd);
+  ctx.onDispose?.(() => {
+    unsubscribeTaken();
+    for (const holderKey of [...holders.keys()]) releaseHolder(holderKey);
+    for (const sessionId of [...retryHolders.keys()]) releaseRetry(sessionId);
+    for (const entry2 of [...calls.values()]) dropCall(entry2);
+    calls.clear();
+    clearAllStreamingState();
+  });
+}
+
+// src/stream/tool-progress.ts
+var TOOL_PROGRESS_EVENT = "plugin.tool-progress.args";
+var TOOL = "show_blocks";
+var MAX_CALLS = 8;
+var MAX_PIECES = 40;
+var MAX_ITEMS4 = 8;
+var FAILURES_BEFORE_GIVING_UP = 3;
+var BOARD_ADDRESS = /^[0-9a-f]{8}$/;
+var SETTING_WORDS = /* @__PURE__ */ new Set(["align", "text_align"]);
+function isBoardInclude(piece) {
+  return piece.type === "include" && typeof piece.id === "string" && BOARD_ADDRESS.test(piece.id);
+}
+function readProgressEvent(event) {
+  if (!event || typeof event !== "object") return null;
+  const rawEvent = event;
+  const payload = rawEvent.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const p = payload;
+  if (p.v !== 2 || p.tool !== TOOL || typeof p.call_id !== "string" || !p.call_id) return null;
+  const sessionId = typeof rawEvent.session_id === "string" ? rawEvent.session_id : typeof p.session_id === "string" ? p.session_id : "";
+  const callId = p.call_id;
+  switch (p.kind) {
+    case "piece": {
+      const piece = p.piece;
+      if (typeof p.index !== "number" || !Number.isSafeInteger(p.index) || p.index < 0 || p.index >= MAX_PIECES) return null;
+      if (!piece || typeof piece !== "object" || Array.isArray(piece)) return null;
+      const value = piece;
+      if (typeof value.type !== "string") return null;
+      return { kind: "piece", callId, sessionId, index: p.index, piece: value };
+    }
+    case "scalar":
+      if (typeof p.name !== "string" || typeof p.value !== "string" && typeof p.value !== "number" && typeof p.value !== "boolean") return null;
+      return { kind: "scalar", callId, sessionId, name: p.name, value: p.value };
+    case "item": {
+      if (typeof p.name !== "string" || typeof p.index !== "number" || !Number.isSafeInteger(p.index) || p.index < 0 || p.index >= MAX_ITEMS4) return null;
+      const value = p.value;
+      if (typeof value !== "string" && (!value || typeof value !== "object" || Array.isArray(value))) return null;
+      return { kind: "item", callId, sessionId, name: p.name, index: p.index, value };
+    }
+    case "done":
+    case "aborted":
+      return { kind: p.kind, callId, sessionId };
+    default:
+      return null;
+  }
+}
+var CallFeed = class {
+  constructor(door, callId = "", sessionId = "") {
+    this.door = door;
+    this.callId = callId;
+    this.sessionId = sessionId;
+  }
+  door;
+  callId;
+  sessionId;
+  pieces = /* @__PURE__ */ new Map();
+  settings = {};
+  items = {
+    links: /* @__PURE__ */ new Map(),
+    follow_ups: /* @__PURE__ */ new Map()
+  };
+  target = null;
+  posted = "";
+  shown = false;
+  draining = false;
+  failures = 0;
+  stopped = false;
+  aborted = false;
+  chain = Promise.resolve();
+  handle(event) {
+    if (this.stopped) return;
+    switch (event.kind) {
+      case "piece":
+        if (!this.pieces.has(event.index) && (validateRaw(event.piece) || isBoardInclude(event.piece))) {
+          this.pieces.set(event.index, event.piece);
+        }
+        break;
+      case "scalar":
+        if (event.name === "target" && typeof event.value === "string" && BOARD_ADDRESS.test(event.value)) {
+          this.target ??= event.value;
+        } else if (SETTING_WORDS.has(event.name) && typeof event.value === "string") {
+          this.settings[event.name] = event.value;
+        }
+        break;
+      case "item":
+        if (event.name === "links") this.items.links.set(event.index, event.value);
+        else if (event.name === "follow_ups") this.items.follow_ups.set(event.index, event.value);
+        break;
+      case "done":
+        break;
+      case "aborted":
+        this.abort();
+        return;
+    }
+    this.send();
+  }
+  stop() {
+    this.stopped = true;
+  }
+  abort() {
+    this.aborted = true;
+    this.stopped = true;
+    this.pieces.clear();
+    if (this.shown && this.target) {
+      const target = this.target;
+      this.chain = this.chain.then(() => this.door.clear(target, this.callId, this.sessionId)).then(() => {
+      }, () => {
+      });
+    }
+  }
+  draftSettings() {
+    const settings = { ...this.settings };
+    for (const name of ["links", "follow_ups"]) {
+      const found = this.items[name];
+      if (found.size > 0) settings[name] = [...found.entries()].sort((a, b) => a[0] - b[0]).map(([, value]) => value);
+    }
+    return settings;
+  }
+  contiguous() {
+    const blocks = [];
+    for (let index = 0; this.pieces.has(index); index += 1) blocks.push(this.pieces.get(index));
+    return blocks;
+  }
+  send() {
+    if (!this.target || this.draining || this.aborted) return;
+    this.draining = true;
+    this.chain = this.chain.then(() => this.drain()).then(() => {
+    }, () => {
+    });
+  }
+  async drain() {
+    try {
+      while (!this.stopped && !this.aborted && this.target) {
+        const blocks = this.contiguous();
+        if (blocks.length === 0) return;
+        const settings = this.draftSettings();
+        const signature2 = JSON.stringify([blocks, settings]);
+        if (signature2 === this.posted) return;
+        this.posted = signature2;
+        this.shown = true;
+        try {
+          await this.door.post(this.target, blocks, settings, this.callId, this.sessionId);
+          this.failures = 0;
+        } catch {
+          if (this.aborted) return;
+          this.failures += 1;
+          this.posted = "";
+          if (this.failures >= FAILURES_BEFORE_GIVING_UP) {
+            this.stopped = true;
+            return;
+          }
+        }
+      }
+    } finally {
+      this.draining = false;
+    }
+  }
+};
+function statusAnswer(answer) {
+  const a = answer;
+  return {
+    active: a?.active === true,
+    streaming: a?.streaming === true
+  };
+}
+function registerToolProgressFill(ctx, rest) {
+  if (typeof ctx.onEvent !== "function") return;
+  const calls = /* @__PURE__ */ new Map();
+  let allowed2 = false;
+  void Promise.resolve().then(() => rest("/tool-progress/status")).then((answer) => {
+    const status3 = statusAnswer(answer);
+    setStreamingMaster(status3.streaming && status3.active);
+    if (!status3.active) return;
+    allowed2 = true;
+    setToolProgressExpected(true);
+  }).catch(() => {
+  });
+  const door = {
+    post: async (boardId2, blocks, settings, callId, sessionId) => {
+      if (!allowed2) return null;
+      const init = { method: "POST", body: { blocks, settings, call_id: callId } };
+      if (sessionId) init.sessionId = sessionId;
+      const answer = await rest(`/blocks/${boardId2}/draft`, init);
+      poke(boardRosterAddress(sessionId, "chat", boardId2));
+      return answer;
+    },
+    clear: (boardId2, callId, sessionId) => {
+      if (!allowed2) return Promise.resolve(null);
+      const init = { method: "DELETE" };
+      if (sessionId) init.sessionId = sessionId;
+      return rest(`/blocks/${boardId2}/draft?call_id=${encodeURIComponent(callId)}`, init);
+    }
+  };
+  const off = ctx.onEvent(TOOL_PROGRESS_EVENT, (raw) => {
+    if (!allowed2) return;
+    const event = readProgressEvent(raw);
+    if (!event || !markToolProgressCall(event.callId)) return;
+    let feed = calls.get(event.callId);
+    if (!feed) {
+      feed = new CallFeed(door, event.callId, event.sessionId);
+      calls.set(event.callId, feed);
+      while (calls.size > MAX_CALLS) {
+        const oldest = calls.keys().next().value;
+        if (oldest === void 0) break;
+        calls.get(oldest)?.stop();
+        calls.delete(oldest);
+      }
+    }
+    feed.handle(event);
+  });
+  ctx.onDispose?.(() => {
+    if (typeof off === "function") off();
+    for (const feed of calls.values()) feed.stop();
+    calls.clear();
+  });
+}
+
 // src/live/DashboardView.tsx
-import { useCallback as useCallback6, useEffect as useEffect17, useRef as useRef30, useState as useState41 } from "react";
+import { useCallback as useCallback7, useEffect as useEffect18, useRef as useRef31, useState as useState41 } from "react";
 
 // src/live/RefreshBar.tsx
-import { jsx as jsx87, jsxs as jsxs76 } from "react/jsx-runtime";
+import { jsx as jsx88, jsxs as jsxs77 } from "react/jsx-runtime";
 function when(iso, now = /* @__PURE__ */ new Date()) {
   const at2 = new Date(iso);
   const time = at2.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   if (at2.toDateString() === now.toDateString()) return time;
   return `${at2.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${time}`;
 }
-function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRefresh }) {
-  return /* @__PURE__ */ jsxs76("div", { className: "hb-refresh", role: "status", children: [
-    /* @__PURE__ */ jsx87("span", { className: "hb-refresh-label", children: label2 }),
-    /* @__PURE__ */ jsx87("span", { className: "hb-refresh-when", children: at2 ? `updated ${when(at2)}` : "not filled yet" }),
-    schedule && /* @__PURE__ */ jsxs76("span", { className: "hb-refresh-when", children: [
+function RefreshBar({ label: label2, at: at2, refreshing, error, schedule: schedule2, onRefresh }) {
+  return /* @__PURE__ */ jsxs77("div", { className: "hb-refresh", role: "status", children: [
+    /* @__PURE__ */ jsx88("span", { className: "hb-refresh-label", children: label2 }),
+    /* @__PURE__ */ jsx88("span", { className: "hb-refresh-when", children: at2 ? `updated ${when(at2)}` : "not filled yet" }),
+    schedule2 && /* @__PURE__ */ jsxs77("span", { className: "hb-refresh-when", children: [
       "\xB7 refreshes ",
-      schedule
+      schedule2
     ] }),
-    error && /* @__PURE__ */ jsx87("span", { className: "hb-refresh-error", children: error }),
-    /* @__PURE__ */ jsxs76(
+    error && /* @__PURE__ */ jsx88("span", { className: "hb-refresh-error", children: error }),
+    /* @__PURE__ */ jsxs77(
       "button",
       {
         type: "button",
@@ -14564,7 +16197,7 @@ function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRef
         onClick: onRefresh,
         "aria-label": refreshing ? "Refreshing" : `Refresh ${label2}`,
         children: [
-          /* @__PURE__ */ jsx87("span", { "aria-hidden": "true", children: "\u21BB" }),
+          /* @__PURE__ */ jsx88("span", { "aria-hidden": "true", children: "\u21BB" }),
           " ",
           refreshing ? "Refreshing\u2026" : "Refresh"
         ]
@@ -14574,7 +16207,7 @@ function RefreshBar({ label: label2, at: at2, refreshing, error, schedule, onRef
 }
 
 // src/live/DashboardView.tsx
-import { jsx as jsx88, jsxs as jsxs77 } from "react/jsx-runtime";
+import { jsx as jsx89, jsxs as jsxs78 } from "react/jsx-runtime";
 function snapshotOf(b) {
   if (b.snapshots) return b.snapshots;
   if (b.at !== void 0 || b.refreshing !== void 0) {
@@ -14605,9 +16238,9 @@ function signature(ids) {
 function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, refreshLabel = "Snapshot" }) {
   const [board, setBoard] = useState41(null);
   const [missing, setMissing] = useState41(false);
-  const live = useRef30(false);
-  const lastTicks = useRef30({});
-  const reload = useCallback6(async () => {
+  const live = useRef31(false);
+  const lastTicks = useRef31({});
+  const reload = useCallback7(async () => {
     try {
       const next = await load();
       if (!next) return;
@@ -14629,19 +16262,19 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
       setMissing(true);
     }
   }, [load]);
-  useEffect17(() => {
+  useEffect18(() => {
     if (refreshNow) void reload();
   }, [refreshNow, reload]);
-  useEffect17(() => {
-    let stop = false;
+  useEffect18(() => {
+    let stop2 = false;
     let timer;
-    const tick = async () => {
+    const tick2 = async () => {
       if (!(typeof document !== "undefined" && document.hidden)) await reload();
-      if (!stop) timer = setTimeout(tick, live.current ? 5e3 : 3e4);
+      if (!stop2) timer = setTimeout(tick2, live.current ? 5e3 : 3e4);
     };
-    void tick();
+    void tick2();
     return () => {
-      stop = true;
+      stop2 = true;
       clearTimeout(timer);
     };
   }, [reload]);
@@ -14653,7 +16286,7 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
     }
   };
   if (!board) {
-    return /* @__PURE__ */ jsx88("div", { className: "hb-blocks hb-dash", children: /* @__PURE__ */ jsx88("p", { className: "hb-dash-sub", children: missing ? "This page isn't in this profile. Switch back to the profile it was made in, or ask Hermes to make it here." : "Loading\u2026" }) });
+    return /* @__PURE__ */ jsx89("div", { className: "hb-blocks hb-dash", children: /* @__PURE__ */ jsx89("p", { className: "hb-dash-sub", children: missing ? "This page isn't in this profile. Switch back to the profile it was made in, or ask Hermes to make it here." : "Loading\u2026" }) });
   }
   const ids = checklistsByPath(board.blocks);
   const sig = signature(ids);
@@ -14680,12 +16313,12 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
     if (Object.keys(ticks).length) await saveTicks(ticks);
     return { ok: true };
   };
-  return /* @__PURE__ */ jsxs77("div", { className: "hb-blocks hb-dash", children: [
-    board.blocks[0]?.type !== "briefing" && /* @__PURE__ */ jsxs77("header", { className: "hb-dash-head", children: [
-      /* @__PURE__ */ jsx88("div", { className: "hb-dash-date", children: board.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) }),
-      /* @__PURE__ */ jsx88("h1", { children: board.greeting ?? board.title ?? "Today" })
+  return /* @__PURE__ */ jsxs78("div", { className: "hb-blocks hb-dash", children: [
+    board.blocks[0]?.type !== "briefing" && /* @__PURE__ */ jsxs78("header", { className: "hb-dash-head", children: [
+      /* @__PURE__ */ jsx89("div", { className: "hb-dash-date", children: board.at.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) }),
+      /* @__PURE__ */ jsx89("h1", { children: board.greeting ?? board.title ?? "Today" })
     ] }),
-    refresh && board.snapshot && /* @__PURE__ */ jsx88(RefreshBar, { label: refreshLabel, ...board.snapshot, onRefresh: async () => {
+    refresh && board.snapshot && /* @__PURE__ */ jsx89(RefreshBar, { label: refreshLabel, ...board.snapshot, onRefresh: async () => {
       setBoard((b) => b ? { ...b, snapshot: { ...b.snapshot, refreshing: true, error: null } } : b);
       try {
         await refresh();
@@ -14693,7 +16326,7 @@ function DashboardView({ load, fill, saveTicks, post, refreshNow = 0, refresh, r
         void reload();
       }
     } }),
-    /* @__PURE__ */ jsx88(BlockActions.Provider, { value: { send, fill, rest, blockId: `dashboard-${sig}` }, children: /* @__PURE__ */ jsx88(Blocks, { blocks: board.blocks, live: board.live }, sig) })
+    /* @__PURE__ */ jsx89(BlockActions.Provider, { value: { send, fill, rest, blockId: `dashboard-${sig}` }, children: /* @__PURE__ */ jsx89(Blocks, { blocks: board.blocks, live: board.live }, sig) })
   ] });
 }
 
@@ -14725,7 +16358,7 @@ function pageRoutes(register, view) {
 }
 
 // src/live/register.tsx
-import { jsx as jsx89 } from "react/jsx-runtime";
+import { jsx as jsx90 } from "react/jsx-runtime";
 var POLL_MS = 5e3;
 var TODAY_PATH = "/genui-today";
 function registerLive(ctx, fill) {
@@ -14736,7 +16369,7 @@ function registerLive(ctx, fill) {
     area: "routes",
     title: "Today",
     data: { path: TODAY_PATH },
-    render: () => /* @__PURE__ */ jsx89(
+    render: () => /* @__PURE__ */ jsx90(
       DashboardView,
       {
         fill,
@@ -14774,7 +16407,7 @@ function registerLive(ctx, fill) {
       sync();
     }
   };
-  const syncPages = pageRoutes(ctx.register, (slug2) => /* @__PURE__ */ jsx89(
+  const syncPages = pageRoutes(ctx.register, (slug2) => /* @__PURE__ */ jsx90(
     DashboardView,
     {
       fill,
@@ -14825,15 +16458,15 @@ async function openAndFill(text, host2, { waitMs = 2e3, stepMs = 100 } = {}) {
 }
 
 // src/host/pageLayer.tsx
-import { jsx as jsx90, jsxs as jsxs78 } from "react/jsx-runtime";
+import { jsx as jsx91, jsxs as jsxs79 } from "react/jsx-runtime";
 var LAYER_CLASS = "hb-pr-layer";
 function pageLayer(sdk2) {
   const { Dialog, DialogContent, DialogTitle } = sdk2;
   if (!Dialog || !DialogContent || !DialogTitle) return void 0;
   return function Layer({ label: label2, onClose, children }) {
-    return /* @__PURE__ */ jsx90(Dialog, { open: true, onOpenChange: (open) => {
+    return /* @__PURE__ */ jsx91(Dialog, { open: true, onOpenChange: (open) => {
       if (!open) onClose();
-    }, children: /* @__PURE__ */ jsxs78(
+    }, children: /* @__PURE__ */ jsxs79(
       DialogContent,
       {
         className: LAYER_CLASS,
@@ -14845,7 +16478,7 @@ function pageLayer(sdk2) {
         },
         onCloseAutoFocus: (e) => e.preventDefault(),
         children: [
-          /* @__PURE__ */ jsx90(DialogTitle, { className: "hb-sr", children: label2 }),
+          /* @__PURE__ */ jsx91(DialogTitle, { className: "hb-sr", children: label2 }),
           children
         ]
       }
@@ -14854,13 +16487,13 @@ function pageLayer(sdk2) {
 }
 
 // src/prompts/register.tsx
-import { useEffect as useEffect20, useState as useState44 } from "react";
+import { useEffect as useEffect21, useState as useState44 } from "react";
 
 // src/prompts/PromptButton.tsx
-import { useCallback as useCallback7, useEffect as useEffect19, useLayoutEffect as useLayoutEffect15, useRef as useRef32, useState as useState43, useSyncExternalStore as useSyncExternalStore3 } from "react";
+import { useCallback as useCallback8, useEffect as useEffect20, useLayoutEffect as useLayoutEffect16, useRef as useRef33, useState as useState43, useSyncExternalStore as useSyncExternalStore4 } from "react";
 
 // src/prompts/PromptList.tsx
-import { useContext as useContext47, useEffect as useEffect18, useId as useId9, useRef as useRef31, useState as useState42 } from "react";
+import { useContext as useContext47, useEffect as useEffect19, useId as useId9, useRef as useRef32, useState as useState42 } from "react";
 
 // src/prompts/recipes.ts
 var BLOCK_NAMES = {
@@ -14969,14 +16602,14 @@ function toRecipe(raw, index) {
 }
 
 // src/prompts/Sketch.tsx
-import { Fragment as Fragment34, jsx as jsx91, jsxs as jsxs79 } from "react/jsx-runtime";
-var bars = (n, cls) => Array.from({ length: n }, (_, i) => /* @__PURE__ */ jsx91("i", { className: cls?.(i) }, i));
-var widths = (...w) => w.map((x, i) => /* @__PURE__ */ jsx91("i", { style: { width: `${x}%` } }, i));
-var LINE2 = /* @__PURE__ */ jsxs79("svg", { className: "hb-pr-sk-svg", viewBox: "0 0 200 46", preserveAspectRatio: "none", "aria-hidden": "true", children: [
-  /* @__PURE__ */ jsx91("polyline", { className: "hb-pr-sk-stroke", points: "4,36 50,26 100,30 150,12 196,18" }),
-  /* @__PURE__ */ jsx91("line", { className: "hb-pr-sk-axis", x1: "0", y1: "44", x2: "200", y2: "44" })
+import { Fragment as Fragment34, jsx as jsx92, jsxs as jsxs80 } from "react/jsx-runtime";
+var bars = (n, cls) => Array.from({ length: n }, (_, i) => /* @__PURE__ */ jsx92("i", { className: cls?.(i) }, i));
+var widths = (...w) => w.map((x, i) => /* @__PURE__ */ jsx92("i", { style: { width: `${x}%` } }, i));
+var LINE2 = /* @__PURE__ */ jsxs80("svg", { className: "hb-pr-sk-svg", viewBox: "0 0 200 46", preserveAspectRatio: "none", "aria-hidden": "true", children: [
+  /* @__PURE__ */ jsx92("polyline", { className: "hb-pr-sk-stroke", points: "4,36 50,26 100,30 150,12 196,18" }),
+  /* @__PURE__ */ jsx92("line", { className: "hb-pr-sk-axis", x1: "0", y1: "44", x2: "200", y2: "44" })
 ] });
-var BAR = /* @__PURE__ */ jsx91("svg", { className: "hb-pr-sk-svg", viewBox: "0 0 200 46", preserveAspectRatio: "none", "aria-hidden": "true", children: [30, 18, 24, 10].map((y, i) => /* @__PURE__ */ jsx91(
+var BAR = /* @__PURE__ */ jsx92("svg", { className: "hb-pr-sk-svg", viewBox: "0 0 200 46", preserveAspectRatio: "none", "aria-hidden": "true", children: [30, 18, 24, 10].map((y, i) => /* @__PURE__ */ jsx92(
   "rect",
   {
     className: i === 1 ? "hb-pr-sk-hot" : "hb-pr-sk-fill",
@@ -14989,39 +16622,39 @@ var BAR = /* @__PURE__ */ jsx91("svg", { className: "hb-pr-sk-svg", viewBox: "0 
   i
 )) });
 var SHAPES2 = {
-  upnext: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-strip", children: bars(7) }),
-  calendar: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-cal", children: bars(16, (i) => [2, 5, 9, 12, 14].includes(i) ? "on" : void 0) }),
-  tabs: () => /* @__PURE__ */ jsxs79(Fragment34, { children: [
-    /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-tabs", children: bars(3) }),
-    /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-tl", children: widths(80, 65, 72) })
+  upnext: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-strip", children: bars(7) }),
+  calendar: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-cal", children: bars(16, (i) => [2, 5, 9, 12, 14].includes(i) ? "on" : void 0) }),
+  tabs: () => /* @__PURE__ */ jsxs80(Fragment34, { children: [
+    /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-tabs", children: bars(3) }),
+    /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-tl", children: widths(80, 65, 72) })
   ] }),
-  table: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-tbl", children: bars(5) }),
-  tasks: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-tbl", children: bars(5) }),
+  table: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-tbl", children: bars(5) }),
+  tasks: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-tbl", children: bars(5) }),
   line: () => LINE2,
   bar: () => BAR,
-  buttons: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-btns", children: bars(3) }),
-  kpis: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-kp", children: bars(4) }),
-  callout: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-call" }),
-  tiles: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-tiles", children: bars(3) }),
-  weather: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-wx" }),
-  checklist: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-chk", children: widths(70, 55, 62) }),
-  flow: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-flow", children: [0, 1, 2, 3].flatMap((i) => i ? [/* @__PURE__ */ jsx91("b", { children: "\u203A" }, `b${i}`), /* @__PURE__ */ jsx91("i", {}, i)] : [/* @__PURE__ */ jsx91("i", {}, i)]) }),
-  flip: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-flip", children: bars(3) }),
-  progress: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-prog", children: /* @__PURE__ */ jsx91("i", {}) }),
-  calculator: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-calc", children: [30, 55, 70].map((p) => /* @__PURE__ */ jsx91("i", { style: { "--p": `${p}%` } }, p)) }),
-  streak: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-streak", children: bars(7, (i) => i < 4 ? "on" : void 0) }),
-  heatmap: () => /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-heat", children: bars(36, (i) => i % 5 === 0 ? "hot" : i % 3 === 0 ? "on" : void 0) }),
-  sections: () => /* @__PURE__ */ jsxs79(Fragment34, { children: [
-    /* @__PURE__ */ jsxs79("div", { className: "hb-pr-sk-sec", children: [
-      /* @__PURE__ */ jsx91("u", {}),
-      /* @__PURE__ */ jsx91("svg", { className: "hb-pr-sk-svg hb-pr-sk-short", viewBox: "0 0 200 24", preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx91("polyline", { className: "hb-pr-sk-stroke", points: "4,20 60,12 120,15 196,4" }) })
+  buttons: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-btns", children: bars(3) }),
+  kpis: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-kp", children: bars(4) }),
+  callout: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-call" }),
+  tiles: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-tiles", children: bars(3) }),
+  weather: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-wx" }),
+  checklist: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-chk", children: widths(70, 55, 62) }),
+  flow: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-flow", children: [0, 1, 2, 3].flatMap((i) => i ? [/* @__PURE__ */ jsx92("b", { children: "\u203A" }, `b${i}`), /* @__PURE__ */ jsx92("i", {}, i)] : [/* @__PURE__ */ jsx92("i", {}, i)]) }),
+  flip: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-flip", children: bars(3) }),
+  progress: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-prog", children: /* @__PURE__ */ jsx92("i", {}) }),
+  calculator: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-calc", children: [30, 55, 70].map((p) => /* @__PURE__ */ jsx92("i", { style: { "--p": `${p}%` } }, p)) }),
+  streak: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-streak", children: bars(7, (i) => i < 4 ? "on" : void 0) }),
+  heatmap: () => /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-heat", children: bars(36, (i) => i % 5 === 0 ? "hot" : i % 3 === 0 ? "on" : void 0) }),
+  sections: () => /* @__PURE__ */ jsxs80(Fragment34, { children: [
+    /* @__PURE__ */ jsxs80("div", { className: "hb-pr-sk-sec", children: [
+      /* @__PURE__ */ jsx92("u", {}),
+      /* @__PURE__ */ jsx92("svg", { className: "hb-pr-sk-svg hb-pr-sk-short", viewBox: "0 0 200 24", preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx92("polyline", { className: "hb-pr-sk-stroke", points: "4,20 60,12 120,15 196,4" }) })
     ] }),
-    /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-sec", children: /* @__PURE__ */ jsx91("u", {}) })
+    /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-sec", children: /* @__PURE__ */ jsx92("u", {}) })
   ] })
 };
 function Sketch({ blocks }) {
   if (!blocks.length) return null;
-  return /* @__PURE__ */ jsx91("div", { className: "hb-pr-sketch", role: "group", "aria-label": "What the board looks like", children: blocks.map((kind, i) => /* @__PURE__ */ jsx91(
+  return /* @__PURE__ */ jsx92("div", { className: "hb-pr-sketch", role: "group", "aria-label": "What the board looks like", children: blocks.map((kind, i) => /* @__PURE__ */ jsx92(
     "div",
     {
       className: "hb-pr-sb",
@@ -15029,14 +16662,14 @@ function Sketch({ blocks }) {
       "data-name": blockName(kind),
       role: "img",
       "aria-label": blockName(kind),
-      children: SHAPES2[kind]?.() ?? /* @__PURE__ */ jsx91("div", { className: "hb-pr-sk-tbl", children: bars(2) })
+      children: SHAPES2[kind]?.() ?? /* @__PURE__ */ jsx92("div", { className: "hb-pr-sk-tbl", children: bars(2) })
     },
     `${i}:${kind}`
   )) });
 }
 
 // src/prompts/PromptList.tsx
-import { Fragment as Fragment35, jsx as jsx92, jsxs as jsxs80 } from "react/jsx-runtime";
+import { Fragment as Fragment35, jsx as jsx93, jsxs as jsxs81 } from "react/jsx-runtime";
 var HOVER_MS = 120;
 var MAX_PROMPTS = 50;
 var MAX_CHARS = 2e3;
@@ -15050,7 +16683,7 @@ var meta = (item) => [
   item.index !== void 0 ? "saved by you" : ""
 ].filter(Boolean).join(" \xB7 ");
 function filledText(text, values) {
-  return splitBlanks(text).map((part, i) => i % 2 ? /* @__PURE__ */ jsx92("span", { className: "hb-pr-blank", children: own(values, part)?.trim() || part }, i) : part);
+  return splitBlanks(text).map((part, i) => i % 2 ? /* @__PURE__ */ jsx93("span", { className: "hb-pr-blank", children: own(values, part)?.trim() || part }, i) : part);
 }
 function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }) {
   const { fill } = useContext47(BlockActions);
@@ -15064,17 +16697,17 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
   const [saving, setSaving] = useState42(false);
   const [error, setError] = useState42(null);
   const [values, setValues] = useState42({});
-  const root = useRef31(null);
-  const listBox = useRef31(null);
-  const box = useRef31(null);
-  const screenRef = useRef31(null);
-  const keyed = useRef31(false);
-  const hoverTimer = useRef31(void 0);
-  useEffect18(() => () => {
+  const root = useRef32(null);
+  const listBox = useRef32(null);
+  const box = useRef32(null);
+  const screenRef = useRef32(null);
+  const keyed = useRef32(false);
+  const hoverTimer = useRef32(void 0);
+  useEffect19(() => () => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
   }, []);
   const uid = useId9();
-  useEffect18(() => {
+  useEffect19(() => {
     let live = true;
     store2.load().then((got) => {
       if (!live) return;
@@ -15086,13 +16719,13 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
     };
   }, [store2]);
   const loaded = lists !== null;
-  useEffect18(() => {
+  useEffect19(() => {
     if (!loaded || narrow) return;
     const at3 = document.activeElement;
     if (!at3 || at3 === document.body || at3 === root.current?.parentElement) listBox.current?.focus({ preventScroll: true });
   }, [loaded, narrow]);
   const isEditing = editing !== null;
-  useEffect18(() => {
+  useEffect19(() => {
     if (isEditing) box.current?.focus();
   }, [isEditing]);
   const mine = lists?.mine ?? [];
@@ -15100,13 +16733,13 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
   const at2 = Math.min(sel, items.length - 1);
   const current = at2 >= 0 ? items[at2] : void 0;
   const showDetail = onePane && detail && current !== void 0 && !editing;
-  const wasDetail = useRef31(false);
-  useEffect18(() => {
+  const wasDetail = useRef32(false);
+  useEffect19(() => {
     if (showDetail) screenRef.current?.focus({ preventScroll: true });
     else if (wasDetail.current && !editing) listBox.current?.focus({ preventScroll: true });
     wasDetail.current = showDetail;
   }, [showDetail, editing]);
-  useEffect18(() => {
+  useEffect19(() => {
     if (!keyed.current) return;
     keyed.current = false;
     listBox.current?.querySelector("[aria-selected='true']")?.scrollIntoView?.({ block: "nearest" });
@@ -15137,7 +16770,7 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
       setSaving(false);
     }
   };
-  const draft = useRef31(editing);
+  const draft = useRef32(editing);
   draft.current = editing;
   const save = async () => {
     if (!editing || !editing.text.trim()) return;
@@ -15216,10 +16849,10 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
     }
   };
   const full = mine.length >= MAX_PROMPTS;
-  const errorLine = error && /* @__PURE__ */ jsx92("div", { className: "hb-pr-error", role: "alert", children: error });
-  const head = /* @__PURE__ */ jsxs80("div", { className: "hb-pr-tabs", children: [
-    /* @__PURE__ */ jsxs80("span", { className: "hb-pr-tablist", role: "tablist", children: [
-      /* @__PURE__ */ jsx92(
+  const errorLine = error && /* @__PURE__ */ jsx93("div", { className: "hb-pr-error", role: "alert", children: error });
+  const head = /* @__PURE__ */ jsxs81("div", { className: "hb-pr-tabs", children: [
+    /* @__PURE__ */ jsxs81("span", { className: "hb-pr-tablist", role: "tablist", children: [
+      /* @__PURE__ */ jsx93(
         "button",
         {
           type: "button",
@@ -15230,7 +16863,7 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
           children: "Recipes"
         }
       ),
-      /* @__PURE__ */ jsxs80(
+      /* @__PURE__ */ jsxs81(
         "button",
         {
           type: "button",
@@ -15240,13 +16873,13 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
           onClick: () => switchTab("mine"),
           children: [
             "My prompts",
-            mine.length > 0 ? /* @__PURE__ */ jsx92("span", { className: "hb-pr-count", children: mine.length }) : null
+            mine.length > 0 ? /* @__PURE__ */ jsx93("span", { className: "hb-pr-count", children: mine.length }) : null
           ]
         }
       )
     ] }),
-    /* @__PURE__ */ jsx92("span", { className: "hb-pr-grow" }),
-    /* @__PURE__ */ jsx92(
+    /* @__PURE__ */ jsx93("span", { className: "hb-pr-grow" }),
+    /* @__PURE__ */ jsx93(
       "button",
       {
         type: "button",
@@ -15258,17 +16891,17 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
         children: "+"
       }
     ),
-    narrow && /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-icon", "aria-label": "Close", onClick: () => onClose(true), children: "\u2715" })
+    narrow && /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-icon", "aria-label": "Close", onClick: () => onClose(true), children: "\u2715" })
   ] });
   const pointAt = (i) => {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
     hoverTimer.current = i === null || i === at2 ? void 0 : setTimeout(() => choose(i), HOVER_MS);
   };
   const lit = editing?.index === null ? -1 : at2;
-  const rows = loadError ? /* @__PURE__ */ jsx92("div", { className: "hb-pr-empty", children: loadError }) : !lists ? /* @__PURE__ */ jsx92("div", { className: "hb-pr-empty", children: "Loading\u2026" }) : items.length === 0 ? /* @__PURE__ */ jsxs80("div", { className: "hb-pr-empty", children: [
+  const rows = loadError ? /* @__PURE__ */ jsx93("div", { className: "hb-pr-empty", children: loadError }) : !lists ? /* @__PURE__ */ jsx93("div", { className: "hb-pr-empty", children: "Loading\u2026" }) : items.length === 0 ? /* @__PURE__ */ jsxs81("div", { className: "hb-pr-empty", children: [
     "Nothing saved yet. Paste a prompt you like and it stays here.",
-    /* @__PURE__ */ jsx92("div", { children: /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-btn", onClick: startNew, children: "+ New prompt" }) })
-  ] }) : /* @__PURE__ */ jsx92(
+    /* @__PURE__ */ jsx93("div", { children: /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-btn", onClick: startNew, children: "+ New prompt" }) })
+  ] }) : /* @__PURE__ */ jsx93(
     "div",
     {
       ref: listBox,
@@ -15279,7 +16912,7 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
       "aria-activedescendant": lit >= 0 ? `${uid}-${lit}` : void 0,
       onKeyDown: onListKey,
       onMouseLeave: () => pointAt(null),
-      children: items.map((item, i) => /* @__PURE__ */ jsxs80(
+      children: items.map((item, i) => /* @__PURE__ */ jsxs81(
         "div",
         {
           id: `${uid}-${i}`,
@@ -15297,10 +16930,10 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
             if (!onePane) use(item);
           },
           children: [
-            /* @__PURE__ */ jsx92("span", { className: "hb-pr-glyph-box", "aria-hidden": "true", children: item.glyph }),
-            /* @__PURE__ */ jsxs80("span", { className: "hb-pr-rowtext", children: [
-              /* @__PURE__ */ jsx92("span", { className: "hb-pr-title", children: item.title }),
-              /* @__PURE__ */ jsx92("span", { className: "hb-pr-sub", children: blocksLine(item) })
+            /* @__PURE__ */ jsx93("span", { className: "hb-pr-glyph-box", "aria-hidden": "true", children: item.glyph }),
+            /* @__PURE__ */ jsxs81("span", { className: "hb-pr-rowtext", children: [
+              /* @__PURE__ */ jsx93("span", { className: "hb-pr-title", children: item.title }),
+              /* @__PURE__ */ jsx93("span", { className: "hb-pr-sub", children: blocksLine(item) })
             ] })
           ]
         },
@@ -15311,13 +16944,13 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
   const preview = (item) => {
     const vals = valuesOf(item);
     const words = blanks(item.text);
-    return /* @__PURE__ */ jsxs80(Fragment35, { children: [
-      words.length > 0 && /* @__PURE__ */ jsx92("div", { className: "hb-pr-fields", children: words.map((word) => {
+    return /* @__PURE__ */ jsxs81(Fragment35, { children: [
+      words.length > 0 && /* @__PURE__ */ jsx93("div", { className: "hb-pr-fields", children: words.map((word) => {
         const label2 = own(item.fields, word);
         const value = own(vals, word) ?? word;
-        return /* @__PURE__ */ jsxs80("label", { className: "hb-pr-field", children: [
-          label2 && /* @__PURE__ */ jsx92("span", { className: "hb-pr-flabel", children: label2 }),
-          /* @__PURE__ */ jsx92(
+        return /* @__PURE__ */ jsxs81("label", { className: "hb-pr-field", children: [
+          label2 && /* @__PURE__ */ jsx93("span", { className: "hb-pr-flabel", children: label2 }),
+          /* @__PURE__ */ jsx93(
             "input",
             {
               "aria-label": label2 || word,
@@ -15335,18 +16968,18 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
           )
         ] }, word);
       }) }),
-      /* @__PURE__ */ jsx92(Sketch, { blocks: item.blocks }),
-      /* @__PURE__ */ jsxs80("details", { className: "hb-pr-fold", children: [
-        /* @__PURE__ */ jsx92("summary", { children: "Full prompt" }),
-        /* @__PURE__ */ jsx92("div", { className: "hb-pr-full", children: filledText(item.text, vals) })
+      /* @__PURE__ */ jsx93(Sketch, { blocks: item.blocks }),
+      /* @__PURE__ */ jsxs81("details", { className: "hb-pr-fold", children: [
+        /* @__PURE__ */ jsx93("summary", { children: "Full prompt" }),
+        /* @__PURE__ */ jsx93("div", { className: "hb-pr-full", children: filledText(item.text, vals) })
       ] })
     ] });
   };
-  const bar = (item) => /* @__PURE__ */ jsx92("div", { className: "hb-pr-bar", children: confirming && item.index !== void 0 ? /* @__PURE__ */ jsxs80(Fragment35, { children: [
-    /* @__PURE__ */ jsx92("span", { className: "hb-pr-ask", children: "Delete this prompt?" }),
-    /* @__PURE__ */ jsx92("span", { className: "hb-pr-grow" }),
-    /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-btn", disabled: saving, onClick: () => setConfirming(false), children: "Keep" }),
-    /* @__PURE__ */ jsx92(
+  const bar = (item) => /* @__PURE__ */ jsx93("div", { className: "hb-pr-bar", children: confirming && item.index !== void 0 ? /* @__PURE__ */ jsxs81(Fragment35, { children: [
+    /* @__PURE__ */ jsx93("span", { className: "hb-pr-ask", children: "Delete this prompt?" }),
+    /* @__PURE__ */ jsx93("span", { className: "hb-pr-grow" }),
+    /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-btn", disabled: saving, onClick: () => setConfirming(false), children: "Keep" }),
+    /* @__PURE__ */ jsx93(
       "button",
       {
         type: "button",
@@ -15356,8 +16989,8 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
         children: "Delete"
       }
     )
-  ] }) : /* @__PURE__ */ jsxs80(Fragment35, { children: [
-    item.index === void 0 ? /* @__PURE__ */ jsx92(
+  ] }) : /* @__PURE__ */ jsxs81(Fragment35, { children: [
+    item.index === void 0 ? /* @__PURE__ */ jsx93(
       "button",
       {
         type: "button",
@@ -15367,32 +17000,32 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
         onClick: () => void saveCopy(item),
         children: "Save a copy"
       }
-    ) : /* @__PURE__ */ jsxs80(Fragment35, { children: [
-      /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-btn", disabled: saving, onClick: () => startEdit(item), children: "Edit" }),
-      /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-btn", disabled: saving, onClick: () => setConfirming(true), children: "Delete" })
+    ) : /* @__PURE__ */ jsxs81(Fragment35, { children: [
+      /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-btn", disabled: saving, onClick: () => startEdit(item), children: "Edit" }),
+      /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-btn", disabled: saving, onClick: () => setConfirming(true), children: "Delete" })
     ] }),
-    /* @__PURE__ */ jsx92("span", { className: "hb-pr-grow" }),
-    /* @__PURE__ */ jsxs80("button", { type: "button", className: "hb-pr-btn hb-pr-primary hb-pr-use", onClick: () => use(item), children: [
+    /* @__PURE__ */ jsx93("span", { className: "hb-pr-grow" }),
+    /* @__PURE__ */ jsxs81("button", { type: "button", className: "hb-pr-btn hb-pr-primary hb-pr-use", onClick: () => use(item), children: [
       "Use prompt",
-      !onePane && /* @__PURE__ */ jsx92("kbd", { "aria-hidden": "true", children: "\u21B5" })
+      !onePane && /* @__PURE__ */ jsx93("kbd", { "aria-hidden": "true", children: "\u21B5" })
     ] })
   ] }) });
   const paste = (() => {
     if (!editing) return null;
     const canSave = Boolean(editing.text.trim()) && !saving;
     const title = editing.index === null ? "New prompt" : "Edit prompt";
-    const cancelBtn = /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-btn", onClick: cancel, children: "Cancel" });
-    const saveBtn = /* @__PURE__ */ jsx92("button", { type: "button", className: "hb-pr-btn hb-pr-primary", disabled: !canSave, onClick: () => void save(), children: "Save" });
-    return /* @__PURE__ */ jsxs80("div", { className: "hb-pr-paste", children: [
-      /* @__PURE__ */ jsxs80("div", { className: "hb-pr-addhead", children: [
+    const cancelBtn = /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-btn", onClick: cancel, children: "Cancel" });
+    const saveBtn = /* @__PURE__ */ jsx93("button", { type: "button", className: "hb-pr-btn hb-pr-primary", disabled: !canSave, onClick: () => void save(), children: "Save" });
+    return /* @__PURE__ */ jsxs81("div", { className: "hb-pr-paste", children: [
+      /* @__PURE__ */ jsxs81("div", { className: "hb-pr-addhead", children: [
         narrow && cancelBtn,
-        /* @__PURE__ */ jsxs80("span", { className: "hb-pr-phead", children: [
-          /* @__PURE__ */ jsx92("b", { children: title }),
-          !narrow && /* @__PURE__ */ jsx92("span", { children: "Put the parts you change in [brackets]" })
+        /* @__PURE__ */ jsxs81("span", { className: "hb-pr-phead", children: [
+          /* @__PURE__ */ jsx93("b", { children: title }),
+          !narrow && /* @__PURE__ */ jsx93("span", { children: "Put the parts you change in [brackets]" })
         ] }),
         narrow && saveBtn
       ] }),
-      /* @__PURE__ */ jsx92(
+      /* @__PURE__ */ jsx93(
         "textarea",
         {
           ref: box,
@@ -15406,11 +17039,11 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
         }
       ),
       errorLine,
-      !narrow && /* @__PURE__ */ jsxs80("div", { className: "hb-pr-bar", children: [
-        /* @__PURE__ */ jsxs80("span", { className: "hb-pr-hint", children: [
-          /* @__PURE__ */ jsx92("kbd", { children: "\u2318\u21B5" }),
+      !narrow && /* @__PURE__ */ jsxs81("div", { className: "hb-pr-bar", children: [
+        /* @__PURE__ */ jsxs81("span", { className: "hb-pr-hint", children: [
+          /* @__PURE__ */ jsx93("kbd", { children: "\u2318\u21B5" }),
           " saves \xB7 ",
-          /* @__PURE__ */ jsx92("kbd", { children: "Esc" }),
+          /* @__PURE__ */ jsx93("kbd", { children: "Esc" }),
           " goes back"
         ] }),
         cancelBtn,
@@ -15421,15 +17054,15 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
   const cls = `hb-prompts${narrow ? " hb-pr-narrow" : ""}${onePane ? " hb-pr-onepane" : " hb-pr-split"}`;
   if (onePane) {
     const covered = Boolean(editing) || showDetail;
-    return /* @__PURE__ */ jsxs80("div", { ref: root, className: cls, children: [
-      /* @__PURE__ */ jsxs80("div", { className: "hb-pr-under", inert: covered, "aria-hidden": covered || void 0, children: [
+    return /* @__PURE__ */ jsxs81("div", { ref: root, className: cls, children: [
+      /* @__PURE__ */ jsxs81("div", { className: "hb-pr-under", inert: covered, "aria-hidden": covered || void 0, children: [
         head,
         rows,
         !covered && errorLine
       ] }),
-      editing ? /* @__PURE__ */ jsx92("div", { className: "hb-pr-screen", children: paste }) : showDetail && current ? /* @__PURE__ */ jsxs80("div", { ref: screenRef, className: "hb-pr-screen", role: "group", "aria-label": current.title, tabIndex: -1, children: [
-        /* @__PURE__ */ jsxs80("div", { className: "hb-pr-dhead", children: [
-          /* @__PURE__ */ jsx92(
+      editing ? /* @__PURE__ */ jsx93("div", { className: "hb-pr-screen", children: paste }) : showDetail && current ? /* @__PURE__ */ jsxs81("div", { ref: screenRef, className: "hb-pr-screen", role: "group", "aria-label": current.title, tabIndex: -1, children: [
+        /* @__PURE__ */ jsxs81("div", { className: "hb-pr-dhead", children: [
+          /* @__PURE__ */ jsx93(
             "button",
             {
               type: "button",
@@ -15443,12 +17076,12 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
               children: "\u2039"
             }
           ),
-          /* @__PURE__ */ jsxs80("span", { className: "hb-pr-phead", children: [
-            /* @__PURE__ */ jsx92("b", { children: current.title }),
-            /* @__PURE__ */ jsx92("span", { children: meta(current) })
+          /* @__PURE__ */ jsxs81("span", { className: "hb-pr-phead", children: [
+            /* @__PURE__ */ jsx93("b", { children: current.title }),
+            /* @__PURE__ */ jsx93("span", { children: meta(current) })
           ] })
         ] }),
-        /* @__PURE__ */ jsxs80("div", { className: "hb-pr-scroll", children: [
+        /* @__PURE__ */ jsxs81("div", { className: "hb-pr-scroll", children: [
           preview(current),
           errorLine
         ] }),
@@ -15456,21 +17089,21 @@ function PromptList({ store: store2, onClose, narrow = false, onePane = narrow }
       ] }) : null
     ] });
   }
-  return /* @__PURE__ */ jsxs80("div", { ref: root, className: cls, children: [
+  return /* @__PURE__ */ jsxs81("div", { ref: root, className: cls, children: [
     head,
-    /* @__PURE__ */ jsxs80("div", { className: "hb-pr-body", children: [
-      /* @__PURE__ */ jsx92("div", { className: "hb-pr-left", children: rows }),
-      /* @__PURE__ */ jsx92("div", { className: "hb-pr-pane", children: paste ?? (current ? /* @__PURE__ */ jsxs80(Fragment35, { children: [
-        /* @__PURE__ */ jsxs80("div", { className: "hb-pr-scroll", children: [
-          /* @__PURE__ */ jsxs80("div", { className: "hb-pr-phead", children: [
-            /* @__PURE__ */ jsx92("b", { children: current.title }),
-            /* @__PURE__ */ jsx92("span", { children: meta(current) })
+    /* @__PURE__ */ jsxs81("div", { className: "hb-pr-body", children: [
+      /* @__PURE__ */ jsx93("div", { className: "hb-pr-left", children: rows }),
+      /* @__PURE__ */ jsx93("div", { className: "hb-pr-pane", children: paste ?? (current ? /* @__PURE__ */ jsxs81(Fragment35, { children: [
+        /* @__PURE__ */ jsxs81("div", { className: "hb-pr-scroll", children: [
+          /* @__PURE__ */ jsxs81("div", { className: "hb-pr-phead", children: [
+            /* @__PURE__ */ jsx93("b", { children: current.title }),
+            /* @__PURE__ */ jsx93("span", { children: meta(current) })
           ] }),
           preview(current),
           errorLine
         ] }),
         bar(current)
-      ] }) : lists && !loadError ? /* @__PURE__ */ jsx92("div", { className: "hb-pr-empty", children: "Your saved prompts show here, with their blanks as fields." }) : null) })
+      ] }) : lists && !loadError ? /* @__PURE__ */ jsx93("div", { className: "hb-pr-empty", children: "Your saved prompts show here, with their blanks as fields." }) : null) })
     ] })
   ] });
 }
@@ -15552,19 +17185,19 @@ function installTouchTaps(root) {
 }
 
 // src/prompts/PromptButton.tsx
-import { jsx as jsx93, jsxs as jsxs81 } from "react/jsx-runtime";
+import { jsx as jsx94, jsxs as jsxs82 } from "react/jsx-runtime";
 var GAP3 = 8;
 var SPIN_MS = 1e3;
 var WIDTH = 640;
 var HEIGHT2 = 440;
 var TWO_PANES = 560;
 function useNarrow(viewport) {
-  const follow = useCallback7(
+  const follow = useCallback8(
     (fn) => (viewport?.listen ?? viewport?.subscribe)?.call(viewport, fn) ?? (() => {
     }),
     [viewport]
   );
-  return useSyncExternalStore3(follow, () => Boolean(viewport?.get()?.narrow));
+  return useSyncExternalStore4(follow, () => Boolean(viewport?.get()?.narrow));
 }
 function pin(el, x, y) {
   el.style.left = `${x}px`;
@@ -15581,26 +17214,26 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
   const [spinning, setSpinning] = useState43(() => spin?.() ?? false);
   const [again, setAgain] = useState43(false);
   const [onePane, setOnePane] = useState43(false);
-  const button = useRef32(null);
-  const panel = useRef32(null);
-  const scrim = useRef32(null);
-  const anchor = useRef32(null);
+  const button = useRef33(null);
+  const panel = useRef33(null);
+  const scrim = useRef33(null);
+  const anchor = useRef33(null);
   const actions = { send: async () => "nowhere", fill };
-  useEffect19(() => {
+  useEffect20(() => {
     if (!spinning) return;
     const done = setTimeout(() => setSpinning(false), SPIN_MS);
     return () => clearTimeout(done);
   }, [spinning, again]);
-  useEffect19(() => anchor.current ? installTouchTaps(anchor.current) : void 0, []);
+  useEffect20(() => anchor.current ? installTouchTaps(anchor.current) : void 0, []);
   const close = (refocus = false) => {
     setOpen(false);
     if (refocus) button.current?.focus();
   };
-  const pagedRef = useCallback7((el) => {
+  const pagedRef = useCallback8((el) => {
     panel.current = el;
     return el ? installTouchTaps(el) : void 0;
   }, []);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     if (!open || paged || !panel.current) return;
     const place2 = () => {
       const el = panel.current;
@@ -15623,7 +17256,7 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
     window.addEventListener("resize", place2);
     return () => window.removeEventListener("resize", place2);
   }, [open, narrow, paged]);
-  useEffect19(() => {
+  useEffect20(() => {
     if (!open) return;
     const outside = (e) => {
       const t = e.target;
@@ -15640,12 +17273,12 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
       document.removeEventListener("keydown", esc2);
     };
   }, [open]);
-  const list = /* @__PURE__ */ jsx93(BlockActions.Provider, { value: actions, children: /* @__PURE__ */ jsx93(PromptList, { store: store2, narrow, onePane: narrow || onePane, onClose: (refocus) => close(refocus) }) });
+  const list = /* @__PURE__ */ jsx94(BlockActions.Provider, { value: actions, children: /* @__PURE__ */ jsx94(PromptList, { store: store2, narrow, onePane: narrow || onePane, onClose: (refocus) => close(refocus) }) });
   return (
     // Hermes wraps the chat in a menu that opens on a 0.7s touch hold or a right click. To React the sheet sits in
     // the message box, wherever it is drawn, so a still finger on the ✦ or in the sheet opened that menu unseen, and
     // it took the next tap, which closed the sheet. A finger's press and a right click stop here; a mouse press goes on.
-    /* @__PURE__ */ jsxs81(
+    /* @__PURE__ */ jsxs82(
       "span",
       {
         ref: anchor,
@@ -15655,7 +17288,7 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
         },
         onContextMenu: (e) => e.stopPropagation(),
         children: [
-          /* @__PURE__ */ jsx93(
+          /* @__PURE__ */ jsx94(
             "button",
             {
               ref: button,
@@ -15670,7 +17303,7 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
                 if (spinning) setAgain((was) => !was);
                 setSpinning(true);
               },
-              children: /* @__PURE__ */ jsxs81(
+              children: /* @__PURE__ */ jsxs82(
                 "svg",
                 {
                   className: spinning ? `hb-pr-glyph hb-pr-spin${again ? " hb-pr-again" : ""}` : "hb-pr-glyph",
@@ -15678,14 +17311,14 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
                   "aria-hidden": "true",
                   onAnimationEnd: () => setSpinning(false),
                   children: [
-                    /* @__PURE__ */ jsx93("path", { d: "M8 1.2c.4 3.3 1.5 4.4 4.8 4.8-3.3.4-4.4 1.5-4.8 4.8-.4-3.3-1.5-4.4-4.8-4.8 3.3-.4 4.4-1.5 4.8-4.8z" }),
-                    /* @__PURE__ */ jsx93("path", { d: "M12.8 10.2c.2 1.4.7 1.9 2.1 2.1-1.4.2-1.9.7-2.1 2.1-.2-1.4-.7-1.9-2.1-2.1 1.4-.2 1.9-.7 2.1-2.1z" })
+                    /* @__PURE__ */ jsx94("path", { d: "M8 1.2c.4 3.3 1.5 4.4 4.8 4.8-3.3.4-4.4 1.5-4.8 4.8-.4-3.3-1.5-4.4-4.8-4.8 3.3-.4 4.4-1.5 4.8-4.8z" }),
+                    /* @__PURE__ */ jsx94("path", { d: "M12.8 10.2c.2 1.4.7 1.9 2.1 2.1-1.4.2-1.9.7-2.1 2.1-.2-1.4-.7-1.9-2.1-2.1 1.4-.2 1.9-.7 2.1-2.1z" })
                   ]
                 }
               )
             }
           ),
-          open && paged && Layer && /* @__PURE__ */ jsx93(Layer, { label: "Prompt ideas", onClose: () => close(true), children: /* @__PURE__ */ jsx93(
+          open && paged && Layer && /* @__PURE__ */ jsx94(Layer, { label: "Prompt ideas", onClose: () => close(true), children: /* @__PURE__ */ jsx94(
             "div",
             {
               ref: pagedRef,
@@ -15695,8 +17328,8 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
               children: list
             }
           ) }),
-          open && narrow && !paged && /* @__PURE__ */ jsx93("div", { ref: scrim, className: "hb-pr-scrim", onClick: () => close() }),
-          open && !paged && /* @__PURE__ */ jsx93(
+          open && narrow && !paged && /* @__PURE__ */ jsx94("div", { ref: scrim, className: "hb-pr-scrim", onClick: () => close() }),
+          open && !paged && /* @__PURE__ */ jsx94(
             "div",
             {
               ref: panel,
@@ -15720,7 +17353,7 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
 }
 
 // src/prompts/register.tsx
-import { jsx as jsx94 } from "react/jsx-runtime";
+import { jsx as jsx95 } from "react/jsx-runtime";
 var PROMPTS_AREA = "composer.actions";
 var SPIN_SEEN_KEY = "promptButtonSpinSeen";
 function registerPrompts(ctx, { fill, viewport, layer }) {
@@ -15752,12 +17385,12 @@ function registerPrompts(ctx, { fill, viewport, layer }) {
     id: "hermes-genui-prompts",
     area: PROMPTS_AREA,
     title: "Prompt ideas",
-    render: () => /* @__PURE__ */ jsx94(PromptSlot, { store: store2, fill, viewport, spin: takeSpin, layer })
+    render: () => /* @__PURE__ */ jsx95(PromptSlot, { store: store2, fill, viewport, spin: takeSpin, layer })
   });
 }
 function PromptSlot({ store: store2, ...rest }) {
   const [shown, setShown] = useState44(null);
-  useEffect20(() => {
+  useEffect21(() => {
     let live = true;
     store2.load().then(
       (lists) => {
@@ -15771,7 +17404,7 @@ function PromptSlot({ store: store2, ...rest }) {
       live = false;
     };
   }, [store2]);
-  return shown ? /* @__PURE__ */ jsx94(PromptButton, { store: store2, ...rest }) : null;
+  return shown ? /* @__PURE__ */ jsx95(PromptButton, { store: store2, ...rest }) : null;
 }
 
 // src/styles/tokens.css
@@ -16252,6 +17885,44 @@ var blockTag_default = `/* The block tag's own states */
    reply beside the board, outside .hb-blocks and .hb-tag, and is a div, not a paragraph, so the host rules for
    reply paragraphs (their font size and gap) never reach it. */
 .hb-send-note { margin: 6px 2px 0; font-size: calc(12.5 * var(--hb-px, 1px)); color: var(--hb-ink-2); }
+`;
+
+// src/host/streamingBoard.css
+var streamingBoard_default = `/* The preview now builds in the chat, in the flow of the assistant turn, where the finished board will sit:
+   same column, no card chrome, no inner scroll box, so settling into the real board does not change its look. */
+.hb-stream-preview {
+  --hb-ink: var(--foreground, #1f2328);
+  --hb-muted: var(--ui-text-tertiary, color-mix(in srgb, var(--hb-ink) 55%, transparent));
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--hb-ink);
+}
+
+.hb-stream-preview-label {
+  /* a quiet corner tag over the board, so it adds no height the finished board would not have */
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  margin: 0;
+  color: var(--hb-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* The board's own 8px top margin is left alone on purpose: the finished board has the same one, so the preview and the
+   board start at the same height and settling moves nothing. */
+
+/* When the show_blocks tool finishes, Desktop puts its own tool row (one caption line high) above the preview. Reserve
+   that line while the preview is the first thing in the reply; the reservation drops in the same render the row
+   appears (the slot is no longer :first-child), so the preview does not move. The still copy is not this slot (it has
+   no data-slot), so it never carries the reservation. */
+[data-slot="aui_assistant-message-content"] > [data-slot="tool-argument-preview"]:first-child {
+  margin-top: var(--conversation-caption-line-height, 1rem);
+}
 `;
 
 // src/blocks/atoms/atoms.css
@@ -18064,6 +19735,7 @@ var STYLE_PARTS = [
   tokens_default,
   shared_default,
   blockTag_default,
+  streamingBoard_default,
   atoms_default,
   source_default,
   callout_default,
@@ -18138,6 +19810,8 @@ var plugin_default = {
     const sendIn = (sessionId) => (text, opts) => composerActions(host?.composer, sessionId).send(text, opts);
     const fillIn2 = (sessionId) => (text) => composerActions(host?.composer, sessionId).fill(text);
     registerBlocksTag(ctx, { area: TRANSCRIPT_DIRECTIVE_AREA, sendIn, fillIn: fillIn2 });
+    registerShowBlocksStreaming(ctx);
+    registerToolProgressFill(ctx, (path, init) => ctx.rest(path, init));
     const open = (text) => openAndFill(text, host ?? {});
     registerLive(ctx, open);
     registerPrompts(ctx, {

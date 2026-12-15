@@ -36,6 +36,10 @@ function shout(e: Entry): void {
   for (const cb of e.listeners) cb();
 }
 
+export function boardRosterAddress(sessionId: string | null | undefined, place: "chat" | "page", id: string): string {
+  return `${sessionId ?? ""}|${place}|${id}`;
+}
+
 /** Claim an address. true → you own the live view; false → you are a pointer for someone's board.
  *  Tokens are per BlockTag instance (a Symbol it made for itself); claiming twice with the same
  *  token answers what it already is. */

@@ -1,0 +1,35 @@
+/* The preview now builds in the chat, in the flow of the assistant turn, where the finished board will sit:
+   same column, no card chrome, no inner scroll box, so settling into the real board does not change its look. */
+.hb-stream-preview {
+  --hb-ink: var(--foreground, #1f2328);
+  --hb-muted: var(--ui-text-tertiary, color-mix(in srgb, var(--hb-ink) 55%, transparent));
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--hb-ink);
+}
+
+.hb-stream-preview-label {
+  /* a quiet corner tag over the board, so it adds no height the finished board would not have */
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  margin: 0;
+  color: var(--hb-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* The board's own 8px top margin is left alone on purpose: the finished board has the same one, so the preview and the
+   board start at the same height and settling moves nothing. */
+
+/* When the show_blocks tool finishes, Desktop puts its own tool row (one caption line high) above the preview. Reserve
+   that line while the preview is the first thing in the reply; the reservation drops in the same render the row
+   appears (the slot is no longer :first-child), so the preview does not move. The still copy is not this slot (it has
+   no data-slot), so it never carries the reservation. */
+[data-slot="aui_assistant-message-content"] > [data-slot="tool-argument-preview"]:first-child {
+  margin-top: var(--conversation-caption-line-height, 1rem);
+}

@@ -17,7 +17,7 @@ from ..blocks.info_text import info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
 from ..core.check import child_lists
-from ..core import drawn, store
+from ..core import drawn, reserved, store
 
 __all__ = ["CONTAINERS", "RENDERERS", "arithmetic", "blocks_as_text", "replace_tags", "text_only"]
 
@@ -172,6 +172,7 @@ def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | No
     wrong; Hermes then sends the reply unchanged.
     """
     session_drawn = drawn.take_marked(str(kwargs.get("session_id") or ""))
+    reserved.settle(str(kwargs.get("session_id") or ""))  # the turn is over: a board nobody filled stops drawing
     if not isinstance(response_text, str):
         return None
     if str(platform or "").strip().lower() in DRAWS_BLOCKS:

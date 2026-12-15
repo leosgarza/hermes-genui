@@ -4,6 +4,8 @@ A tool saves a list of blocks and gets back an id; the reply carries only `::blo
 and the Desktop half fetches the JSON by that id. Blocks are never deleted, so old chats still draw.
 """
 
+import contextlib
+import fcntl
 import json
 import re
 import secrets
@@ -91,6 +93,219 @@ def save(blocks: list[dict] | dict, root: Path | None = None) -> str:
     block_id = _unused_id([root] if root else [folder, *profile_stores()])
     _write_whole(folder / f"{block_id}.json", text)
     return block_id
+
+
+def reserve(root: Path | None = None, placeholder: dict | None = None) -> str:
+    """Reserve a board address BEFORE its blocks exist: an envelope {building: true, reserved_at, blocks: [placeholder]}
+    at a fresh unused id. The tag can be written at once and draws the placeholder; the first real write
+    (update, via show_blocks target=<id>) is the board's first draft. Old reservations nobody filled are swept first.
+
+    reserve() → "7f3a09bc"
+    """
+    folder = root or default_root()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        sweep_reservations(folder)
+    except OSError:  # housekeeping never stops a reservation
+        pass
+    block_id = _unused_id([root] if root else [folder, *profile_stores()])
+    holder = placeholder or {"type": "callout", "tone": "info", "title": "Building your board…"}
+    envelope = {"building": True, "reserved_at": _now(), "blocks": [holder]}
+    _write_whole(folder / f"{block_id}.json", json.dumps(envelope, ensure_ascii=False))
+    return block_id
+
+
+def is_reservation(board: object) -> bool:
+    """True for a board that was reserved and not yet filled (building) or given up on (abandoned).
+
+    is_reservation({"building": True, "blocks": []}) → True;  is_reservation([x]) → False
+    """
+    return isinstance(board, dict) and (board.get("building") is True or board.get("abandoned") is True)
+
+
+def is_building(board: object) -> bool:
+    return isinstance(board, dict) and board.get("building") is True
+
+
+# The board-level words a live draft carries beside its blocks, so the draft is dressed exactly as the final board
+# will be and the settle moves nothing. Each was checked by the caller exactly as show_blocks checks it.
+DRAFT_SETTINGS = ("align", "text_align")
+# ...and the board's next-step words (links, follow_ups), each already normalised by the caller exactly as
+# show_blocks stores it, so the live frame already shows the linked boards and the follow-up buttons the final
+# board will show.
+DRAFT_META = ("links", "follow_ups")
+_TOMBSTONES = 32  # how many cleared call ids a board remembers
+
+
+@contextlib.contextmanager
+def _board_lock(folder: Path, block_id: str):
+    """One writer at a time for a building board, across processes (the gateway's tool call and the dashboard's draft
+    route are different processes): an exclusive flock on <id>.lock, held around a whole read-check-write. The same
+    file keeps the board's small private ledger as JSON {gen, final, cleared}: `gen` goes up on every transition that
+    ends or restarts a draft, `final` is True once the board stopped building, `cleared` lists call ids whose draft was
+    taken back (a late post from such a call is refused).
+
+    with _board_lock(folder, "7f3a09bc") as ledger: ledger["gen"] → 1
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / f"{block_id}.lock").open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            handle.seek(0)
+            try:
+                ledger = json.loads(handle.read() or "{}")
+            except ValueError:
+                ledger = {}
+            if not isinstance(ledger, dict):
+                ledger = {}
+            ledger.setdefault("gen", 1)
+            ledger.setdefault("final", False)
+            ledger.setdefault("cleared", [])
+            yield ledger
+            handle.seek(0)
+            handle.truncate()
+            handle.write(json.dumps(ledger))
+            handle.flush()
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def draft_gen(block_id: str, root: Path | None = None) -> int | None:
+    """The board's current draft generation (what a draft may name to prove it is not stale), or None when unknown.
+
+    draft_gen("7f3a09bc") → 1 right after reserve(); goes up when the board is filled, cleared or given up on
+    """
+    if not re.fullmatch(ID_PATTERN, block_id or ""):
+        return None
+    folder = root or default_root()
+    if not (folder / f"{block_id}.json").is_file():
+        return None
+    with _board_lock(folder, block_id) as ledger:
+        return int(ledger["gen"])
+
+
+def stream_draft(block_id: str, blocks: list[dict], root: Path | None = None, settings: dict | None = None,
+                 call_id: str | None = None, gen: int | None = None) -> bool:
+    """Show the pieces of a board that is still being written, in place. Only a board that is `building` accepts it
+    (anything else, or an unknown address, answers False and nothing is written); the board stays building and keeps
+    its reservation time. Over BOARD_LIMIT raises BoardTooBig with nothing written.
+
+    The whole read-check-write runs under the board's lock, so a draft that arrives after the final write (or after the
+    board was given up on) finds the board no longer building and writes nothing. A draft naming a `gen` that is not the
+    board's current one is stale: refused. A draft from a call id whose draft was already taken back is refused.
+    `settings` (DRAFT_SETTINGS words only) dress the draft like the final board.
+
+    stream_draft("7f3a09bc", [callout]) → True, the placeholder is replaced by the callout, still building
+    """
+    if not re.fullmatch(ID_PATTERN, block_id or ""):
+        return False
+    folder = root or default_root()
+    if not (folder / f"{block_id}.json").is_file():
+        return False
+    with _board_lock(folder, block_id) as ledger:
+        current = _read_json(folder / f"{block_id}.json")
+        if not is_building(current) or ledger["final"]:
+            return False
+        if gen is not None and gen != ledger["gen"]:
+            return False
+        if call_id is not None and call_id in ledger["cleared"]:
+            return False
+        ledger["by"] = call_id
+        envelope = {"building": True, "reserved_at": current.get("reserved_at")}
+        for word in DRAFT_SETTINGS:
+            if settings and isinstance(settings.get(word), str):
+                envelope[word] = settings[word]
+        if settings:
+            for word in ("links", "follow_ups"):
+                if isinstance(settings.get(word), list) and settings[word]:
+                    envelope[word] = settings[word]
+        envelope["blocks"] = blocks
+        text = json.dumps(envelope, ensure_ascii=False)
+        if len(text.encode("utf-8")) > BOARD_LIMIT:
+            raise BoardTooBig(f"{len(text.encode('utf-8'))} bytes")
+        _write_whole(folder / f"{block_id}.json", text)
+        return True
+
+
+def clear_draft(block_id: str, root: Path | None = None, call_id: str | None = None) -> bool:
+    """Take back the pieces shown so far in a board that is still building (the call that was writing it was
+    abandoned): the placeholder is restored, the reservation time kept. A board that is not building is left alone.
+    With a `call_id`, the call is remembered as taken back (even when nothing was drawn yet), so a post of its that is
+    still on the wire cannot bring the pieces back; and only that call's own draft is taken back (a replacement call's
+    pieces on the board stay).
+
+    clear_draft("7f3a09bc") → True, the board shows its placeholder again;  clear_draft(<a filled board>) → False
+    """
+    if not re.fullmatch(ID_PATTERN, block_id or ""):
+        return False
+    folder = root or default_root()
+    if not (folder / f"{block_id}.json").is_file():
+        return False
+    with _board_lock(folder, block_id) as ledger:
+        current = _read_json(folder / f"{block_id}.json")
+        if not is_building(current) or ledger["final"]:
+            return False
+        if call_id is not None and call_id not in ledger["cleared"]:
+            ledger["cleared"] = (ledger["cleared"] + [call_id])[-_TOMBSTONES:]
+        if call_id is not None and ledger.get("by") not in (None, call_id):
+            return True  # the board now shows another call's pieces (a replacement): not this call's to take back
+        ledger["by"] = None
+        holder = {"type": "callout", "tone": "info", "title": "Building your board…"}
+        ledger["gen"] += 1
+        _write_whole(folder / f"{block_id}.json",
+                     json.dumps({"building": True, "reserved_at": current.get("reserved_at"), "blocks": [holder]},
+                                ensure_ascii=False))
+        return True
+
+
+def abandon(block_id: str, root: Path | None = None) -> bool:
+    """Give up on a reserved board nobody filled: it becomes {abandoned: true, blocks: []}, which draws nothing (the
+    tag, if it is on screen, goes quiet; the file stays so an old chat never meets a missing board). A board that
+    already has its first draft is left alone: False.
+
+    abandon("7f3a09bc") → True (was building);  abandon(<a filled board>) → False
+    """
+    if not re.fullmatch(ID_PATTERN, block_id or ""):
+        return False
+    folder = root or default_root()
+    if not (folder / f"{block_id}.json").is_file():
+        return False
+    with _board_lock(folder, block_id) as ledger:
+        if not is_building(_read_json(folder / f"{block_id}.json")):
+            return False
+        ledger["final"] = True
+        ledger["gen"] += 1
+        _write_whole(folder / f"{block_id}.json", json.dumps({"abandoned": True, "blocks": []}))
+        return True
+
+
+# How long an unfilled reservation may sit before a sweep gives up on it, and the size under which a file can only be
+# a placeholder-only reservation (so the sweep never has to read the thousands of real boards).
+RESERVATION_TTL_S = 30 * 60
+_PLACEHOLDER_ONLY_BYTES = 400
+
+
+def sweep_reservations(root: Path | None = None) -> int:
+    """Abandon every placeholder-only reservation older than RESERVATION_TTL_S; answers how many.
+
+    Only small, old files are read, so the sweep costs a directory listing even with thousands of boards.
+    """
+    folder = root or default_root()
+    gone = 0
+    cutoff = datetime.now(UTC).timestamp() - RESERVATION_TTL_S
+    for path in folder.glob("*.json"):
+        name = path.name
+        if name.endswith((".versions.json", ".state.json")) or not re.fullmatch(ID_PATTERN, path.stem):
+            continue
+        try:
+            info = path.stat()
+        except OSError:
+            continue
+        if info.st_size > _PLACEHOLDER_ONLY_BYTES or info.st_mtime > cutoff:
+            continue
+        if abandon(path.stem, folder):
+            gone += 1
+    return gone
 
 
 def _unused_id(stores: list[Path]) -> str:
@@ -289,6 +504,26 @@ def update(block_id: str, board: list[dict] | dict, root: Path | None = None) ->
     if current is None:
         raise NoSuchBlock(block_id)
     envelope: dict = dict(board) if isinstance(board, dict) else {"blocks": board}
+    if is_reservation(current):
+        # The first real write into a reserved board is its FIRST DRAFT, not an update: no version word, no
+        # history sidecar, and the building flag simply goes away (the board settles). It runs under the board's
+        # lock and ends the board's drafting for good (final), so a draft still on the way can never overwrite it.
+        for word in ("building", "abandoned", "reserved_at"):
+            envelope.pop(word, None)
+        text = json.dumps(envelope, ensure_ascii=False)
+        if len(text.encode("utf-8")) > BOARD_LIMIT:
+            raise BoardTooBig(f"{len(text.encode('utf-8'))} bytes")
+        with _board_lock(folder, block_id) as ledger:
+            current = _read_json(folder / f"{block_id}.json")
+            if is_reservation(current):
+                ledger["final"] = True
+                ledger["gen"] += 1
+                _write_whole(folder / f"{block_id}.json", text)
+                return block_id
+        # Filled by another write while this one waited for the lock: this one is a normal update of that board.
+        if current is None:
+            raise NoSuchBlock(block_id)
+        envelope = dict(board) if isinstance(board, dict) else {"blocks": board}
     envelope["version"] = (version_of(current) or 1) + 1
     envelope["updated_at"] = _now()
     text = json.dumps(envelope, ensure_ascii=False)

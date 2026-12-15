@@ -45,6 +45,15 @@ config_schema:
       Turns off the mail assistant, prepared ideas and kept dashboards in this profile, since each sends this
       profile's data to its model on a schedule. Jobs made before you switch it on stop reading data. Chat and boards
       still work, and still go to the profile's model. The demo mailbox still works.
+  streaming_boards:
+    type: bool
+    default: true
+    label: Build boards as they are written
+    description: >-
+      Shows complete board pieces while show_blocks is still being written, when the tool-progress helper is
+      present and this turn's connection feeds pieces live. Turn this off for the original board display: no board
+      is drawn live and no pieces are requested. Hermes reads this setting when the plugin loads, so restart
+      Hermes after changing it.
   photo_test_tool:
     type: bool
     default: false

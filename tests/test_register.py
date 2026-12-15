@@ -112,8 +112,13 @@ def test_register_registers_exactly_the_tool_registry_in_order(monkeypatch):
     # The menu guide adds block_guide after show_blocks; the stand-in stays out until its setting is on.
     expected = [t for t in plugin._tool_specs() if t.name != "standin_photos"]
     registered = [call[1] for call in ctx.calls if call[0] == "tool"]
-    assert registered == [{"name": t.name, "toolset": t.toolset, "schema": t.schema, "handler": t.handler}
-                          for t in expected]
+    # The recording context accepts **kwargs, so the host counts as stream-capable: show_blocks opts into
+    # argument streaming and every other tool registers exactly as before. On a host without the flag the
+    # registration is the plain four keys (see _supports_argument_streaming in __init__.py).
+    assert registered == [
+        ({**{"name": t.name, "toolset": t.toolset, "schema": t.schema, "handler": t.handler},
+          **({"stream_arguments": True} if t.name == "show_blocks" else {})})
+        for t in expected]
     assert all(t.schema["name"] == t.name for t in tools.TOOLS)
 
     hooks = [(call[1], call[2]) for call in ctx.calls if call[0] == "hook"]

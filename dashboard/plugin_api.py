@@ -397,6 +397,129 @@ async def get_state(block_id: str):
     return {"state": state} if state else {}
 
 
+def _draft_problems(blocks: list) -> tuple[list | None, list[str]]:
+    """The blocks a draft may draw, checked exactly as the final show_blocks call checks them: (blocks with includes
+    resolved, []) or (None, the problems). The checkers load from the plugin package; if they cannot, nothing is drawn
+    early (the final call still draws the board)."""
+    check, shown, advanced = (_pkg_module(name) for name in ("core.check", "tools.show_blocks", "core.advanced"))
+    if check is None or shown is None or advanced is None:
+        return None, ["the block checks are not available"]
+    problems = list(check.check_blocks(blocks))
+    if not problems and advanced.widgets(blocks):
+        problems = ["widgets are drawn only by the final call"]
+    if not problems:
+        problems = shown.unknown_photos(blocks, store.known_photo_urls(store.default_root()))
+    if problems:
+        return None, problems
+    resolved = shown.resolve_includes(blocks, problems)
+    if not problems and (deep := check.too_deep(resolved)):
+        problems = [deep]
+    return (None, problems) if problems else (resolved, [])
+
+
+def _draft_settings(raw: object, block_id: str = "") -> dict:
+    """The board-level words a draft may carry (align, text_align, links, follow_ups), each read exactly as
+    show_blocks reads it: a word it would not keep is dropped, so the draft never says what the final board will not.
+
+    {"align": " Center ", "links": [...]} → {"align": "center", "links": [...]}
+    """
+    if not isinstance(raw, dict):
+        return {}
+    common = _pkg_module("blocks.common")
+    if common is None:
+        return {}
+    kept: dict = {}
+    for word, reader in (("align", lambda v: common.align_word(v)), ("text_align", lambda v: common.align_word(v))):
+        if word in raw and (value := reader(raw[word])) is not None:
+            kept[word] = value
+    links = raw.get("links")
+    if not common.link_problems(links) and isinstance(links, list):
+        # a link to nothing, or to itself, is a broken promise: show_blocks refuses the board, so no link at all
+        found = common.link_words(links) or []
+        if found and all(link["id"] != block_id and store.find_root(link["id"]) is not None for link in found):
+            kept["links"] = found
+    ups = raw.get("follow_ups")
+    if not common.follow_up_problems(ups):
+        if words := common.follow_up_words(ups):
+            kept["follow_ups"] = words
+    return kept
+
+
+@router.get("/tool-progress/status")
+async def tool_progress_status():
+    """Can this install draw boards live? {"active": bool, "streaming": bool} — the Desktop half asks once at
+    load. `streaming` is the master switch alone; `active` adds the helper-presence gate and the helper's own
+    on/off state, exactly as the reservation gate (`core.tool_progress.active`) decides it. The Desktop fill
+    listens only when `active` is true, and both Desktop doors stay quiet when `streaming` is false. Whether a
+    given turn's board actually grows live depends only on pieces arriving (a route with no tap simply draws
+    at the end from the repeated final tag) — this status never guesses per-route capability."""
+    helper = _pkg_module("core.tool_progress")
+    try:
+        if helper is None:
+            return {"active": False, "streaming": False}
+        streaming = bool(helper.streaming_enabled())
+        return {"active": bool(helper.active()), "streaming": streaming}
+    except Exception:  # noqa: BLE001 - unreadable: say no, the old behaviour
+        return {"active": False, "streaming": False}
+
+
+@router.post("/blocks/{block_id}/draft")
+async def post_draft(block_id: str, request: Request):
+    """Body {"blocks": [...]}: the pieces of a board the model is still writing, shown in place while the board is
+    `building` (reserved, not yet filled). The final show_blocks call is the one real write; this only grows what the
+    open board shows meanwhile (it re-reads every half second while building).
+
+    200 {"ok": true, "blocks": N};  unknown id → 404;  board not building (already drawn, or given up) → 409;
+    not {"blocks": [non-empty list of objects]} → 400;  a piece the block checks refuse → 422 with the problems;
+    over the board limit → 413.
+    """
+    folder = store.default_root()
+    current = store.load(block_id, folder)  # a draft only ever writes into THIS profile's own store
+    if current is None:
+        return JSONResponse(NOT_FOUND, status_code=404)
+    if not store.is_building(current):
+        return JSONResponse({"error": "board is not being built"}, status_code=409)
+    raw = await _body(request, limit=store.BOARD_LIMIT + 4096)
+    if raw is None:
+        return JSONResponse({"error": "board too big"}, status_code=413)
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    blocks = body.get("blocks") if isinstance(body, dict) else None
+    if not isinstance(blocks, list) or not blocks or not all(isinstance(item, dict) for item in blocks):
+        return JSONResponse({"error": "body must be {\"blocks\": [one or more blocks]}"}, status_code=400)
+    resolved, problems = _draft_problems(blocks)
+    if resolved is None:
+        return JSONResponse({"error": "not drawn", "problems": problems[:5]}, status_code=422)
+    call_id = body.get("call_id")
+    call_id = call_id if isinstance(call_id, str) and 0 < len(call_id) <= 200 else None
+    gen = body.get("gen")
+    gen = gen if isinstance(gen, int) and not isinstance(gen, bool) else None
+    try:
+        words = _draft_settings(body.get("settings"), block_id)
+        written = store.stream_draft(block_id, resolved, folder, settings=words, call_id=call_id, gen=gen)
+    except store.BoardTooBig:
+        return JSONResponse({"error": "board too big"}, status_code=413)
+    if not written:  # the board settled between the check above and the write, or this draft is stale / taken back
+        return JSONResponse({"error": "board is not being built"}, status_code=409)
+    return {"ok": True, "blocks": len(resolved), "gen": store.draft_gen(block_id, folder)}
+
+
+@router.delete("/blocks/{block_id}/draft")
+async def delete_draft(block_id: str, call_id: str | None = None):
+    """Take back what a draft showed (the call writing the board was abandoned): a building board shows its placeholder
+    again. 200 {"ok": true}; unknown id → 404; a board that is not building → 409 (nothing touched)."""
+    folder = store.default_root()
+    current = store.load(block_id, folder)
+    if current is None:
+        return JSONResponse(NOT_FOUND, status_code=404)
+    call_id = call_id if isinstance(call_id, str) and 0 < len(call_id) <= 200 else None
+    if not store.clear_draft(block_id, folder, call_id=call_id):
+        return JSONResponse({"error": "board is not being built"}, status_code=409)
+    return {"ok": True}
+
+
 # The most a PUT body may be. The state itself is capped at store.STATE_LIMIT (20 KB); this is the request around it.
 BODY_LIMIT = 32 * 1024
 # The saved prompts' list: 50 prompts of 2,000 characters, with room for a client that escapes every character (an

@@ -4,6 +4,7 @@
 import tokens from "./tokens.css";
 import shared from "./shared.css";
 import blockTag from "../host/blockTag.css";
+import streamingBoard from "../host/streamingBoard.css";
 import atoms from "../blocks/atoms/atoms.css";
 import source from "../blocks/source/source.css";
 import callout from "../blocks/callout/callout.css";
@@ -46,7 +47,7 @@ import dashboard from "../live/dashboard.css";
 import prompts from "../prompts/prompts.css";
 
 export const STYLE_PARTS = [
-  tokens, shared, blockTag, atoms, source, callout, kpis, cards, tasks, result, suggestions, timeline, layout, chart,
+  tokens, shared, blockTag, streamingBoard, atoms, source, callout, kpis, cards, tasks, result, suggestions, timeline, layout, chart,
   images, table, list, heatmap, flip, flow, steps, layers, progress, streak, actions, tiles, checklist, calculator,
   simulate, form, briefing, tracker, prepared, calendar, upnext, weather, widget, calendarAdd, person, quote, info,
   dashboard, prompts,

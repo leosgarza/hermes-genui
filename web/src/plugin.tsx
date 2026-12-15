@@ -6,6 +6,8 @@ import { host, TRANSCRIPT_DIRECTIVE_AREA } from "@hermes/plugin-sdk";
 import { composerActions, type SendOptions } from "./host/actions";
 import { installLinkOpener } from "./host/links";
 import { registerBlocksTag } from "./host/register";
+import { registerShowBlocksStreaming } from "./stream/hermes-adapter";
+import { registerToolProgressFill } from "./stream/tool-progress";
 import { registerLive } from "./live/register";
 import { openAndFill } from "./live/open";
 import { pageLayer } from "./host/pageLayer";
@@ -56,6 +58,10 @@ export default {
       composerActions(host?.composer, sessionId).send(text, opts);
     const fillIn = (sessionId?: string) => (text: string) => composerActions(host?.composer, sessionId).fill(text);
     registerBlocksTag(ctx, { area: TRANSCRIPT_DIRECTIVE_AREA, sendIn, fillIn });
+    // Live boards: the host-preview door (no-op without argument-stream events) and the tool-progress
+    // helper door (draft posts; no-op without the helper). Both leave the finished board exactly as today.
+    registerShowBlocksStreaming(ctx);
+    registerToolProgressFill(ctx, (path, init) => ctx.rest(path, init));
     // The plugin's pages: Today, an assembled dashboard, and each kept dashboard.
     // A tap on a page opens a chat first: a page has no message box.
     // The promise goes to the page, so a block's send can answer with what the fill acknowledged.

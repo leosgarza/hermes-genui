@@ -5,7 +5,7 @@ import math
 
 from ..blocks.chart import CHART_KINDS
 from ..blocks.common import align_word, board_address, follow_up_problems, follow_up_words, link_problems, link_words
-from ..core import advanced, drawn, store, surface
+from ..core import advanced, drawn, reserved, store, surface
 from ..core.catalog_text import describe, icons_line, spec
 from ..core.catalog_text import menu as core_menu
 from ..core.guide import GUIDE
@@ -314,6 +314,8 @@ def show_blocks(params: dict, **kwargs) -> str:
     problems = check_blocks(blocks) + follow_up_problems(params.get("follow_ups"))
     if problems:  # the check's problems come with how to write the blocks they're about
         return _not_drawn(problems, blocks)
+    if params.get("target") is None and (claimed := reserved.claimed_for(kwargs.get("session_id"))):
+        params = {**params, "target": claimed}  # the tag already in the reply points here: fill THAT board
     target = _target_address(params.get("target"), problems)
     links = _link_addresses(params.get("links"), target, problems) if params.get("links") is not None else None
     if problems:
@@ -343,7 +345,11 @@ def show_blocks(params: dict, **kwargs) -> str:
     if problems:
         return _not_drawn(problems)
     if target is not None:  # update-in-place: a new version at the SAME address, the old ones archived
+        first_draft = store.is_reservation(store.load(target, root=store.default_root()))
         block_id = store.update(target, board)
+        if first_draft:  # a reserved address getting its first board: nothing was updated, so say it as a new board
+            drawn.note(str(kwargs.get("session_id") or ""), block_id)
+            return paste_instruction(block_id)
         version = store.version_of(store.load(block_id, store.find_root(block_id)))
         drawn.note(str(kwargs.get("session_id") or ""), block_id)
         return UPDATED.format(addr=block_id, version=version) + paste_instruction(block_id)

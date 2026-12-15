@@ -41,8 +41,15 @@ import type { Block } from "../registry";
 import { BlockActions } from "./actions";
 import { useExportChrome } from "./ExportChrome";
 import { isTopLayer, popLayer, pushLayer } from "../core/overlays";
+import { peekProvisionalBoard } from "../stream/streamed-board-store";
+import { usePacedReveal } from "./pacedReveal";
 
 const ID_PATTERN = /^[0-9a-f]{8}$/;
+
+// While a board is still being written (its stored envelope says building), re-read it at this pace so finished
+// pieces appear in place; give up after the long cap so a wedged reservation cannot poll forever.
+const BUILD_POLL_MS = 500;
+const BUILD_GIVE_UP_MS = 300_000;
 
 /** A get_block answer that carries the stored envelope beside its projection (the local door does). */
 function isEnvelopeCarrying(data: unknown): data is { stored: unknown } {
@@ -72,6 +79,9 @@ function committedVersion(data: unknown, said: number | undefined, viewing: numb
 // deps and let its scan re-commit forever.
 const NO_BLOCKS: Block[] = [];
 
+/** Test hygiene only: upstream's tag keeps no module-level streaming bookkeeping between mounts. */
+export function resetHandovers(): void {}
+
 type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unknown;
   version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
   | { kind: "failed" };
@@ -91,14 +101,16 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   // The roster's address key: the board id scoped to its conversation. An address is THE CHAT's visual
   // memory — two session panes open on one page never pointer each other.
   const address = validId ? `${actions.sessionScope ?? ""}|${id}` : "";
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const provisional = validId && actions.sessionScope ? peekProvisionalBoard(actions.sessionScope, id as string) : null;
+  const [state, setState] = useState<State>(() =>
+    provisional ? { kind: "drawn", blocks: provisional.blocks, stored: null, version: null } : { kind: "loading" });
   const [viewing, setViewing] = useState<number | null>(null);  // an archived version being viewed, or null
   const [expanded, setExpanded] = useState(false);              // the drawn board moved into the full-screen dialog
   const hostRef = useRef<HTMLDivElement | null>(null);
   const expandRef = useRef<HTMLButtonElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
   // The tree this live view MOUNTED last: what the next replacement tree is carried against.
-  const drawn = useRef<Block[] | null>(null);
+  const drawn = useRef<Block[] | null>(provisional?.blocks ?? null);
   // The chrome's anchor: the tag wraps the board (never inside .hb-blocks) so corners and the menu pair with it.
   const tagRef = useRef<HTMLDivElement | null>(null);
   const previousId = useRef(id);
@@ -116,13 +128,15 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   const [live, setLive] = useState<{ version?: number; updatedAt?: string; links?: BoardLink[] }>({});
   if (previousId.current !== id) {
     previousId.current = id;
-    setState({ kind: "loading" });
+    setState(provisional
+      ? { kind: "drawn", blocks: provisional.blocks, stored: null, version: null }
+      : { kind: "loading" });
     setViewing(null);
     setExpanded(false);
     setRole("unknown");
     setRefresh(0);
     setLive({});
-    drawn.current = null;
+    drawn.current = provisional?.blocks ?? null;
   }
 
 
@@ -235,6 +249,25 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     // actions.rest is left out of the deps on purpose: it is a per-render closure over the same door.
   }, [address, id, validId, role, refresh, viewing]);
 
+  // Live build: while the stored board says it is still being built, re-read it at a gentle pace so each
+  // finished piece lands in place (the draft door wrote it under the board lock). Ends the moment the board
+  // settles; a long cap stops a wedged reservation polling forever. No building board: no timer, no change.
+  const buildingSince = useRef(0);
+  const isBuilding = state.kind === "drawn" && (state.stored as { building?: unknown } | null)?.building === true;
+  if (isBuilding && buildingSince.current === 0) buildingSince.current = Date.now();
+  if (!isBuilding) buildingSince.current = 0;
+  useEffect(() => {
+    if (!isBuilding || role !== "home" || !validId) return;
+    const timer = window.setTimeout(() => {
+      if (Date.now() - buildingSince.current > BUILD_GIVE_UP_MS) {
+        setState({ kind: "failed" });
+        return;
+      }
+      setRefresh((r) => r + 1);
+    }, BUILD_POLL_MS);
+    return () => window.clearTimeout(timer);
+  }, [isBuilding, role, validId, state]);
+
   const close = () => {
     setExpanded(false);
     expandRef.current?.focus();  // the dialog hands focus back to the control it opened from
@@ -287,6 +320,12 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     getHost: () => tagRef.current,
   });
 
+  const pacedBlocks = state.kind === "drawn" ? state.blocks : provisional?.blocks;
+  const pacedId = usePacedReveal(pacedBlocks, (() => {
+    try { return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches; }
+    catch { return false; }
+  })(), streaming);
+
   if (!validId && !streaming) return null;
   if (role === "unknown") return <Note text="drawing…" pulse />;
   if (role === "pointer") return <LivePointer id={id as string} address={address} />;
@@ -294,7 +333,7 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   if (state.kind === "failed") return null;
   return (
     <BlockActions.Provider value={{ ...actions, blockId: id }}>
-      <div className="hb-tag" ref={tagRef} {...chrome.bind}>
+      <div className="hb-tag" ref={tagRef} data-hb-pr={pacedId} {...chrome.bind}>
         <button ref={expandRef} type="button" className="hb-expand" aria-label="Expand board" aria-haspopup="dialog"
           onClick={() => setExpanded(true)}>
           <IconExpand />

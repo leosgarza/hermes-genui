@@ -5,9 +5,10 @@ hooks and the prompt section are in hooks/; the recipes in recipes/ become read-
 The plugin's name is read once from plugin.yaml (core/manifest.py).
 """
 
+import inspect
 from dataclasses import replace
 
-from .core import advanced, recipes
+from .core import advanced, recipes, tool_progress
 from .core.guide import GUIDE
 from .core.manifest import NAME
 from .hooks.prompt_section import MAX_CHARS, drawing_rule
@@ -33,18 +34,38 @@ def _tool_specs():
     )
 
 
+def _supports_argument_streaming(ctx):
+    """Do not break older Hermes hosts; they can load the plugin without the optional stream flag."""
+    register_tool = getattr(ctx, "register_tool", None)
+    if not callable(register_tool):
+        return False
+    try:
+        parameters = inspect.signature(register_tool).parameters
+    except (TypeError, ValueError):
+        return False
+    return "stream_arguments" in parameters or any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in parameters.values()
+    )
+
+
 def register(ctx):
     get_config = getattr(ctx, "get_config", None)
     if callable(get_config):
         assistant.set_config_reader(get_config)
         advanced.configure(get_config)
     standin_on = bool(get_config("photo_test_tool", False)) if callable(get_config) else False
+    tool_progress.configure(get_config)  # reads both `tool_progress` and the `streaming_boards` master switch
+    tool_progress.start_lead_in()  # the helper writes the board's tag at the start of the reply (no helper: nothing)
+    streaming_boards = tool_progress.streaming_enabled() and _supports_argument_streaming(ctx)
     # The stand-in walks the whole path (tool, hook, board) only while its setting is on.
     tool_photos.record_standin(standin_on)
     for tool in _tool_specs():
         if tool.name == "standin_photos" and not standin_on:
             continue
-        ctx.register_tool(name=tool.name, toolset=tool.toolset, schema=tool.schema, handler=tool.handler)
+        registration = {"name": tool.name, "toolset": tool.toolset, "schema": tool.schema, "handler": tool.handler}
+        if tool.name == "show_blocks" and streaming_boards:
+            registration["stream_arguments"] = True
+        ctx.register_tool(**registration)
     # Recipes are saved through Hermes's own skill_manage, so its write approval and guards apply.
     set_skill_writer(lambda name, content: ctx.dispatch_tool(
         "skill_manage", {"action": "create", "name": name, "content": content, "category": CATEGORY}))

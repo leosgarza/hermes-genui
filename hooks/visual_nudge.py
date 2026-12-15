@@ -6,7 +6,7 @@ request, this reminder outweighs that general advice and keeps the answer in blo
 
 import re
 
-from ..core import drawn, surface
+from ..core import drawn, reserved, store, surface, tool_progress
 from ..core.guide import GUIDE
 
 # Surfaces that draw blocks: the Desktop app's local chat. Telegram, the CLI and the rest show tags as text.
@@ -73,8 +73,10 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
     ("make me a budget dashboard", "local") → REMINDER;  ("capital of Peru?", "local") → None;
     ("make me a dashboard", "telegram") → None;  ("put NVDA on my Today page", "local") → KEEP_REMINDER
     """
-    surface.note_platform(str(kwargs.get("session_id") or ""), platform)  # so tools know this session's surface
-    drawn.forget(str(kwargs.get("session_id") or ""))  # a new message: last turn's boards are settled
+    session_id = str(kwargs.get("session_id") or "")
+    surface.note_platform(session_id, platform)  # so tools know this session's surface
+    drawn.forget(session_id)  # a new message: last turn's boards are settled
+    reserved.settle(session_id)  # ...and a board reserved for it that nobody filled stops drawing
     if platform not in DRAWING_PLATFORMS:
         return None
     text = _text_of(user_message)
@@ -84,4 +86,32 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
         return KEEP_REMINDER
     if not VISUAL.search(text):
         return None
-    return MENU_REMINDER if GUIDE == "menu" else REMINDER
+    reminder = MENU_REMINDER if GUIDE == "menu" else REMINDER
+    return _with_address(reminder, session_id) if tool_progress.active(session_id) else reminder
+
+
+def _with_address(reminder: str, session_id: str) -> str:
+    """The reminder plus the board's address, reserved now so the tag can come first and the board can build up
+    while the model writes it. No store to reserve in: the plain reminder, the board is drawn the old way.
+
+    (REMINDER, "s1") → REMINDER + ' Your board address for this reply is 7f3a09bc. …'
+    """
+    try:
+        address = store.reserve()
+    except Exception:  # noqa: BLE001 - no store yet, or a full disk: draw the old way
+        return reminder
+    reserved.note(session_id, address)
+    if tool_progress.ensure_registered():  # also catches a helper that loaded after startup
+        # The helper may put the tag at the start of the reply when the board call begins (only on routes whose
+        # tap attached — the consumer never guesses which those are). Either way the model must repeat the tag
+        # in its final reply: that repeat is what draws the board on every route, live-fed or not.
+        return reminder[:-1] + (
+            f' Your board address for this reply is {address}. Call show_blocks with target "{address}" (its tag '
+            f'::blocks{{id="{address}"}} may be placed for you just before the call; do not write it before the call); '
+            f'repeat the tag in your final reply.]'
+        )
+    return reminder[:-1] + (
+        f' Your board address for this reply is {address}. When you are ready to draw, start that same message with '
+        f'::blocks{{id="{address}"}} and call show_blocks in it with target "{address}"; repeat the tag in your '
+        f'final reply.]'
+    )
