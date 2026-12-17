@@ -16,7 +16,7 @@ from ..blocks.calculator import arithmetic
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
 from ..core.check import child_lists
-from ..core import drawn, store
+from ..core import drawn, store, surface
 
 __all__ = ["CONTAINERS", "RENDERERS", "arithmetic", "blocks_as_text", "replace_tags", "text_only"]
 
@@ -162,7 +162,8 @@ def replace_tags(text: str, load=store.load) -> str:
 
 
 def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | None:
-    """The transform_llm_output hook: on platforms that can't draw blocks, the reply with its tags as text.
+    """The transform_llm_output hook: on platforms that can't draw blocks, and for a message sent from a Hermes phone
+    app, the reply with its tags as text.
 
     On Hermes Desktop ("local", "desktop") it only puts back a lost tag (see _with_lost_tag) and gives each tag its own
     paragraph (see _own_paragraphs). None (leave the reply as it is) for a reply with no tag, or if anything goes
@@ -171,7 +172,8 @@ def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | No
     session_drawn = drawn.take_marked(str(kwargs.get("session_id") or ""))
     if not isinstance(response_text, str):
         return None
-    if str(platform or "").strip().lower() in DRAWS_BLOCKS:
+    # A Hermes phone app's message gets text like Telegram, though its session says "desktop" (#4).
+    if str(platform or "").strip().lower() in DRAWS_BLOCKS and not surface.phone_turn():
         try:
             reply = _with_lost_tag(response_text, session_drawn) or response_text
             spaced = _own_paragraphs(reply)

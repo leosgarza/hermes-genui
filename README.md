@@ -122,7 +122,8 @@ In the Webapp this switch is per browser: see [the note below](#-using-the-webap
 | **Webapp in Safari on a Mac** | ✅ | Not tested yet | The same switch on Hermes v0.23.3 or newer. On older Hermes, use the [workaround](#safari-on-a-mac). |
 | **Webapp in Firefox** | Not tested yet | Not tested yet | Same switch as other browsers. |
 | **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead**: it runs in any browser, phones included. |
-| **Phone apps built on the dashboard** (Conduit on iOS, the Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
+| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; Android not tested yet) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
+| **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
 | **Telegram, the CLI, other apps that use Hermes as a backend** | 📝 text and Markdown tables | ❌ | Nothing to do: the plugin sees the chat can't draw and has the model write text. |
 
 The personal assistant's checks and dashboard refreshes run on the machine that runs Hermes, whichever app you look
@@ -193,8 +194,11 @@ Sidebar pages belong to a profile: after switching profiles, the rows for that p
 > - **iPhone and iPad** need Hermes v0.23.3 or newer. On older Hermes every browser there (they all run on Safari's
 >   engine) fails with *"workspace failed to render: Can't find variable: requestIdleCallback"*
 >   ([hermes-agent#148538](https://github.com/NousResearch/hermes-agent/issues/148538)); update Hermes to fix it.
-> - **Phone apps built on the Hermes dashboard** (Conduit on iOS, the Android apps) can't draw blocks and show a raw
->   `::blocks` line instead ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Use the Webapp there.
+> - **The Hermes app** by Nous Research can't draw blocks: since 0.4.1 it gets answers as text and Markdown tables,
+>   like Telegram. Use the Webapp there for boards.
+> - **Other phone apps built on the Hermes dashboard** (Conduit on iOS, community Android apps) can't draw blocks and
+>   show a raw `::blocks` line instead ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Use the Webapp
+>   there.
 > - Telegram and other chat apps still get every answer as text.
 
 ### Hermes on one machine, Desktop on another
@@ -480,7 +484,7 @@ Found a security issue? Please see [SECURITY.md](SECURITY.md).
 | Hermes Desktop flickers, or an open page closes by itself after a few seconds | A Hermes bug when the plugin is installed in two or more profiles but not in the default one: Desktop and the gateway each copy the plugin's drawing half from a different profile, so it is replaced and reloaded every few seconds. Install the plugin in the default profile too (`hermes plugins install sagarmainkar/hermes-genui --enable`), then reload Desktop. |
 | A board arrives as text | You're outside Hermes Desktop and the Webapp (Telegram, the CLI), which is by design. In Desktop, check the plugin's **Desktop** switch. |
 | "workspace failed to render: Can't find variable: requestIdleCallback" | A Hermes bug ([hermes-agent#148538](https://github.com/NousResearch/hermes-agent/issues/148538)) in Safari and in every browser on iPhone and iPad, fixed in Hermes v0.23.3. Update Hermes. On a Mac you can also use the [Safari workaround](#safari-on-a-mac). |
-| A literal `::blocks{id="…"}` line, in the Hermes dashboard or a phone app built on it | The dashboard draws nothing and reports itself as `local`, like Desktop, so the Markdown fallback is skipped too. Open the chat in the Webapp (on a phone too) or Hermes Desktop, or ask for a Markdown table. |
+| A literal `::blocks{id="…"}` line, in the Hermes dashboard or a phone app built on it (the Hermes app by Nous Research on 0.4.0) | The dashboard draws nothing and reports itself as `local`, like Desktop, so the Markdown fallback is skipped too. Open the chat in the Webapp (on a phone too) or Hermes Desktop, or ask for a Markdown table. In the Hermes app, update the plugin to 0.4.1. |
 | Red "Unnamed call" rows, or `tool_call 'calls' is not valid JSON` | Tool search is on. Run `hermes config set tools.tool_search.enabled off` (add `-p <profile>`), then start a new chat. |
 | The model built an HTML widget instead | Start a new chat, or ask "draw it with blocks". Tool search being on can also cause this; see Install. |
 | Few or slow photos | Add a photo key above. A source that fails is skipped automatically and retried after 10 minutes. |

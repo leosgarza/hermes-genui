@@ -850,3 +850,12 @@ def test_a_limit_too_small_for_the_note_never_overspends_it():
     packed = tf.blocks_as_text([{"type": "text", "text": "ab"}, {"type": "text", "text": "cd"}], limit=5)
     assert packed == "ab"  # whole costs 6 > 5; one piece fits (2 + 2 ≤ 5), the pair costs 8 — no note ever
     assert len(packed) <= 5
+
+
+@pytest.mark.parametrize("platform", ["local", "desktop"])
+def test_text_only_swaps_tags_for_a_phone_app_in_a_desktop_session(stored, platform, monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_turn", lambda client=None: True)
+    reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
+        "Plan:\n**Kyoto**\n\nDays: 3"
+    )
