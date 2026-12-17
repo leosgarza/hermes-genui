@@ -61,3 +61,12 @@ def test_personal_dashboard_asks_get_the_assistant_reminder():
         assert nudge.visual_nudge(ask, "local") == nudge.ASSISTANT_REMINDER, ask
     assert "personal-assistant" in nudge.ASSISTANT_REMINDER
     assert nudge.visual_nudge("create my personal dashboard", "telegram") is None
+
+
+def test_a_phone_apps_message_gets_the_markdown_reminder(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "phone_turn", lambda client=None: True)
+    for ask in ["make a dashboard", "what's the capital of Peru?", "put NVDA on my Today page"]:
+        context = nudge.visual_nudge(user_message=ask, platform="desktop")
+        assert context == nudge.PHONE_REMINDER, ask
+        assert "Markdown" in context and "show_blocks" in context
+    assert nudge.visual_nudge(user_message="make a dashboard", platform="telegram") is None

@@ -97,3 +97,37 @@ def test_the_session_list_stays_small():
     for i in range(surface.MAX_SESSIONS + 50):
         surface.note_platform(f"bulk-{i}", "cli")
     assert len(surface._seen) <= surface.MAX_SESSIONS
+
+
+# --- the Hermes phone apps (#4): a Desktop-labelled session, a "mobile" client on the turn ---------------------------
+
+IPHONE = {"kind": "mobile", "name": "hermes-mobile-ios", "version": "1.0.0"}  # as the iPhone app announced itself
+
+
+@pytest.mark.parametrize(("client", "phone"), [
+    (IPHONE, True),
+    ({"kind": "Mobile", "name": "hermes-mobile-android"}, True),
+    ({"kind": "desktop", "name": "hermes-desktop"}, False),
+    ({"kind": "webapp", "name": "hermes-webapp"}, False),
+    ({"name": "some-client"}, False),  # a client that names no kind keeps drawing, as before
+    ({}, False),
+    (None, False),
+])
+def test_phone_turn(client, phone):
+    assert surface.phone_turn(lambda: client) is phone
+
+
+def test_phone_turn_is_false_when_hermes_cant_say():
+    def broken():
+        raise RuntimeError("no turn")
+    assert surface.phone_turn(broken) is False
+    assert surface.phone_turn() is False  # outside Hermes: no turn client to read
+
+
+def test_a_phone_turn_cant_draw_even_in_a_desktop_session():
+    desktop = env(HERMES_SESSION_PLATFORM="desktop", HERMES_SESSION_SOURCE="gui")
+    assert surface.can_draw(desktop, client=lambda: IPHONE) is False
+    assert surface.can_draw(desktop, client=lambda: {"kind": "desktop"}) is True
+    surface.note_platform("phone-session", "desktop")
+    assert surface.can_draw(session_id="phone-session", client=lambda: IPHONE) is False
+    assert surface.can_draw(session_id="phone-session", client=lambda: {}) is True

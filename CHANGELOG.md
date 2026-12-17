@@ -61,6 +61,15 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - **The sample mailbox's second act arrives all at once.** Its mail used to trickle in over 12 seconds, so the check
   you run straight after missed the late fee, the promo and your reply to Mom until the next check, half an hour on.
 
+## 0.4.1 — readable answers in the Hermes app
+
+- **The Hermes app for iPhone and Android gets text instead of a raw `::blocks` line** (#4). The app's chats look
+  like Desktop's to the plugin, so it drew boards the app can't show. The app labels each message as sent from a
+  phone app; the plugin now reads that label and treats the message like Telegram's: the model writes Markdown
+  (tables for comparisons), and a board in the reply arrives as its text version. Desktop, the Webapp and other clients draw as before. For boards on a
+  phone, open the Webapp in the phone's browser.
+- **The Unsplash setting says which key to paste**: the Access Key, not the Secret Key (#123).
+
 ## 0.4.0 — boards you keep working on
 
 The biggest release so far, and most of it was built by contributors. Thank you, all of you (see the end).

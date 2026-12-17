@@ -2,6 +2,7 @@
 
 Hermes tells a tool only its session id. The plugin's pre_llm_call hook (hooks/visual_nudge.py) is told the session's
 platform each turn and notes it here, so tools can look it up. Without a note, Hermes's session variables are consulted.
+A turn sent from the Hermes phone apps never draws, whatever its session's platform says (see phone_turn).
 """
 
 import os
@@ -10,6 +11,9 @@ from collections.abc import Callable
 # Surfaces that draw blocks: the Desktop app's local chat.
 DRAWING = frozenset({"local", "desktop"})
 MAX_SESSIONS = 500
+# Client kinds that can't draw blocks. The Hermes phone apps run sessions labelled like Desktop's ("desktop", "gui")
+# but announce themselves on each turn as kind "mobile" (#4).
+TEXT_CLIENTS = frozenset({"mobile"})
 
 _seen: dict[str, str] = {}
 
@@ -37,12 +41,38 @@ def _session_env(name: str) -> str:
         return os.environ.get(name, "")
 
 
-def can_draw(getenv: Callable[[str], str] | None = None, session_id: str = "") -> bool:
+def _turn_client() -> dict:
+    """The client that sent this turn, as it announced itself to Hermes; {} outside Hermes or when it said nothing."""
+    try:
+        from hermes_cli.plugin_session import turn_client  # only importable inside Hermes; older Hermes lacks it
+
+        client = turn_client()
+    except Exception:
+        return {}
+    return client if isinstance(client, dict) else {}
+
+
+def phone_turn(client: Callable[[], dict] | None = None) -> bool:
+    """Whether this turn was sent from a client that can't draw blocks, such as the Hermes phone apps.
+
+    {"kind": "mobile", "name": "hermes-mobile-ios"} → True;  {"kind": "desktop"} → False;  {} → False
+    """
+    try:
+        found = (client or _turn_client)() or {}
+    except Exception:
+        return False
+    return isinstance(found, dict) and str(found.get("kind") or "").strip().lower() in TEXT_CLIENTS
+
+
+def can_draw(getenv: Callable[[str], str] | None = None, session_id: str = "",
+             client: Callable[[], dict] | None = None) -> bool:
     """Whether this turn's surface draws blocks. An unknown surface keeps drawing (the behaviour before this check).
 
-    noted "cli" → False;  noted "local" → True;  else platform "telegram" → False;  source "desktop" → True;
-    nothing known → True
+    sent from a phone app → False;  noted "cli" → False;  noted "local" → True;  else platform "telegram" → False;
+    source "desktop" → True;  nothing known → True
     """
+    if phone_turn(client):
+        return False
     if session_id in _seen:
         return _seen[session_id] in DRAWING
     get = getenv or _session_env

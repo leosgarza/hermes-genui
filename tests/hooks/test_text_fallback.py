@@ -1010,3 +1010,12 @@ def test_a_two_column_table_with_column_names_is_read_as_the_table():
     info = [{"type": "table", "columns": ["Phone", "Price"], "rows": [["Pixel", "₹44"]]}]
     out = render({"type": "list", "items": [{"title": "A", "info": info}]})
     assert out == "- A\n  - Phone · Price; Pixel · ₹44"
+
+
+@pytest.mark.parametrize("platform", ["local", "desktop"])
+def test_text_only_swaps_tags_for_a_phone_app_in_a_desktop_session(stored, platform, monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_turn", lambda client=None: True)
+    reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
+        "Plan:\n**Kyoto**\n\nDays: 3"
+    )

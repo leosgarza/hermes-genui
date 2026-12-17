@@ -51,6 +51,12 @@ REMINDER = (
     "use ::preview widgets.]"
 )
 
+# A Desktop-labelled session whose message came from a Hermes phone app, which shows tags as text (#4).
+PHONE_REMINDER = (
+    "[This message came from the Hermes phone app, which can't draw boards. Answer in Markdown instead (a table works "
+    "well for comparisons): don't call show_blocks and don't write ::blocks tags.]"
+)
+
 # With the menu guide (#42), the reminder also asks for the blocks' fields first.
 MENU_REMINDER = REMINDER[:-1] + " Get each block's fields with block_guide first, then call show_blocks once.]"
 
@@ -71,12 +77,15 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
     """The reminder when a Desktop message asks for something visual, else None.
 
     ("make me a budget dashboard", "local") → REMINDER;  ("capital of Peru?", "local") → None;
-    ("make me a dashboard", "telegram") → None;  ("put NVDA on my Today page", "local") → KEEP_REMINDER
+    ("make me a dashboard", "telegram") → None;  ("put NVDA on my Today page", "local") → KEEP_REMINDER;
+    anything, "local", sent from a phone app → PHONE_REMINDER
     """
     surface.note_platform(str(kwargs.get("session_id") or ""), platform)  # so tools know this session's surface
     drawn.forget(str(kwargs.get("session_id") or ""))  # a new message: last turn's boards are settled
     if platform not in DRAWING_PLATFORMS:
         return None
+    if surface.phone_turn():  # the session draws, but this message came from a phone app that can't
+        return PHONE_REMINDER
     text = _text_of(user_message)
     if ASSISTANT.search(text):
         return ASSISTANT_REMINDER
