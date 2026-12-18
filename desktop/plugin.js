@@ -68,7 +68,8 @@ function firstText(values, max = 120) {
 }
 function cutAtWord(text, max) {
   if (text.length <= max) return text;
-  const room = text.slice(0, max - 1);
+  let room = text.slice(0, max - 1);
+  if (/[\uD800-\uDBFF]$/.test(room)) room = room.slice(0, -1);
   const lastSpace = room.search(/\s\S*$/);
   const cut2 = lastSpace > max / 2 ? room.slice(0, lastSpace) : room;
   return `${cut2.replace(/[\s,;:.–—-]+$/, "")}\u2026`;
@@ -8204,6 +8205,7 @@ function readSource(raw, here) {
 // src/blocks/table/read.ts
 var MAX_COLUMNS = 8;
 var MAX_ROWS = 30;
+var CELL_MAX = 500;
 var KINDS2 = ["text", "number", "currency", "percent", "date", "badge", "link", "bar", "sources"];
 var OPS2 = ["sum", "avg", "min", "max", "count"];
 var TONES = ["accent", "good", "warn", "neutral"];
@@ -8258,7 +8260,7 @@ function readStructuredColumns(raw, here) {
 function readStructuredCell(raw, column) {
   if (isObject2(raw)) {
     const value = num(raw.value ?? raw.number);
-    const text2 = firstText([raw.text, raw.label, raw.value], 120) ?? "";
+    const text2 = firstWords([raw.text, raw.label, raw.value], CELL_MAX) ?? "";
     const cell = { text: text2 };
     if (value !== null) cell.value = value;
     const url = safeUrl2(raw.url ?? raw.href);
@@ -8269,10 +8271,11 @@ function readStructuredCell(raw, column) {
   }
   if (column.kind === "sources") return null;
   if (typeof raw === "number") return { text: String(raw), value: raw };
-  const text = plain(raw, 120);
+  const whole2 = plain(raw, Infinity);
+  const text = whole2 && cutAtWord(whole2, CELL_MAX);
   if (!text) return null;
   if (column.kind === "number" || column.kind === "currency" || column.kind === "percent" || column.kind === "bar") {
-    const n = Number(text.replace(/,/g, ""));
+    const n = Number(whole2.replace(/,/g, ""));
     return isFinite(n) ? { text, value: n } : null;
   }
   return { text };
@@ -8412,7 +8415,8 @@ function cellText(v) {
   if (v === null) return "\u2013";
   if (v === true) return "Yes";
   if (v === false) return "No";
-  return textOrNumber(v, 120) ?? "";
+  const text = textOrNumber(v, Infinity);
+  return text === void 0 ? "" : cutAtWord(text, CELL_MAX);
 }
 function readHighlight(v, columns, rows, here) {
   if (v === void 0 || v === null) return void 0;
@@ -8438,9 +8442,10 @@ function readHighlight(v, columns, rows, here) {
   return found;
 }
 function highlightByName(name, columns, rows) {
-  const wanted = str(name)?.toLowerCase();
-  const row = rows.findIndex((r) => r[0].toLowerCase() === wanted);
+  const cell = cellText(name).toLowerCase();
+  const row = cell ? rows.findIndex((r) => r[0].toLowerCase() === cell) : -1;
   if (row >= 0) return { row };
+  const wanted = str(name)?.toLowerCase();
   const column = columns.findIndex((c) => c.toLowerCase() === wanted);
   if (column >= 0) return { column };
   return void 0;

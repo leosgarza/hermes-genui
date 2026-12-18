@@ -55,7 +55,8 @@ export function firstText(values: unknown[], max = 120): string | undefined {
  */
 export function cutAtWord(text: string, max: number): string {
   if (text.length <= max) return text;
-  const room = text.slice(0, max - 1);   // one character left for the "…"
+  let room = text.slice(0, max - 1);   // one character left for the "…"
+  if (/[\uD800-\uDBFF]$/.test(room)) room = room.slice(0, -1);   // never keep half an emoji
   const lastSpace = room.search(/\s\S*$/);
   const cut = lastSpace > max / 2 ? room.slice(0, lastSpace) : room;
   return `${cut.replace(/[\s,;:.–—-]+$/, "")}…`;

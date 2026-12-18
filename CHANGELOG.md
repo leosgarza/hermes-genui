@@ -45,6 +45,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   its smaller tool size (a table bigger than its heading at 150%) and flatten a block's own paragraph and tag sizes.
 - **The send note and tables in row details keep their sizes too.** The note a tap leaves under a board took the
   reply's paragraph size and spacing, and a plain table opened in a table row's details drew a little smaller.
+- **Long table cells show in full** (#143). A cell used to stop at 120 characters, often mid-word and with no sign that
+  text was missing. It now keeps up to 500 characters and wraps; anything longer is cut between words and ends in "…".
 
 ### On a phone
 

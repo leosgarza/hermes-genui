@@ -16,6 +16,10 @@ describe("cutAtWord", () => {
     expect(cutAtWord("Rome, Paris, London and Berlin", 14)).toBe("Rome, Paris…");
     expect(cutAtWord("Delhi – Agra – Jaipur", 9)).toBe("Delhi…");
   });
+  it("never splits an emoji in half at the cut", () => {
+    const cut = cutAtWord("a".repeat(498) + "\u{1F600}z", 500);
+    expect(cut).toBe("a".repeat(498) + "…");
+  });
   it("cuts inside a word only when one long word fills most of the room", () => {
     expect(cutAtWord("See https://example.org/a/very/long/path", 20)).toBe("See https://example…");
   });
