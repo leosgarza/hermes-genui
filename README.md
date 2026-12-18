@@ -116,14 +116,14 @@ In the Webapp this switch is per browser: see [the note below](#-using-the-webap
 | Where you chat | Boards in chat | Today and sidebar pages | To turn it on |
 |---|:---:|:---:|---|
 | **Hermes Desktop** (the app) | ✅ | ✅ | Switch **Desktop** on once, in step 2 above. |
-| **Hermes Webapp** (`hermes webapp`) in Chrome, Edge and other Chromium browsers | ✅ | ✅ | Switch **Desktop** on in **each browser, at each address**. See the note below. |
-| **Webapp on iPhone or iPad** (Hermes v0.23.3 or newer) | ✅ tested in Safari and Chrome | Not tested yet | The same switch, in each browser on the phone. See [Phones and tablets](#phones-and-tablets). |
-| **Webapp on an Android phone** | ✅ (reported by a user) | Not tested yet | The same switch, in each browser on the phone. |
-| **Webapp in Safari on a Mac** | ✅ | Not tested yet | The same switch on Hermes v0.23.3 or newer. On older Hermes, use the [workaround](#safari-on-a-mac). |
-| **Webapp in Firefox** | Not tested yet | Not tested yet | Same switch as other browsers. |
-| **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead**: it runs in any browser, phones included. |
-| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; Android not tested yet) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
-| **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
+| **Hermes Webapp** (`hermes webapp`) in Chrome, Edge and other Chromium browsers | ✅ renders; a turn announced as webapp is answered in text by policy | ✅ | Switch **Desktop** on in **each browser, at each address**. See the note below. |
+| **Webapp on iPhone or iPad** (Hermes v0.23.3 or newer) | ✅ renders in Safari and Chrome; a webapp-announced turn is answered in text by policy | Not tested yet | The same switch, in each browser on the phone. See [Phones and tablets](#phones-and-tablets). |
+| **Webapp on an Android phone** | ✅ renders (reported by a user); a webapp-announced turn is answered in text by policy | Not tested yet | The same switch, in each browser on the phone. |
+| **Webapp in Safari on a Mac** | ✅ renders; a webapp-announced turn is answered in text by policy | Not tested yet | The same switch on Hermes v0.23.3 or newer. On older Hermes, use the [workaround](#safari-on-a-mac). |
+| **Webapp in Firefox** | Not tested yet (renders; a webapp-announced turn is answered in text by policy) | Not tested yet | Same switch as other browsers. |
+| **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead** when the turn isn't announced webapp; a webapp-announced chat is answered in text by this proposal. |
+| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; Android not tested yet) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, use the Webapp in the phone's browser when the turn isn't announced webapp; a webapp-announced chat is answered in text by this proposal. |
+| **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Use the Webapp in the phone's browser when the turn isn't announced webapp; a webapp-announced chat is answered in text by this proposal. |
 | **Telegram, the CLI, other apps that use Hermes as a backend** | 📝 text and Markdown tables | ❌ | Nothing to do: the plugin sees the chat can't draw and has the model write text. |
 
 > **About Webapp turns under this proposal.** The Webapp can draw boards in a browser that renders them.
@@ -202,14 +202,16 @@ Sidebar pages belong to a profile: after switching profiles, the rows for that p
 >   engine) fails with *"workspace failed to render: Can't find variable: requestIdleCallback"*
 >   ([hermes-agent#148538](https://github.com/NousResearch/hermes-agent/issues/148538)); update Hermes to fix it.
 > - **The Hermes app** by Nous Research can't draw blocks: since 0.4.1 it gets answers as text and Markdown tables,
->   like Telegram. Use the Webapp there for boards.
+>   like Telegram. For a board, use the Webapp there when the turn isn't announced webapp; a webapp-announced
+>   chat is answered in text by this proposal.
 > - **Other phone apps built on the Hermes dashboard** (Conduit on iOS, community Android apps) can't draw blocks and
 >   show a raw `::blocks` line instead ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Use the Webapp
->   there.
+>   there when the turn isn't announced webapp; a webapp-announced chat is answered in text by this proposal.
 > - **Webapp on a phone browser:** the Webapp can draw there, but this change answers every webapp turn in
 >   text, phone or desktop, so a phone webapp turn would come as words rather than a board. That is the proposal's
->   policy, not a rendering failure; use the Webapp when the turn sends the desktop kind or no kind, or when the
->   Webapp itself isn't rendering.
+>   policy, not a rendering failure. For a board, the turn must not be announced webapp (desktop kind or no kind);
+>   if the Webapp itself isn't rendering, fix that separately — the plugin switch or the Hermes bug above —
+>   because opening the same Webapp won't change the announced kind.
 > - Telegram and other chat apps still get every answer as text.
 
 ### Hermes on one machine, Desktop on another
@@ -421,7 +423,9 @@ flowchart LR
   Markdown.
 - **This change also answers every webapp turn in text, on any device** (phone or desktop browser), as a
   deliberate policy choice. It is separate from whether the Webapp can draw: a desktop Webapp with working
-  rendering would still get text on such a turn. Clients that send no kind keep drawing.
+  rendering would still get text on such a turn. Clients that send no kind keep the existing
+  platform-dependent behavior — Desktop draws, while text platforms such as Telegram still get text — and
+  the Webapp is covered by this policy when it announces itself as webapp, whatever the device or browser.
 - **One surface falls through both paths:** the Hermes **dashboard** (`hermes dashboard`) is served as a *local*
   session, so it reports `local`, the same value Hermes Desktop reports. The drawing rule therefore still applies,
   `show_blocks` is still offered and the text fallback is skipped, yet that surface has no block renderer, so the

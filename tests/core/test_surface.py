@@ -110,7 +110,7 @@ IPHONE = {"kind": "mobile", "name": "hermes-mobile-ios", "version": "1.0.0"}  # 
     ({"kind": "desktop", "name": "hermes-desktop"}, False),
     # The follow-up adds the web app (any device/browser width) to the same text set (#4's mobile kind).
     ({"kind": "webapp", "name": "hermes-webapp"}, True),
-    ({"name": "some-client"}, False),  # a client that names no kind keeps drawing, as before
+    ({"name": "some-client"}, False),  # a client that names no kind leaves the decision to the platform, as before
     ({}, False),
     (None, False),
 ])

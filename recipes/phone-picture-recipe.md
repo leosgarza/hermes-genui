@@ -1,7 +1,8 @@
 # Phone picture recipe
 
-A short, readable form for a chat turn that cannot draw boards: the Hermes phone app, or a web app in a
-phone or desktop browser. Use it when a picture helps the user understand the same facts a board would
+A short, readable form for a chat turn answered in text: the Hermes phone app, which can't draw boards,
+or a web app in a phone or desktop browser under this proposal's text policy, which chooses text even
+where the Webapp can draw. Use it when a picture helps the user understand the same facts a board would
 show. It is guidance for the assistant; the plugin does not generate or deliver the picture itself.
 
 ## Shape
