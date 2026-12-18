@@ -1019,3 +1019,37 @@ def test_text_only_swaps_tags_for_a_phone_app_in_a_desktop_session(stored, platf
     assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
         "Plan:\n**Kyoto**\n\nDays: 3"
     )
+
+
+@pytest.mark.parametrize("platform", ["local", "desktop"])
+def test_text_only_swaps_tags_for_a_webapp_client(stored, platform, monkeypatch):
+    # The live client read (no monkeypatched phone_turn) decides: webapp is in the text set.
+    monkeypatch.setattr(tf.surface, "_turn_client", lambda: {"kind": "webapp"})
+    reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
+        "Plan:\n**Kyoto**\n\nDays: 3"
+    )
+
+
+@pytest.mark.parametrize("platform", ["local", "desktop"])
+def test_text_only_swaps_tags_for_a_mobile_client(stored, platform, monkeypatch):
+    # Sagar's mobile path, through the live client read rather than a patched phone_turn.
+    monkeypatch.setattr(tf.surface, "_turn_client", lambda: {"kind": "mobile"})
+    reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
+        "Plan:\n**Kyoto**\n\nDays: 3"
+    )
+
+
+def test_text_only_fails_soft_on_a_getter_error_and_uses_the_platform(stored, monkeypatch):
+    def broken():
+        raise RuntimeError("no turn client")
+    monkeypatch.setattr(tf.surface, "_turn_client", broken)
+    desktop_reply = f'Plan:\n\n::blocks{{id="{stored}"}}'
+    telegram_reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    # No usable client is not a phone: the platform decides, so a Desktop turn keeps the tag (draw).
+    assert tf.text_only(response_text=desktop_reply, session_id="s", model="m", platform="local") is None
+    # ... and a non-drawing platform still converts, without the decision raising.
+    assert tf.text_only(response_text=telegram_reply, session_id="s", model="m", platform="telegram") == (
+        "Plan:\n**Kyoto**\n\nDays: 3"
+    )

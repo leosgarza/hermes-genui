@@ -2,7 +2,8 @@
 
 Hermes tells a tool only its session id. The plugin's pre_llm_call hook (hooks/visual_nudge.py) is told the session's
 platform each turn and notes it here, so tools can look it up. Without a note, Hermes's session variables are consulted.
-A turn sent from the Hermes phone apps never draws, whatever its session's platform says (see phone_turn).
+A turn sent from the Hermes phone apps or a web app never draws, whatever its session's
+platform says (see phone_turn). The decision uses the announced client kind, not the device or browser width.
 """
 
 import os
@@ -12,8 +13,9 @@ from collections.abc import Callable
 DRAWING = frozenset({"local", "desktop"})
 MAX_SESSIONS = 500
 # Client kinds that can't draw blocks. The Hermes phone apps run sessions labelled like Desktop's ("desktop", "gui")
-# but announce themselves on each turn as kind "mobile" (#4).
-TEXT_CLIENTS = frozenset({"mobile"})
+# but announce themselves on each turn as kind "mobile" (#4); a web app also reports "local" and can't draw
+# boards, whatever the device or browser width (a phone browser or a desktop browser).
+TEXT_CLIENTS = frozenset({"mobile", "webapp"})
 
 _seen: dict[str, str] = {}
 
@@ -53,9 +55,11 @@ def _turn_client() -> dict:
 
 
 def phone_turn(client: Callable[[], dict] | None = None) -> bool:
-    """Whether this turn was sent from a client that can't draw blocks, such as the Hermes phone apps.
+    """Whether this turn was sent from a client that can't draw blocks, such as the Hermes phone apps or a web
+    app on any device or browser width.
 
-    {"kind": "mobile", "name": "hermes-mobile-ios"} → True;  {"kind": "desktop"} → False;  {} → False
+    {"kind": "mobile", "name": "hermes-mobile-ios"} → True;  {"kind": "webapp"} → True;
+    {"kind": "desktop"} → False;  {} → False
     """
     try:
         found = (client or _turn_client)() or {}
@@ -68,8 +72,8 @@ def can_draw(getenv: Callable[[str], str] | None = None, session_id: str = "",
              client: Callable[[], dict] | None = None) -> bool:
     """Whether this turn's surface draws blocks. An unknown surface keeps drawing (the behaviour before this check).
 
-    sent from a phone app → False;  noted "cli" → False;  noted "local" → True;  else platform "telegram" → False;
-    source "desktop" → True;  nothing known → True
+    sent from a phone app or web app → False (any device/browser width);  noted "cli" → False;
+    noted "local" → True;  else platform "telegram" → False;  source "desktop" → True;  nothing known → True
     """
     if phone_turn(client):
         return False
