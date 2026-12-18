@@ -1,4 +1,7 @@
 import importlib
+from pathlib import Path
+
+import pytest
 
 from conftest import load_plugin_package
 
@@ -70,3 +73,83 @@ def test_a_phone_apps_message_gets_the_markdown_reminder(monkeypatch):
         assert context == nudge.PHONE_REMINDER, ask
         assert "Markdown" in context and "show_blocks" in context
     assert nudge.visual_nudge(user_message="make a dashboard", platform="telegram") is None
+
+
+def test_a_webapp_client_gets_the_phone_reminder_for_any_wording(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+    for ask in ["make a dashboard", "what's the capital of Peru?", "put NVDA on my Today page"]:
+        context = nudge.visual_nudge(user_message=ask, platform="local", session_id="s-web")
+        assert context == nudge.PHONE_REMINDER, ask
+        assert "phone or desktop browser" in context
+        assert "show_blocks" in context
+
+
+@pytest.mark.parametrize("platform", ["local", "desktop"])
+def test_webapp_gets_the_phone_reminder_on_any_drawing_platform(monkeypatch, platform):
+    # A webapp on a desktop platform gets the text reminder too; the decision uses the announced kind,
+    # not the device or browser width.
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+    context = nudge.visual_nudge("make a dashboard", platform=platform, session_id=f"s-web-{platform}")
+    assert context == nudge.PHONE_REMINDER
+    assert "desktop browser" in context
+
+
+def test_a_mobile_client_gets_the_phone_reminder_for_any_wording(monkeypatch):
+    # Sagar's mobile path, through the live client read rather than a patched phone_turn.
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "mobile"})
+    for ask in ["make a dashboard", "what's the capital of Peru?", "put NVDA on my Today page"]:
+        context = nudge.visual_nudge(user_message=ask, platform="local", session_id="s-mobile")
+        assert context == nudge.PHONE_REMINDER, ask
+        assert "show_blocks" in context
+
+
+def test_the_webapp_reminder_points_at_the_shipped_recipe_and_not_a_machine_path(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+    out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-recipe")
+    assert nudge.PHONE_RECIPE_DOC in out
+    assert "/Volumes/" not in out and "/Users/" not in out and "C:\\" not in out
+    assert "one column" in out and "phone width" in out
+    assert "short words" in out
+    assert "find_photos" not in out
+    assert "stock photo" in out
+    assert "plugin does not generate" in out
+    # The recipe doc ships in the repo and itself carries no machine-local path.
+    recipe = Path(nudge.__file__ or "").resolve().parent.parent / nudge.PHONE_RECIPE_DOC
+    assert recipe.is_file()
+    assert "/Volumes/" not in recipe.read_text(encoding="utf-8")
+    # Desktop keeps the desktop reminder and does not get the phone recipe pointer.
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "desktop"})
+    desk = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-desk")
+    assert desk == nudge.MENU_REMINDER
+    assert nudge.PHONE_RECIPE_DOC not in desk
+    assert "/Volumes/" not in desk
+
+
+def test_the_phone_reminder_is_self_contained_without_the_doc(monkeypatch):
+    # The reminder carries the key guidance itself, so it is useful even where the shipped doc is absent.
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+    out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-standalone")
+    for phrase in ("one column", "phone width", "short words", "stock photo",
+                  "plugin does not generate or deliver"):
+        assert phrase in out
+
+
+def test_a_failed_client_getter_falls_back_to_the_platform(monkeypatch):
+    def broken():
+        raise RuntimeError("no turn client")
+    monkeypatch.setattr(nudge.surface, "_turn_client", broken)
+    # No usable client is not a phone: the desktop reminder (draw) comes back, not the phone form.
+    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-fail") == nudge.MENU_REMINDER
+    assert nudge.visual_nudge("what's the capital of Peru?", platform="local", session_id="s-fail2") is None
+
+
+def test_a_desktop_client_still_draws(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "desktop"})
+    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-desk2") == nudge.MENU_REMINDER
+    assert nudge.visual_nudge("what's the capital of Peru?", platform="local", session_id="s-desk3") is None
+
+
+def test_no_client_keeps_the_platform(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {})
+    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-none") == nudge.MENU_REMINDER
+    assert nudge.visual_nudge("what's the capital of Peru?", platform="local", session_id="s-none2") is None

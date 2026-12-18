@@ -51,10 +51,25 @@ REMINDER = (
     "use ::preview widgets.]"
 )
 
-# A Desktop-labelled session whose message came from a Hermes phone app, which shows tags as text (#4).
+# The phone picture recipe ships in recipes/ so the reminder is portable; the reminder also carries the
+# key guidance itself, so it is useful even where that doc is not installed. It is guidance only: the
+# plugin does not generate or deliver a picture of the board's facts.
+PHONE_RECIPE_DOC = "recipes/phone-picture-recipe.md"
+
+# What a phone/webapp turn is told, whatever the wording: the text form, with an optional phone-sized
+# picture. A known phone or webapp turn gets this regardless of the wording, not only when the words hit a
+# keyword list — the frozen Desktop section is per-session and still says "draw", so a message can be
+# a board ask without using those words. The client may be the Hermes phone app or a web app; the
+# decision uses the announced kind, not the device or browser width, so a desktop webapp is included.
 PHONE_REMINDER = (
-    "[This message came from the Hermes phone app, which can't draw boards. Answer in Markdown instead (a table works "
-    "well for comparisons): don't call show_blocks and don't write ::blocks tags.]"
+    "[This message came from a client that can't draw boards — the Hermes phone app, or a web app "
+    "(in a phone or desktop browser) — so it can't draw blocks. Answer in Markdown instead (a table "
+    "works well for comparisons): don't call show_blocks and don't write ::blocks tags. "
+    "If a picture helps, use the phone picture recipe in recipes/phone-picture-recipe.md: one column, "
+    "phone width, the same facts in short words plus one simple picture; don't use a stock photo for "
+    "the board's facts. If this is a desktop web app, plain text is fine. The recipe is guidance "
+    "only: the plugin does not generate or deliver the picture itself; that step is the caller's "
+    "tooling.]"
 )
 
 # With the menu guide (#42), the reminder also asks for the blocks' fields first.
@@ -78,13 +93,13 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
 
     ("make me a budget dashboard", "local") → REMINDER;  ("capital of Peru?", "local") → None;
     ("make me a dashboard", "telegram") → None;  ("put NVDA on my Today page", "local") → KEEP_REMINDER;
-    anything, "local", sent from a phone app → PHONE_REMINDER
+    anything, "local", sent from a phone app or web app (any device/browser width) → PHONE_REMINDER
     """
     surface.note_platform(str(kwargs.get("session_id") or ""), platform)  # so tools know this session's surface
     drawn.forget(str(kwargs.get("session_id") or ""))  # a new message: last turn's boards are settled
     if platform not in DRAWING_PLATFORMS:
         return None
-    if surface.phone_turn():  # the session draws, but this message came from a phone app that can't
+    if surface.phone_turn():  # the session draws, but this message came from a phone client that can't
         return PHONE_REMINDER
     text = _text_of(user_message)
     if ASSISTANT.search(text):
