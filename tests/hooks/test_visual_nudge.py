@@ -125,6 +125,22 @@ def test_the_webapp_reminder_points_at_the_shipped_recipe_and_not_a_machine_path
     assert "/Volumes/" not in desk
 
 
+def test_the_phone_reminder_states_policy_for_webapp_and_incapacity_for_phone(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+    out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy")
+    # The webapp clause is a deliberate per-turn policy, not an inability; the phone clause is real.
+    assert "Hermes phone app" in out and "can't draw boards" in out
+    assert "web app" in out and "under this policy" in out
+    assert "chooses text even where the Webapp can draw" in out
+    assert "a web app can't draw" not in out
+    assert out == nudge.PHONE_REMINDER
+    # Mobile still gets the same reminder; desktop still gets the draw reminder.
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "mobile"})
+    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy-m") == nudge.PHONE_REMINDER
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "desktop"})
+    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy-d") == nudge.MENU_REMINDER
+
+
 def test_the_phone_reminder_is_self_contained_without_the_doc(monkeypatch):
     # The reminder carries the key guidance itself, so it is useful even where the shipped doc is absent.
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})

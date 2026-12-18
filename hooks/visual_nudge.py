@@ -61,10 +61,13 @@ PHONE_RECIPE_DOC = "recipes/phone-picture-recipe.md"
 # keyword list — the frozen Desktop section is per-session and still says "draw", so a message can be
 # a board ask without using those words. The client may be the Hermes phone app or a web app; the
 # decision uses the announced kind, not the device or browser width, so a desktop webapp is included.
+# The phone app genuinely can't draw; a web app is answered in text by policy even where the Webapp
+# can draw, so the reminder states the policy instead of an inability.
 PHONE_REMINDER = (
-    "[This message came from a client that can't draw boards — the Hermes phone app, or a web app "
-    "(in a phone or desktop browser) — so it can't draw blocks. Answer in Markdown instead (a table "
-    "works well for comparisons): don't call show_blocks and don't write ::blocks tags. "
+    "[This message came from a client answered in text on this turn: the Hermes phone app, which can't "
+    "draw boards, or a web app (in a phone or desktop browser) under this policy, which chooses text even "
+    "where the Webapp can draw. Answer in Markdown instead (a table works well for comparisons): "
+    "don't call show_blocks and don't write ::blocks tags. "
     "If a picture helps, use the phone picture recipe in recipes/phone-picture-recipe.md: one column, "
     "phone width, the same facts in short words plus one simple picture; don't use a stock photo for "
     "the board's facts. If this is a desktop web app, plain text is fine. The recipe is guidance "

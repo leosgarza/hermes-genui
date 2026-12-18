@@ -2,8 +2,9 @@
 
 Hermes tells a tool only its session id. The plugin's pre_llm_call hook (hooks/visual_nudge.py) is told the session's
 platform each turn and notes it here, so tools can look it up. Without a note, Hermes's session variables are consulted.
-A turn sent from the Hermes phone apps or a web app never draws, whatever its session's
-platform says (see phone_turn). The decision uses the announced client kind, not the device or browser width.
+A turn sent from the Hermes phone apps never draws, and a web app turn is answered in text on
+this turn by policy, whatever its session's platform says (see phone_turn). The decision uses the
+announced client kind, not the device or browser width.
 """
 
 import os
@@ -12,9 +13,10 @@ from collections.abc import Callable
 # Surfaces that draw blocks: the Desktop app's local chat.
 DRAWING = frozenset({"local", "desktop"})
 MAX_SESSIONS = 500
-# Client kinds that can't draw blocks. The Hermes phone apps run sessions labelled like Desktop's ("desktop", "gui")
-# but announce themselves on each turn as kind "mobile" (#4); a web app also reports "local" and can't draw
-# boards, whatever the device or browser width (a phone browser or a desktop browser).
+# Client kinds answered in text on this turn. The Hermes phone apps run sessions labelled like Desktop's
+# ("desktop", "gui") but announce themselves on each turn as kind "mobile" (#4) and genuinely can't draw
+# boards; a web app also reports "local", and this policy answers it in text on this turn even where the
+# Webapp can draw boards, whatever the device or browser width (a phone browser or a desktop browser).
 TEXT_CLIENTS = frozenset({"mobile", "webapp"})
 
 _seen: dict[str, str] = {}
@@ -55,8 +57,8 @@ def _turn_client() -> dict:
 
 
 def phone_turn(client: Callable[[], dict] | None = None) -> bool:
-    """Whether this turn was sent from a client that can't draw blocks, such as the Hermes phone apps or a web
-    app on any device or browser width.
+    """Whether this turn should be answered in text rather than drawn: the Hermes phone apps (which can't
+    draw blocks) or, by this policy, a web app on any device or browser width.
 
     {"kind": "mobile", "name": "hermes-mobile-ios"} → True;  {"kind": "webapp"} → True;
     {"kind": "desktop"} → False;  {} → False
