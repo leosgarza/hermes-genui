@@ -190,9 +190,18 @@ def test_no_client_keeps_the_platform():
     assert surface.can_draw(env(HERMES_SESSION_PLATFORM="telegram"), client=lambda: {}) is False
 
 
-def test_a_webapp_turn_makes_show_blocks_say_it_cant_draw(tmp_path, monkeypatch):
+def test_a_webapp_turn_makes_show_blocks_state_the_text_policy(tmp_path, monkeypatch):
+    # A web app can draw boards; the refusal states the text policy, not an inability.
     monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
     monkeypatch.setattr(surface, "_turn_client", lambda: {"kind": "webapp"})
     result = tools.show_blocks({"blocks": [{"type": "text", "text": "hi"}]}, session_id="s-web")
-    assert "can't draw blocks" in result and "::blocks" not in result
+    assert "by policy" in result and "can't draw blocks" not in result and "::blocks" not in result
+    assert list(tmp_path.glob("*.json")) == []
+
+
+def test_a_mobile_turn_makes_show_blocks_say_it_cant_draw(tmp_path, monkeypatch):
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    monkeypatch.setattr(surface, "_turn_client", lambda: IPHONE)
+    result = tools.show_blocks({"blocks": [{"type": "text", "text": "hi"}]}, session_id="s-phone")
+    assert "can't draw blocks" in result and "by policy" not in result and "::blocks" not in result
     assert list(tmp_path.glob("*.json")) == []

@@ -23,6 +23,10 @@ _seen: dict[str, str] = {}
 
 CANT_DRAW = ("This chat surface can't draw blocks, so nothing was drawn. Write the answer as plain text and Markdown "
              "instead (a Markdown table works well for comparisons).")
+# The refusal for a web app turn: a policy choice, not an inability (the Webapp can draw boards).
+TEXT_POLICY = ("This chat surface is answered in text by policy on this turn (even where it can draw boards), so nothing "
+               "was drawn. Write the answer as plain text and Markdown instead (a Markdown table works well for "
+               "comparisons).")
 
 
 def note_platform(session_id: str, platform: str) -> None:
@@ -68,6 +72,20 @@ def phone_turn(client: Callable[[], dict] | None = None) -> bool:
     except Exception:
         return False
     return isinstance(found, dict) and str(found.get("kind") or "").strip().lower() in TEXT_CLIENTS
+
+
+def refusal(client: Callable[[], dict] | None = None) -> str:
+    """The text a refused show_blocks call returns: the text policy on a web app turn, else CANT_DRAW.
+
+    Any failure to read the turn's client kind falls back to CANT_DRAW, so this never raises.
+    """
+    try:
+        found = (client or _turn_client)() or {}
+    except Exception:
+        return CANT_DRAW
+    if isinstance(found, dict) and str(found.get("kind") or "").strip().lower() == "webapp":
+        return TEXT_POLICY
+    return CANT_DRAW
 
 
 def can_draw(getenv: Callable[[str], str] | None = None, session_id: str = "",
