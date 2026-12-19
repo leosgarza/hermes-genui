@@ -24,9 +24,9 @@ _seen: dict[str, str] = {}
 CANT_DRAW = ("This chat surface can't draw blocks, so nothing was drawn. Write the answer as plain text and Markdown "
              "instead (a Markdown table works well for comparisons).")
 # The refusal for a web app turn: a policy choice, not an inability (the Webapp can draw boards).
-TEXT_POLICY = ("This chat surface is answered in text by policy on this turn (even where it can draw boards), so nothing "
-               "was drawn. Write the answer as plain text and Markdown instead (a Markdown table works well for "
-               "comparisons).")
+TEXT_POLICY = ("This chat surface is answered in text by policy on this turn (even where it can draw boards), so "
+               "nothing was drawn. Write the answer as plain text and Markdown instead (a Markdown table works well "
+               "for comparisons).")
 
 
 def note_platform(session_id: str, platform: str) -> None:
