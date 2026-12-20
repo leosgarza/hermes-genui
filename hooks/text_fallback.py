@@ -57,6 +57,8 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
     if kind == "list" and (more := _list_more(block)):  # the list's own cap (12), said out loud like a table's,
         text = f"{text}\n{more}" if text else more  # even when the first 12 rows are all blank
     if text and kind == "chart" and _ALL_VALUES.get() and (values := _chart_values(block)):
+        if chart_kind(block.get("kind")) == "scatter":  # the phone's count equals the readings it prints
+            text = _phone_scatter_summary(block, text)
         text = f"{text}\n{values}"
     if text and (details := info_line(block)):  # the block's own details: the line under its text
         text = f"{text}\n{details}"
@@ -180,6 +182,42 @@ def _num(value: object) -> str:
     return fmt_num(value) if is_number(value) else "–"
 
 
+def _scatter_series(block: dict) -> list[dict]:
+    """A scatter's series, with a chart-level points list taken as the first series' points."""
+    series = [s for s in (block.get("series") or []) if isinstance(s, dict)]
+    if isinstance(block.get("points"), list) and not (series and isinstance(series[0].get("points"), list)):
+        series = [{**(series[0] if series else {}), "points": block["points"]}, *series[1:]]
+    return series
+
+
+def _scatter_counts(series: dict) -> tuple[int, int]:
+    """(plotted, unknown) readings of one scatter series: plotted have a number on both scales, an unknown one has
+    a number for x and null for y (dots over x labels: a null value)."""
+    if isinstance(series.get("points"), list):
+        pts = [p for p in series["points"] if isinstance(p, dict) and is_number(p.get("x"))]
+        return sum(is_number(p.get("y")) for p in pts), sum(p.get("y") is None for p in pts)
+    data = series.get("data") if isinstance(series.get("data"), list) else []
+    return sum(is_number(v) for v in data), sum(v is None for v in data)
+
+
+def _phone_scatter_summary(block: dict, text: str) -> str:
+    """Phone text only. The chart's own summary counts the plotted points ("2 points") while the values line under it
+    prints every accepted reading; so the count must say them all: "3 readings (1 unknown)". A series with no unknown
+    reading keeps the chart's own words. Desktop text never goes through here."""
+    cursor = text.find("**", 2) + 2 if text.startswith("**") else 0  # past the title
+    for s in _scatter_series(block):
+        plotted, unknown = _scatter_counts(s)
+        if not plotted:
+            continue  # the summary does not name a series with nothing plotted
+        found = re.compile(rf"(?<![\w.,]){plotted} points?\b").search(text, cursor)
+        if not found:
+            continue
+        said = f"{plotted + unknown} readings ({unknown} unknown)" if unknown else found.group()
+        text = text[:found.start()] + said + text[found.end():]
+        cursor = found.start() + len(said)
+    return text
+
+
 def _point_values(block: dict, kind: str) -> str:
     series = [s for s in (block.get("series") or []) if isinstance(s, dict)]
     x = block.get("x") if isinstance(block.get("x"), list) else []
@@ -203,8 +241,7 @@ def _point_values(block: dict, kind: str) -> str:
         return "Values: " + ", ".join(
             f"{safe_text(x[i], 40) if i < len(x) else i + 1} {_num(v)}" for i, v in enumerate(data))
     # scatter: every series the validator accepts, as x → y pairs
-    if isinstance(block.get("points"), list) and not (series and isinstance(series[0].get("points"), list)):
-        series = [{**(series[0] if series else {}), "points": block["points"]}, *series[1:]]
+    series = _scatter_series(block)
     groups = []
     for s in series:
         name = safe_text(s.get("name"), 40)

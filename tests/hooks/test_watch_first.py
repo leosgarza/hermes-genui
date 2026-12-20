@@ -481,3 +481,53 @@ def test_scatter_unknown_y_survives_the_saved_board_to_phone_text_only_path(monk
     out = tf.text_only(response_text=reply, platform="local", session_id="r6-session")
     assert out is not None
     assert "1 → 10, 2 → –, 3 → 30" in out
+
+# --- Round 7: the phone's summary count equals the readings printed under it ---
+
+def _r7_board(block):
+    return [{"type": "heading", "text": "R"}, block]
+
+
+def _r7_text_only(block, monkeypatch, tmp_path):
+    """The saved board → the phone's text_only reply, the COMPLETE output."""
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(_r7_board(block), root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    reply = f"Here:\n\n::blocks{{id=\"{board_id}\"}}"
+    return tf.text_only(response_text=reply, platform="local", session_id="r7-session")
+
+
+def test_phone_scatter_summary_count_equals_the_readings_mixed_null(monkeypatch, tmp_path):
+    block = {"type": "chart", "kind": "scatter", "title": "Readings",
+             "series": [{"name": "Cars", "points": [{"x": 1, "y": 10}, {"x": 2, "y": None}, {"x": 3, "y": 30}]}]}
+    out = _r7_text_only(block, monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**Readings**: 3 readings (1 unknown); x 1 to 3, y 10 to 30; highest 30 at 3\n"
+                   "Cars: 1 → 10, 2 → –, 3 → 30")
+
+
+def test_phone_scatter_summary_count_equals_the_readings_over_the_limit(monkeypatch, tmp_path):
+    pts = [{"x": i, "y": None if i % 2 else i} for i in range(1, 22)]  # 21 readings, 11 unknown
+    block = {"type": "chart", "kind": "scatter", "title": "Readings", "series": [{"name": "Cars", "points": pts}]}
+    out = _r7_text_only(block, monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**Readings**: 21 readings (11 unknown); x 2 to 20, y 2 to 20; highest 20 at 20\n"
+                   "(21 points; full chart in Hermes Desktop)")
+
+
+def test_phone_scatter_summary_count_equals_the_readings_two_series(monkeypatch, tmp_path):
+    block = {"type": "chart", "kind": "scatter", "title": "Readings",
+             "series": [{"name": "A", "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}]},
+                        {"name": "B", "points": [{"x": 1, "y": 10}, {"x": 2, "y": None}, {"x": 3, "y": 30}]}]}
+    out = _r7_text_only(block, monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**Readings**: A 2 points, x 1 to 2; B 3 readings (1 unknown), x 1 to 3\n"
+                   "A: 1 → 1, 2 → 2\n"
+                   "B: 1 → 10, 2 → –, 3 → 30")
+
+
+def test_desktop_scatter_summary_is_unchanged_by_the_phone_count():
+    block = {"type": "chart", "kind": "scatter", "title": "Readings",
+             "series": [{"name": "Cars", "points": [{"x": 1, "y": 10}, {"x": 2, "y": None}, {"x": 3, "y": 30}]}]}
+    assert tf.blocks_as_text([block], limit=None) == \
+        "**Readings**: 2 points; x 1 to 3, y 10 to 30; highest 30 at 3"
