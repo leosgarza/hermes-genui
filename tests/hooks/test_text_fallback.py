@@ -1,5 +1,6 @@
 import importlib
 import json
+import re
 
 import pytest
 
@@ -603,7 +604,7 @@ def test_long_board_is_cut_at_a_block_boundary():
     blocks = [{"type": "text", "text": f"{i:03d} " + "x" * 200} for i in range(40)]
     out = tf.blocks_as_text(blocks)
     assert len(out) <= 3500
-    assert out.endswith("\n\n… (more in Hermes Desktop)")
+    assert re.search(r"\n\n… \(\d+ more parts in Hermes Desktop\)$", out)
     kept = out.split("\n\n")[:-1]
     assert all(len(piece) == 204 for piece in kept)
 
@@ -613,7 +614,7 @@ def test_one_huge_block_keeps_its_first_lines():
     out = render({"type": "table", "columns": ["c"] * 8, "rows": rows})
     assert len(out) <= 3500
     assert out.startswith("| c |")
-    assert out.endswith("… (more in Hermes Desktop)")
+    assert out.endswith("… (1 more part in Hermes Desktop)")
 
 
 @pytest.mark.parametrize("kind", [k for k in EXAMPLES if k != "include"])
@@ -835,7 +836,7 @@ def test_blocks_as_text_can_go_uncapped_for_exports():
     whole = tf.blocks_as_text(blocks, limit=None)
     assert len(whole) > tf.LIMIT and whole.count("line ") == 80
     capped = tf.blocks_as_text(blocks)
-    assert len(capped) <= tf.LIMIT and capped.endswith(tf.MORE_NOTE)
+    assert len(capped) <= tf.LIMIT and re.search(r"… \(\d+ more parts in Hermes Desktop\)$", capped)
 
 
 def test_a_limit_too_small_for_the_note_never_overspends_it():

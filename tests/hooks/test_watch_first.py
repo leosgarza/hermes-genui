@@ -313,3 +313,122 @@ def test_with_a_chart_the_phone_text_only_adds_the_values_line():
     plain = tf.blocks_as_text(mixed_board(), limit=None).split("\n")
     moved = tf.blocks_as_text(mixed_board(), limit=None, watch_first=True).split("\n")
     assert sorted(moved) == sorted(plain + ["S: Mon 1, Tue 2, Wed 3"])
+
+
+# --- no silent drops: every cut says so (scatter/control points, capped lists, the message limit) ---
+import re as _re
+
+list_block = importlib.import_module("hermes_genui.blocks.list")
+
+
+def phone(blocks):
+    return tf.blocks_as_text(blocks, watch_first=True)
+
+
+def scatter(n, series=1):
+    pts = [{"x": i, "y": (37 if i == 2 else 25 if i == 3 else 10 + i)} for i in range(1, n + 1)]
+    return {"type": "chart", "kind": "scatter", "title": "Price against mileage",
+            "series": [{"name": "Cars", "points": pts}]}
+
+
+def test_scatter_up_to_20_points_prints_every_pair():
+    out = phone([scatter(5)])
+    assert "2 → 37" in out and "3 → 25" in out
+    assert "1 → 11" in out and "5 → 15" in out
+    big = phone([scatter(20)])
+    assert big.count(" → ") >= 20 and "20 → 30" in big
+
+
+def test_scatter_over_20_points_says_how_many_and_points_to_desktop():
+    out = phone([scatter(21)])
+    assert "(21 points; full chart in Hermes Desktop)" in out
+    assert "2 → 37" not in out
+
+
+def test_scatter_desktop_text_is_unchanged():
+    assert " → 37" not in tf.blocks_as_text([scatter(5)])
+    assert "points; full chart" not in tf.blocks_as_text([scatter(25)])
+
+
+def test_control_chart_prints_values_in_order_up_to_20():
+    block = {"type": "chart", "kind": "control", "title": "Weights",
+             "x": [f"W{i}" for i in range(1, 7)], "series": [{"name": "g", "data": [10, 12, 11, 13, 9, 12]}]}
+    out = phone([block])
+    assert "Values: 10, 12, 11, 13, 9, 12" in out and "mean" in out
+    assert "Values:" not in tf.blocks_as_text([block])
+
+
+def test_control_chart_over_20_says_how_many():
+    data = [10 + (i % 3) for i in range(25)]
+    block = {"type": "chart", "kind": "control", "title": "Weights",
+             "x": [f"W{i}" for i in range(25)], "series": [{"name": "g", "data": data}]}
+    out = phone([block])
+    assert "(25 points; full chart in Hermes Desktop)" in out and "Values:" not in out
+
+
+def test_histogram_keeps_its_summary_and_adds_the_point_count():
+    block = {"type": "chart", "kind": "histogram", "title": "Sizes", "x": ["0-10", "10-20", "20-30"],
+             "series": [{"name": "n", "data": [3, 40, 1]}]}
+    out = phone([block])
+    assert "44 counted in 3 bins" in out and "(44 points)" in out
+    assert "(44 points)" not in tf.blocks_as_text([block])
+
+
+def test_a_capped_list_shows_the_more_items_notice():
+    items = [{"label": f"Item {i}"} for i in range(1, 15)]
+    out = tf.blocks_as_text([{"type": "list", "items": items}])
+    assert "Item 12" in out and "Item 13" not in out
+    assert "_(2 more items)_" in out
+
+
+def test_a_list_within_the_cap_has_no_notice():
+    items = [{"label": f"Item {i}"} for i in range(1, 13)]
+    assert "more items" not in tf.blocks_as_text([{"type": "list", "items": items}])
+
+
+def test_the_long_board_note_states_how_many_parts_were_left_out():
+    blocks = [{"type": "text", "text": f"{i:03d} " + "x" * 200} for i in range(40)]
+    out = tf.blocks_as_text(blocks)
+    assert len(out) <= tf.LIMIT
+    kept = len(out.split("\n\n")) - 1
+    m = _re.search(r"… \((\d+) more parts in Hermes Desktop\)$", out)
+    assert m and int(m.group(1)) == 40 - kept
+
+
+def test_one_huge_block_note_counts_it_as_left_out():
+    rows = [["x" * 80] * 8 for _ in range(12)]
+    out = tf.blocks_as_text([{"type": "table", "columns": ["c"] * 8, "rows": rows}])
+    assert len(out) <= tf.LIMIT and out.endswith("… (1 more part in Hermes Desktop)")
+
+
+def scatter2(n):
+    # A scatter takes one or two series; every series counts, not just the first.
+    return {"type": "chart", "kind": "scatter", "title": "Two groups",
+            "series": [{"name": nm, "points": [{"x": i, "y": 10 * j + i} for i in range(1, n + 1)]}
+                       for j, nm in enumerate("AB", 1)]}
+
+
+def test_scatter_two_series_prints_every_pair_of_every_series():
+    out = phone([scatter2(2)])
+    assert "A: 1 → 11, 2 → 12" in out and "B: 1 → 21, 2 → 22" in out
+
+
+def test_scatter_two_series_counts_every_series_over_the_limit():
+    assert "(22 points; full chart in Hermes Desktop)" in phone([scatter2(11)])
+    assert "(20 points" not in phone([scatter2(11)]) and " → 21" in phone([scatter2(10)])
+
+
+def test_list_with_twelve_blank_rows_still_says_more_items():
+    items = [{} for _ in range(12)] + [{"label": "Critical item"}]
+    block = {"type": "list", "items": items}
+    assert list_block.check_list(block, "0") == []  # the validator accepts it
+    out = tf.blocks_as_text([block])
+    assert "_(1 more items)_" in out and "Critical item" not in out
+    assert "_(1 more items)_" in phone([block])
+
+
+def test_control_chart_keeps_the_place_of_a_missing_reading():
+    block = {"type": "chart", "kind": "control", "title": "Weights", "x": ["W1", "W2", "W3"],
+             "series": [{"name": "g", "data": [10, None, 30]}]}
+    out = phone([block])
+    assert "Values: W1 10, W2 –, W3 30" in out

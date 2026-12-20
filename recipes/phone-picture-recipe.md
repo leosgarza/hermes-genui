@@ -27,7 +27,13 @@ show. It is guidance for the assistant; the plugin does not generate or deliver 
   known. No picture and no closing recap of the steps.
 - **Report headline:** text only. One headline, the one thing to watch, then three bullets max. No picture.
 - **Chart insight:** the words carry every value (each point once) and the trend in one sentence; one simple
-  bar or line picture shows the shape only, with no number labels.
+  bar or line picture shows the shape only, with no number labels. Example, orders this week:
+
+  > **Orders by day**
+  > Orders: Mon 96, Tue 88, Wed 110, Thu 124, Fri 142
+  > Tuesday was the low at 88; Friday peaked at 142.
+  >
+  > [picture: five bars, Mon–Fri, from zero, shape only, no number labels]
 
 ## Honest limit
 

@@ -32,6 +32,14 @@ MAX_DEPTH = 6
 RENDERERS = {kind: render for kind, (_, render) in {**TYPES, **PAGE_TYPES}.items() if kind not in LAYOUT_TYPES}
 
 
+LIST_CAP = 12  # blocks/list.py's own cap; the board code is not changed, the notice is added here
+
+
+def _list_more(block: dict) -> str:
+    items = next((block[k] for k in ("items", "rows") if isinstance(block.get(k), list)), [])
+    return f"_({len(items) - LIST_CAP} more items)_" if len(items) > LIST_CAP else ""
+
+
 def _render(block: object, depth: int, labels: dict) -> list[str]:
     """One block as text pieces (a container gives one piece per child). Unknown types and includes give none. A steps
     block names the boxes it changes with `labels` from the flow it is for."""
@@ -46,6 +54,8 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
     else:
         renderer = RENDERERS.get(kind)
         text = renderer(block) if renderer else ""
+    if kind == "list" and (more := _list_more(block)):  # the list's own cap (12), said out loud like a table's,
+        text = f"{text}\n{more}" if text else more  # even when the first 12 rows are all blank
     if text and kind == "chart" and _ALL_VALUES.get() and (values := _chart_values(block)):
         text = f"{text}\n{values}"
     if text and (details := info_line(block)):  # the block's own details: the line under its text
@@ -84,13 +94,18 @@ def _flow_labels(blocks: list, depth: int = 0) -> dict[str, dict[str, str]]:
     return found
 
 
+def _more_note(parts: int) -> str:
+    """The cut's note, saying how much was left out: "… (3 more parts in Hermes Desktop)"."""
+    return f"… ({parts} more part{'' if parts == 1 else 's'} in Hermes Desktop)"
+
+
 def _fit(pieces: list[str], limit: int | None) -> str:
     """The pieces joined by blank lines, kept under `limit` characters by cutting between blocks and adding a note.
     limit None is the export's ask: keep everything — a file is not one chat message."""
     whole = "\n\n".join(pieces)
     if limit is None or len(whole) <= limit:
         return whole
-    room = limit - len(MORE_NOTE) - 2
+    room = limit - len(_more_note(len(pieces))) - 2  # the widest the note can be
     if room < 0:
         # The ask cannot even hold the note: pack whole pieces into the limit WITHOUT one, and when the
         # first piece does not fit either, say nothing. The result never passes the caller's limit.
@@ -109,6 +124,7 @@ def _fit(pieces: list[str], limit: int | None) -> str:
             break
         kept.append(piece)
         size += len(piece) + 2
+    whole_kept = len(kept)
     if not kept:  # one huge block: keep its first lines
         lines = []
         for line in pieces[0].split("\n"):
@@ -117,7 +133,8 @@ def _fit(pieces: list[str], limit: int | None) -> str:
             lines.append(line)
             size += len(line) + 1
         kept = ["\n".join(lines)] if lines else []
-    return "\n\n".join(kept + [MORE_NOTE])
+    left = len(pieces) - whole_kept  # a block cut to its first lines still counts as left out
+    return "\n\n".join(kept + [_more_note(left)])
 
 
 # Phone order (phone turns only, see text_only), by block TYPE and never by wording: the leading headings, then every
@@ -147,10 +164,75 @@ _OWN_LINE_KINDS = {"histogram", "range", "scatter", "waterfall", "gauge", "bulle
                    "box", "treemap"}
 
 
+# Scatter, control and histogram: the chart's own text is a summary. A phone turn prints the points too when there
+# are few enough to read (POINT_LIMIT or fewer); above that, or for a histogram (binned data, the summary is the
+# meaning), it says how many points there are and where the full chart lives. Never a silent drop.
+POINT_LIMIT = 20
+_POINT_KINDS = {"scatter", "control", "histogram"}
+
+
+def _point_note(count: int, full: bool = True) -> str:
+    return f"({count} point{'' if count == 1 else 's'}; full chart in Hermes Desktop)" if full else \
+        f"({count} point{'' if count == 1 else 's'})"
+
+
+def _num(value: object) -> str:
+    return fmt_num(value) if is_number(value) else "–"
+
+
+def _point_values(block: dict, kind: str) -> str:
+    series = [s for s in (block.get("series") or []) if isinstance(s, dict)]
+    x = block.get("x") if isinstance(block.get("x"), list) else []
+    if kind == "histogram":
+        data = series[0].get("data") if series else None
+        if not isinstance(data, list):
+            return ""
+        count = sum(v for v in data if is_number(v) and v >= 0) if x else len([v for v in data if is_number(v)])
+        return _point_note(int(count), full=False) if count else ""
+    if kind == "control":
+        data = series[0].get("data") if series else None
+        vals = [v for v in data if is_number(v)] if isinstance(data, list) else []
+        if not vals:
+            return ""
+        if len(vals) > POINT_LIMIT:
+            return _point_note(len(vals))
+        if all(is_number(v) for v in data):
+            return "Values: " + ", ".join(fmt_num(v) for v in data)
+        # a missing reading keeps its place: "W1 10, W2 –, W3 30" (the position number when there is no label)
+        x = block.get("x") if isinstance(block.get("x"), list) else []
+        return "Values: " + ", ".join(
+            f"{safe_text(x[i], 40) if i < len(x) else i + 1} {_num(v)}" for i, v in enumerate(data))
+    # scatter: every series the validator accepts, as x → y pairs
+    if isinstance(block.get("points"), list) and not (series and isinstance(series[0].get("points"), list)):
+        series = [{**(series[0] if series else {}), "points": block["points"]}, *series[1:]]
+    groups = []
+    for s in series:
+        name = safe_text(s.get("name"), 40)
+        if isinstance(s.get("points"), list):
+            pairs = [(p["x"], p["y"]) for p in s["points"]
+                     if isinstance(p, dict) and is_number(p.get("x")) and is_number(p.get("y"))]
+            texts = [f"{fmt_num(a)} → {fmt_num(b)}" for a, b in pairs]
+        elif isinstance(s.get("data"), list):  # dots over x labels
+            texts = [f"{safe_text(x[i], 40) if i < len(x) else i + 1} → {_num(v)}"
+                     for i, v in enumerate(s["data"]) if is_number(v)]
+        else:
+            texts = []
+        if texts:
+            groups.append((name, texts))
+    total = sum(len(t) for _, t in groups)
+    if not total:
+        return ""
+    if total > POINT_LIMIT:
+        return _point_note(total)
+    return "\n".join((f"{name}: " if name else "Points: ") + ", ".join(texts) for name, texts in groups)
+
+
 def _chart_values(block: dict) -> str:
     """Every point of every series, one line per series: "Orders: Mon 96, Tue 88, Wed 110". "" for other kinds."""
     kind = chart_kind(block.get("kind"))
     x = block.get("x")
+    if kind in _POINT_KINDS:
+        return _point_values(block, kind)
     if kind in _OWN_LINE_KINDS or not isinstance(x, list):
         return ""
     lines = []
