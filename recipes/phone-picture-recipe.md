@@ -9,20 +9,25 @@ show. It is guidance for the assistant; the plugin does not generate or deliver 
 
 - One column, phone width. Keep lines short (roughly 35–40 characters where possible) and avoid wide tables.
 - Short words first: a headline, then the key facts. Use Markdown (headings, bullets, a table for comparisons).
-- One simple picture if it helps: a small diagram, a simple chart, or a labeled example. Do not use a stock
-  photo as a stand-in for the board's facts.
-- Same facts as the board would show, in the same order when the order matters. If a fact is uncertain, say so.
+- Words carry every fact. Say each fact once, with no closing recap that restates what was already said.
+- Decision first: if there is a decision or one thing to watch, put it first, then the details.
+- A picture is used only for a trend, and it shows the shape only (a climb, a dip): no number labels repeated
+  from the words. A picture that only repeats readable text is dropped. Do not use a stock photo as a stand-in
+  for the board's facts.
+- Same facts as the board would show. If a fact is uncertain, say so.
 - No HTML, no `::blocks`, no drawing tools, no code blocks for the answer.
 
 ## Common shapes
 
-- **Status snapshot:** headline number or state, one line of context, then a short list of status items.
-- **Comparison:** a Markdown table with two or three columns and one row per item; if a picture helps, a
-  simple bar or dot chart.
-- **Chart insight:** the trend in one sentence (start, end, change), then one simple line or bar image and
-  the takeaway.
-- **Checklist plan:** numbered short steps, with owner or time only when known; keep each step one line.
-- **Report headline:** one headline, three bullets max, and one simple picture of the main point.
+- **Status snapshot:** text only. The one thing to watch first, then the totals, then the short list of status
+  items. No picture.
+- **Comparison:** text only. The decision first, then a Markdown table with two or three columns and one row
+  per item. No picture and no sentence that restates the table.
+- **Checklist plan:** text only. Short steps, each with its state (done, in progress, to do) and owner when
+  known. No picture and no closing recap of the steps.
+- **Report headline:** text only. One headline, the one thing to watch, then three bullets max. No picture.
+- **Chart insight:** the words carry every value (each point once) and the trend in one sentence; one simple
+  bar or line picture shows the shape only, with no number labels.
 
 ## Honest limit
 

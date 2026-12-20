@@ -1,0 +1,315 @@
+"""Phone text keeps every fact; decision first by block type, never by wording.
+
+On a phone turn (surface.phone_turn) blocks_as_text(watch_first=True) orders the blocks by TYPE: the leading
+headings, then callouts (where the decision or the one thing to watch lives), then data blocks, then plain text.
+Nothing is dropped, merged or edited, and a chart also prints each of its points. Other text platforms keep the
+board's own order and text.
+"""
+import importlib
+
+from conftest import load_plugin_package
+
+load_plugin_package()
+tf = importlib.import_module("hermes_genui.hooks.text_fallback")
+surface = importlib.import_module("hermes_genui.core.surface")
+drawn = importlib.import_module("hermes_genui.core.drawn")
+plugin_store = importlib.import_module("hermes_genui.core.store")
+
+WATCH = "One thing to watch: the ice call before 8:00."
+LEAD = "Tuesday was the low at 88; Friday peaked at 142."
+CHANGE = "Biggest change: Tue 88 → Wed 110, up 22 (+25.0%)"
+
+
+def status_board() -> list:
+    return [
+        {"type": "heading", "text": "Sunday market prep"},
+        {"type": "stat", "label": "Stalls confirmed", "value": 4, "unit": "of 4"},
+        {"type": "stat", "label": "Stock ready", "value": 96, "unit": "%"},
+        {"type": "list", "items": [
+            {"label": "Bakery", "subtitle": "40 boxes · 7:00 · confirmed"},
+            {"label": "Ice", "subtitle": "2 bags · 8:00 · waiting on call"},
+        ]},
+        {"type": "callout", "text": WATCH},
+    ]
+
+
+def report_board() -> list:
+    return [
+        {"type": "heading", "text": "Weekly report: what moved"},
+        {"type": "text", "text": "Revenue is up 12% on last week."},
+        {"type": "stat", "label": "Revenue", "value": 4820, "unit": "$"},
+        {"type": "callout", "text": "One thing to watch: support tickets up 2."},
+    ]
+
+
+def trace_board() -> list:
+    return [
+        {"type": "heading", "text": "Orders by day"},
+        {"type": "chart", "kind": "bar", "title": "Orders per day", "x": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+         "series": [{"name": "Orders", "data": [96, 88, 110, 124, 142]}]},
+        {"type": "text", "text": LEAD},
+    ]
+
+
+def comparison_board() -> list:
+    # The table first, the decision (a callout) last: on a phone turn the callout must still lead.
+    return [
+        {"type": "heading", "text": "Route A vs Route B"},
+        {"type": "table", "columns": ["Item", "Route A", "Route B"],
+         "rows": [["Cost", "$180", "$240"], ["Round trip", "45 min", "60 min"]]},
+        {"type": "callout", "text": "Take Route B only if the extra 15 minutes are worth $60 to you."},
+    ]
+
+
+DECISION = "Take Route B only if the extra 15 minutes are worth $60 to you."
+
+
+# --- Watch-first order (edcd43d) ---
+
+def test_watch_leads_then_totals_then_rows_on_a_phone_turn():
+    lines = tf.blocks_as_text(status_board(), watch_first=True).split("\n\n")
+    assert lines[0] == "**Sunday market prep**"
+    assert lines[1] == "> " + WATCH  # the first content piece after the heading is the watch item
+    assert lines[2].startswith("Stalls confirmed")
+    assert lines[3].startswith("Stock ready")
+    assert "Bakery" in lines[-1] and "Ice" in lines[-1]  # detail rows last
+
+
+def test_default_keeps_the_board_order():
+    out = tf.blocks_as_text(status_board())
+    assert out.index("Stalls confirmed") < out.index(WATCH)  # the board's own order, unchanged
+    assert out == tf.blocks_as_text(status_board(), watch_first=False)
+
+
+def test_a_board_already_in_type_order_is_unchanged():
+    board = [
+        {"type": "heading", "text": "Plan"},
+        {"type": "stat", "label": "Days", "value": 3},
+        {"type": "text", "text": "Leaves at 7:10."},
+    ]
+    assert tf.blocks_as_text(board, watch_first=True) == tf.blocks_as_text(board)
+
+
+def test_report_orders_callout_then_data_then_text():
+    out = tf.blocks_as_text(report_board(), watch_first=True).split("\n\n")
+    assert out[0] == "**Weekly report: what moved**"
+    assert out[1] == "> One thing to watch: support tickets up 2."
+    assert out[2].startswith("Revenue:")  # callout, then data blocks, then plain text in its own order
+    assert out[3] == "Revenue is up 12% on last week."
+
+
+def test_replace_tags_passes_the_order_to_each_board(monkeypatch):
+    def fake_load(block_id):
+        return {"blocks": status_board()}
+
+    monkeypatch.setattr(tf.store, "blocks_of", lambda envelope: envelope["blocks"])
+    out = tf.replace_tags('Board:\n::blocks{id="7f3a09bc"}', load=fake_load, watch_first=True)
+    assert out.index(WATCH) < out.index("Stalls confirmed")
+
+
+def test_only_a_phone_turn_asks_for_the_phone_order(monkeypatch):
+    calls: list = []
+
+    def fake_replace(text, load=None, watch_first=False):
+        calls.append(watch_first)
+        return text + " (replaced)"
+
+    monkeypatch.setattr(tf, "replace_tags", fake_replace)
+    reply = 'Plan:\n::blocks{id="7f3a09bc"}'
+
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    assert tf.text_only(reply, platform="desktop", session_id="s1") is not None
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: False)
+    assert tf.text_only(reply, platform="telegram", session_id="s2") is not None
+    assert calls == [True, False]
+
+
+# --- Round 2 finding 2: comparisons are decision-first (watch_first) ---
+
+def test_comparison_leads_with_the_decision_when_it_is_last_in_the_input():
+    out = tf.blocks_as_text(comparison_board(), watch_first=True)
+    lines = out.split("\n\n")
+    assert lines[0] == "**Route A vs Route B**"
+    assert lines[1] == "> " + DECISION  # the decision leads, then the differences once
+    assert "| Item | Route A | Route B |" in out
+    assert out.count(DECISION) == 1
+
+
+def test_comparison_phone_text_repeats_no_fact_twice():
+    out = tf.blocks_as_text(comparison_board(), watch_first=True)
+    # The decision line already says "15 minutes" and "$60"; nothing after it may restate them.
+    assert out.count("$60") == 1
+    assert out.count("15 minutes") == 1
+    assert out.split("\n\n")[-1] != "> " + DECISION  # no closing recap restating the decision/differences
+
+
+def test_comparison_decision_first_via_replace_tags_on_a_phone_turn(monkeypatch):
+    def fake_load(block_id):
+        return {"blocks": comparison_board()}
+
+    monkeypatch.setattr(tf.store, "blocks_of", lambda envelope: envelope["blocks"])
+    out = tf.replace_tags('Board:\n::blocks{id="7f3a09bc"}', load=fake_load, watch_first=True)
+    assert out.index(DECISION) < out.index("| Item |")
+    assert out.count("$60") == 1 and out.count("15 minutes") == 1
+
+
+def test_comparison_default_keeps_the_board_order_decision_last():
+    out = tf.blocks_as_text(comparison_board())  # desktop / default: unchanged
+    assert out.index("| Item |") < out.index(DECISION)
+
+
+# --- Round 2 finding 1: the phone text always carries every fact ---
+
+def test_a_drawn_mark_never_hides_facts_on_a_phone_turn(monkeypatch, tmp_path):
+    """A status board with a drawn.note mark and no picture still prints
+    all totals/rows — the mark is not proof a picture reached the phone."""
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(status_board(), root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    drawn.forget("ice-session")
+    drawn.note("ice-session", board_id)  # a mark only: NO picture is delivered in this test
+    reply = f"Prep:\n::blocks{{id=\"{board_id}\"}}"
+    out = tf.text_only(response_text=reply, platform="local", session_id="ice-session")
+    assert out is not None
+    assert out.index(WATCH) < out.index("Stalls confirmed")  # watch-first, full words
+    for fact in ("Stalls confirmed: 4 of 4", "Stock ready: 96%", "Bakery", "Ice"):
+        assert fact in out, fact
+    assert out.count(WATCH) == 1
+
+
+def test_a_drawn_mark_never_shortens_a_chart_board_on_a_phone_turn(monkeypatch, tmp_path):
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(trace_board(), root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    drawn.forget("chart-session")
+    drawn.note("chart-session", board_id)  # a mark only: no picture delivered
+    reply = f"Orders climbed this week.\n\n::blocks{{id=\"{board_id}\"}}"
+    out = tf.text_only(response_text=reply, platform="local", session_id="chart-session")
+    assert out is not None
+    assert LEAD in out
+    assert "**Orders by day**" in out  # the full board, not only a short lead
+    assert "Orders per day" in out
+
+
+def test_composed_reply_on_a_phone_turn_carries_the_full_board_once(monkeypatch, tmp_path):
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(trace_board(), root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    drawn.forget("pic-session")
+    drawn.note("pic-session", board_id)  # formerly "picture on the phone": now still full words
+    reply = f"Orders climbed this week.\n\n::blocks{{id=\"{board_id}\"}}"
+    out = tf.text_only(response_text=reply, platform="local", session_id="pic-session")
+    assert out is not None
+    assert "**Orders by day**" in out and LEAD in out
+    assert out.count(LEAD) == 1
+
+
+def test_watch_first_full_words_on_a_phone_turn_without_a_picture(monkeypatch, tmp_path):
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(status_board(), root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    drawn.forget("watch-session")
+    reply = f"Prep:\n::blocks{{id=\"{board_id}\"}}"
+    out = tf.text_only(response_text=reply, platform="local", session_id="watch-session")
+    assert out.index(WATCH) < out.index("Stalls confirmed")  # watch item leads the full words
+
+
+def test_a_noted_desktop_turn_never_gets_phone_treatment(monkeypatch, tmp_path):
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(status_board(), root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: False)
+    drawn.forget("desk-session")
+    drawn.note("desk-session", board_id)
+    reply = f"Plan:\n\n::blocks{{id=\"{board_id}\"}}"
+    assert tf.text_only(response_text=reply, platform="local", session_id="desk-session") is None  # Desktop draws it
+
+
+# --- Round 3: every value is printed; decision-first by block type, never by wording ---
+
+def five_day_chart_board(with_text: bool = False) -> list:
+    board = [
+        {"type": "heading", "text": "Orders by day"},
+        {"type": "chart", "kind": "bar", "title": "Orders per day", "x": ["Mon", "Tue", "Wed", "Thu", "Fri"],
+         "series": [{"name": "Orders", "data": [96, 88, 110, 124, 142]}]},
+    ]
+    return board
+
+
+def test_a_five_day_chart_with_no_picture_prints_every_days_value():
+    out = tf.blocks_as_text(five_day_chart_board(), watch_first=True)
+    for day, value in (("Mon", "96"), ("Tue", "88"), ("Wed", "110"), ("Thu", "124"), ("Fri", "142")):
+        assert f"{day} {value}" in out, (day, value, out)
+    assert "▲" in out  # a short trend summary may lead, but the values stay
+
+
+def test_chart_values_are_phone_only_desktop_text_is_unchanged():
+    out = tf.blocks_as_text(five_day_chart_board())  # not a phone turn: the chart's own short text
+    assert "Wed 110" not in out and "Orders 96 → 142" in out
+
+
+COMPARISON_LAST = [
+    {"type": "heading", "text": "Route A vs Route B"},
+    {"type": "table", "columns": ["Item", "Route A", "Route B"],
+     "rows": [["Cost", "$180", "$240"], ["Round trip", "45 min", "60 min"]]},
+    {"type": "text", "text": "I recommend Route B for the quicker trip."},
+    {"type": "callout", "text": "Take Route B only if the extra 15 minutes are worth $60 to you."},
+]
+
+
+def test_callout_decision_placed_last_leads_and_nothing_is_lost():
+    # The trailing unlabelled sentence is plain text: it is never guessed to be a decision.
+    pieces = tf.blocks_as_text(COMPARISON_LAST, watch_first=True).split("\n\n")
+    assert pieces[0] == "**Route A vs Route B**"
+    assert pieces[1] == "> Take Route B only if the extra 15 minutes are worth $60 to you."  # callout first
+    out = "\n\n".join(pieces)
+    for content in ("| Item | Route A | Route B |", "| Cost | $180 | $240 |", "| Round trip | 45 min | 60 min |",
+                    "I recommend Route B for the quicker trip."):
+        assert content in out, content
+    assert out.index("| Item |") < out.index("I recommend Route B")  # the table before the trailing text
+    assert pieces[-1] == "I recommend Route B for the quicker trip."
+
+
+def test_a_recommend_sentence_in_text_is_not_promoted_by_its_wording():
+    board = [{"type": "heading", "text": "H"}, {"type": "stat", "label": "Cost", "value": 5},
+             {"type": "text", "text": "I recommend Route B."}]
+    assert tf.blocks_as_text(board, watch_first=True) == tf.blocks_as_text(board)  # same order as the board
+
+
+def mixed_board(chart: bool = True) -> list:
+    board = [
+        {"type": "heading", "text": "Mixed"},
+        {"type": "text", "text": "First note."},
+        {"type": "stat", "label": "Open", "value": 3},
+        {"type": "list", "items": [{"label": "A", "subtitle": "x"}, {"label": "B", "subtitle": "y"}]},
+        {"type": "text", "text": "Second note."},
+        {"type": "callout", "text": "Watch the ice call."},
+        {"type": "table", "columns": ["K", "V"], "rows": [["a", "1"], ["b", "2"]]},
+        {"type": "callout", "text": "Second callout."},
+    ]
+    if chart:
+        board.insert(7, {"type": "chart", "kind": "line", "title": "T", "x": ["Mon", "Tue", "Wed"],
+                         "series": [{"name": "S", "data": [1, 2, 3]}]})
+    return board
+
+
+def test_order_is_stable_callouts_then_data_then_text_and_nothing_is_lost():
+    first = tf.blocks_as_text(mixed_board(), watch_first=True)
+    assert first == tf.blocks_as_text(mixed_board(), watch_first=True)  # deterministic
+    pieces = first.split("\n\n")
+    assert pieces[0] == "**Mixed**"
+    assert pieces[1:3] == ["> Watch the ice call.", "> Second callout."]  # callouts, in their own order
+    assert pieces[-2:] == ["First note.", "Second note."]  # plain text last, in its own order
+    assert first.index("Open") < first.index("| K | V |") < first.index("First note.")  # data between
+
+
+def test_watch_first_only_reorders_never_loses_a_line():
+    plain = tf.blocks_as_text(mixed_board(chart=False), limit=None)
+    moved = tf.blocks_as_text(mixed_board(chart=False), limit=None, watch_first=True)
+    assert moved != plain  # the order did change...
+    assert sorted(moved.split("\n")) == sorted(plain.split("\n"))  # ...the multiset of lines did not
+
+
+def test_with_a_chart_the_phone_text_only_adds_the_values_line():
+    plain = tf.blocks_as_text(mixed_board(), limit=None).split("\n")
+    moved = tf.blocks_as_text(mixed_board(), limit=None, watch_first=True).split("\n")
+    assert sorted(moved) == sorted(plain + ["S: Mon 1, Tue 2, Wed 3"])

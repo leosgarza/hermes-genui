@@ -9,10 +9,13 @@ Each type's own text is in blocks/<type>.py (text_<type>), listed in blocks.TYPE
 the result into one message.
 """
 
+import contextvars
 import re
 
 from ..blocks import PAGE_TYPES, TYPES
 from ..blocks.calculator import arithmetic
+from ..blocks.chart import chart_kind
+from ..blocks.common import fmt_num, is_number, safe_text
 from ..blocks.info_text import info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
@@ -43,6 +46,8 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
     else:
         renderer = RENDERERS.get(kind)
         text = renderer(block) if renderer else ""
+    if text and kind == "chart" and _ALL_VALUES.get() and (values := _chart_values(block)):
+        text = f"{text}\n{values}"
     if text and (details := info_line(block)):  # the block's own details: the line under its text
         text = f"{text}\n{details}"
     return [text] if text else []
@@ -115,7 +120,56 @@ def _fit(pieces: list[str], limit: int | None) -> str:
     return "\n\n".join(kept + [MORE_NOTE])
 
 
-def blocks_as_text(blocks: list, limit: int | None = LIMIT) -> str:
+# Phone order (phone turns only, see text_only), by block TYPE and never by wording: the leading headings, then every
+# callout (the decision / the one thing to watch lives in a callout), then the data blocks (table, chart, kpis, list,
+# checklist, ... anything that is not a callout or plain text), then the plain text blocks. Within each group the
+# board's own order is kept. Nothing is dropped, merged or edited: only the order moves.
+def _kind(block: object) -> object:
+    return block.get("type") if isinstance(block, dict) else None
+
+
+def _watch_first(blocks: list) -> list:
+    """The blocks in phone order (see above). Stable and deterministic: the same blocks, only reordered."""
+    rest = list(blocks)
+    lead: list = []
+    while rest and _kind(rest[0]) == "heading":
+        lead.append(rest.pop(0))
+    callouts = [b for b in rest if _kind(b) == "callout"]
+    texts = [b for b in rest if _kind(b) == "text"]
+    data = [b for b in rest if _kind(b) not in ("callout", "text")]
+    return lead + callouts + data + texts
+
+
+# Phone turns print every value of a chart too (the chart's own text gives first → last and the change; the values
+# line adds each point). Only the kinds whose own text is that short summary need it.
+_ALL_VALUES: contextvars.ContextVar[bool] = contextvars.ContextVar("all_chart_values", default=False)
+_OWN_LINE_KINDS = {"histogram", "range", "scatter", "waterfall", "gauge", "bullet", "radar", "control", "bubble",
+                   "box", "treemap"}
+
+
+def _chart_values(block: dict) -> str:
+    """Every point of every series, one line per series: "Orders: Mon 96, Tue 88, Wed 110". "" for other kinds."""
+    kind = chart_kind(block.get("kind"))
+    x = block.get("x")
+    if kind in _OWN_LINE_KINDS or not isinstance(x, list):
+        return ""
+    lines = []
+    for series in block.get("series") or []:
+        data = series.get("data") if isinstance(series, dict) else None
+        if not isinstance(data, list):
+            continue
+        points = []
+        for i, value in enumerate(data):
+            label = safe_text(x[i], 40) if i < len(x) else ""
+            shown = fmt_num(value) if is_number(value) else "–"
+            points.append(f"{label} {shown}".strip())
+        name = safe_text(series.get("name"), 40)
+        if points:
+            lines.append((f"{name}: " if name else "") + ", ".join(points))
+    return "\n".join(lines)
+
+
+def blocks_as_text(blocks: list, limit: int | None = LIMIT, watch_first: bool = False) -> str:
     """A board as readable Markdown, at most `limit` characters (None: whole); "" when nothing in it can be
     shown as text. The default is the chat contract: one message. A board saved to a FILE asks for limit=None,
     because an export that silently drops blocks is a different board than the one drawn.
@@ -125,11 +179,17 @@ def blocks_as_text(blocks: list, limit: int | None = LIMIT) -> str:
     """
     if not isinstance(blocks, list):
         return ""
+    if watch_first:  # phone turns: callouts lead (see _watch_first); other turns keep the board's order
+        blocks = _watch_first(blocks)
     try:
         labels = _flow_labels(blocks)
     except Exception:  # odd ids (unhashable, say) only cost the labels
         labels = {}
-    return _fit(_pieces(blocks, 0, labels), limit)
+    token = _ALL_VALUES.set(bool(watch_first))  # a phone turn also prints every chart point
+    try:
+        return _fit(_pieces(blocks, 0, labels), limit)
+    finally:
+        _ALL_VALUES.reset(token)
 
 
 # A tag alone on its line (spaces around it allowed), the way the model pastes it: ::blocks{id="7f3a09bc"}
@@ -141,7 +201,7 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 DRAWS_BLOCKS = ("local", "desktop")
 
 
-def _board_text(block_id: str, load) -> str:
+def _board_text(block_id: str, load, watch_first: bool = False) -> str:
     """The text for one tag: its board as Markdown, or NOT_SHOWN when the id is malformed, nothing is stored under it,
     or nothing in it reads as text."""
     if not re.fullmatch(store.ID_PATTERN, block_id):
@@ -151,17 +211,17 @@ def _board_text(block_id: str, load) -> str:
                                                   # placement is a drawing concern, and text is just blocks
     except Exception:  # an unreadable file must not stop the reply
         return NOT_SHOWN
-    return blocks_as_text(blocks) or NOT_SHOWN
+    return blocks_as_text(blocks, watch_first=watch_first) or NOT_SHOWN
 
 
-def replace_tags(text: str, load=store.load) -> str:
+def replace_tags(text: str, load=store.load, watch_first: bool = False) -> str:
     """The reply with each tag line swapped for its board as text. The swapped-in text is not searched again.
 
     'Plan:\n::blocks{id="7f3a09bc"}' → "Plan:\n**Kyoto**\n\nDays: 3"
     'Plan:\n::blocks{id="0badc0de"}' (nothing stored) → "Plan:\n(a visual that only shows in Hermes Desktop)"
     "No tags." → "No tags."
     """
-    return TAG.sub(lambda match: _board_text(match.group(1), load), text)
+    return TAG.sub(lambda match: _board_text(match.group(1), load, watch_first), text)
 
 
 def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | None:
@@ -187,7 +247,9 @@ def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | No
     if not TAG.search(response_text):
         return None
     try:
-        replaced = replace_tags(response_text)
+        # A phone turn (Hermes phone app or web app) gets the phone order: callouts first, and every chart point. The
+        # words always carry every fact. Other text platforms (Telegram, Discord, CLI) keep the board's own order.
+        replaced = replace_tags(response_text, watch_first=surface.phone_turn())
     except Exception:  # the hook must never break a reply
         return None
     return replaced if replaced and replaced != response_text else None

@@ -109,7 +109,7 @@ def test_the_webapp_reminder_points_at_the_shipped_recipe_and_not_a_machine_path
     assert nudge.PHONE_RECIPE_DOC in out
     assert "/Volumes/" not in out and "/Users/" not in out and "C:\\" not in out
     assert "one column" in out and "phone width" in out
-    assert "short words" in out
+    assert "carry every fact" in out
     assert "find_photos" not in out
     assert "stock photo" in out
     assert "plugin does not generate" in out
@@ -145,7 +145,7 @@ def test_the_phone_reminder_is_self_contained_without_the_doc(monkeypatch):
     # The reminder carries the key guidance itself, so it is useful even where the shipped doc is absent.
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
     out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-standalone")
-    for phrase in ("one column", "phone width", "short words", "stock photo",
+    for phrase in ("one column", "phone width", "carry every fact", "stock photo",
                   "plugin does not generate or deliver"):
         assert phrase in out
 
@@ -169,3 +169,21 @@ def test_no_client_keeps_the_platform(monkeypatch):
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {})
     assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-none") == nudge.MENU_REMINDER
     assert nudge.visual_nudge("what's the capital of Peru?", platform="local", session_id="s-none2") is None
+
+
+def test_the_phone_reminder_states_the_pocket_rules():
+    reminder = nudge.PHONE_REMINDER
+    assert "the words carry every fact" in reminder and "say each fact once" in reminder
+    assert "no closing recap" in reminder
+    assert "the decision, or the one thing to watch, first" in reminder
+    for kind in ("status", "checklist", "report", "comparison"):
+        assert kind in reminder
+    assert "text only, with no picture" in reminder
+    assert "only for a trend" in reminder and "shape only" in reminder
+    assert "Never attach a picture that only repeats readable text" in reminder
+
+
+def test_the_recipe_says_decision_first_each_fact_once_and_a_picture_only_for_a_trend():
+    recipe = (Path(nudge.__file__ or "").resolve().parent.parent / nudge.PHONE_RECIPE_DOC).read_text(encoding="utf-8")
+    for rule in ("Decision first", "Say each fact once", "only for a trend", "shape only"):
+        assert rule in recipe, rule
