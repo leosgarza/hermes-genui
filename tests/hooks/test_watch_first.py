@@ -432,3 +432,52 @@ def test_control_chart_keeps_the_place_of_a_missing_reading():
              "series": [{"name": "g", "data": [10, None, 30]}]}
     out = phone([block])
     assert "Values: W1 10, W2 –, W3 30" in out
+
+# --- Round 6: a scatter reading with an unknown y is kept, shown as "x → –" ---
+
+def _unknown_y_pts():
+    return [{"x": 1, "y": 10}, {"x": 2, "y": None}, {"x": 3, "y": 30}]
+
+
+def _unknown_y_block(**over):
+    block = {"type": "chart", "kind": "scatter", "title": "Readings",
+             "series": [{"name": "Cars", "points": _unknown_y_pts()}]}
+    block.update(over)
+    return block
+
+
+def test_scatter_unknown_y_keeps_the_reading_and_counts_it():
+    out = phone([_unknown_y_block()])
+    assert "1 → 10, 2 → –, 3 → 30" in out
+
+
+def test_scatter_unknown_y_counts_every_accepted_point_over_the_limit():
+    pts = [{"x": i, "y": None if i % 2 else i} for i in range(1, 22)]  # 21 points, 11 unknown
+    out = phone([{"type": "chart", "kind": "scatter", "title": "Many", "series": [{"points": pts}]}])
+    assert "(21 points; full chart in Hermes Desktop)" in out
+    twenty = [{"x": i, "y": None if i == 5 else i} for i in range(1, 21)]
+    out20 = phone([{"type": "chart", "kind": "scatter", "title": "Twenty", "series": [{"points": twenty}]}])
+    assert "5 → –" in out20 and "20 → 20" in out20 and "full chart in Hermes Desktop" not in out20
+
+
+def test_scatter_unknown_y_in_points_form_data_form_and_second_series():
+    top = {"type": "chart", "kind": "scatter", "title": "Top points", "points": _unknown_y_pts()}
+    assert "Points: 1 → 10, 2 → –, 3 → 30" in phone([top])
+    data = {"type": "chart", "kind": "scatter", "title": "Dots", "x": ["a", "b", "c"],
+            "series": [{"name": "D", "data": [10, None, 30]}]}
+    assert tf._point_values(data, "scatter") == "D: a → 10, b → –, c → 30"  # the helper reads the data form too
+    two = _unknown_y_block(series=[{"name": "A", "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}]},
+                                   {"name": "B", "points": _unknown_y_pts()}])
+    out = phone([two])
+    assert "A: 1 → 1, 2 → 2" in out and "B: 1 → 10, 2 → –, 3 → 30" in out
+
+
+def test_scatter_unknown_y_survives_the_saved_board_to_phone_text_only_path(monkeypatch, tmp_path):
+    board = [{"type": "heading", "text": "Readings"}, _unknown_y_block()]
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(board, root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    reply = f"Here:\n\n::blocks{{id=\"{board_id}\"}}"
+    out = tf.text_only(response_text=reply, platform="local", session_id="r6-session")
+    assert out is not None
+    assert "1 → 10, 2 → –, 3 → 30" in out

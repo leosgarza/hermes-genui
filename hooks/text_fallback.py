@@ -209,12 +209,12 @@ def _point_values(block: dict, kind: str) -> str:
     for s in series:
         name = safe_text(s.get("name"), 40)
         if isinstance(s.get("points"), list):
-            pairs = [(p["x"], p["y"]) for p in s["points"]
-                     if isinstance(p, dict) and is_number(p.get("x")) and is_number(p.get("y"))]
-            texts = [f"{fmt_num(a)} → {fmt_num(b)}" for a, b in pairs]
-        elif isinstance(s.get("data"), list):  # dots over x labels
+            # every point the validator accepts: a number for x, and a number or null (unknown) for y
+            texts = [f"{fmt_num(p['x'])} → {_num(p.get('y'))}" for p in s["points"]
+                     if isinstance(p, dict) and is_number(p.get("x")) and (p.get("y") is None or is_number(p.get("y")))]
+        elif isinstance(s.get("data"), list):  # dots over x labels; an unknown reading keeps its place
             texts = [f"{safe_text(x[i], 40) if i < len(x) else i + 1} → {_num(v)}"
-                     for i, v in enumerate(s["data"]) if is_number(v)]
+                     for i, v in enumerate(s["data"]) if v is None or is_number(v)]
         else:
             texts = []
         if texts:
