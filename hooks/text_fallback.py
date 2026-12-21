@@ -327,7 +327,9 @@ def _quantile(sorted_vals: list, q: float) -> float:
 
 def _box_values(block: dict) -> str:
     """Phone text only. Each group lists its values up to POINT_LIMIT; above that, the spread the desktop box
-    draws (low, quartiles, median, high) plus the count: "Alpha: 1, 2, 3, 4, 5"."""
+    draws (low, quartiles, median, high) plus the count: "Alpha: 1, 2, 3, 4, 5". Each line is headed by the
+    label the desktop draws under the box (its x label, else the series name, else "Group k"), with a differing
+    series name in brackets ("Alpha (Growth): 1, 2, 3"), so the line matches the summary line."""
     series = [s for s in (block.get("series") or []) if isinstance(s, dict)]
     xs = block.get("x") if isinstance(block.get("x"), list) else []
     lines = []
@@ -336,7 +338,11 @@ def _box_values(block: dict) -> str:
         vals = sorted(v for v in data if is_number(v))
         if not vals:
             continue
-        label = safe_text(s.get("name"), 40) or (safe_text(xs[i], 40) if i < len(xs) else "") or "Group"
+        series_name = safe_text(s.get("name"))
+        x_label = safe_text(xs[i]) if i < len(xs) else ""
+        label = x_label or series_name or f"Group {i + 1}"
+        if series_name and series_name != label:
+            label = f"{label} ({series_name})"
         if len(vals) <= POINT_LIMIT:
             lines.append(f"{label}: " + ", ".join(fmt_num(v) for v in vals))
         else:
@@ -391,7 +397,7 @@ def _point_values(block: dict, kind: str) -> str:
     series = _scatter_series(block)
     groups = []
     for s in series:
-        name = safe_text(s.get("name"), 40)
+        name = safe_text(s.get("name"), MAX_LABEL)
         if isinstance(s.get("points"), list):
             # every point the validator accepts: a number for x, and a number or null (unknown) for y
             texts = [f"{fmt_num(p['x'])} → {_num(p.get('y'))}" for p in s["points"]
@@ -429,7 +435,7 @@ def _chart_values(block: dict) -> str:
             label = safe_text(x[i], 40) if i < len(x) else ""
             shown = fmt_num(value) if is_number(value) else "–"
             points.append(f"{label} {shown}".strip())
-        name = safe_text(series.get("name"), 40)
+        name = safe_text(series.get("name"))
         if points:
             lines.append((f"{name}: " if name else "") + ", ".join(points))
     return "\n".join(lines)

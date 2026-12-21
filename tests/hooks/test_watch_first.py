@@ -704,3 +704,76 @@ def test_desktop_text_is_unchanged_for_these_boards():
                "series": [{"name": "A", "points": [{"x": 1, "y": 1}]},
                           {"name": "B", "points": [{"x": 2, "y": None}]}]}
     assert tf.blocks_as_text([scatter]) == "**T**: 1 point; x 1 to 1, y 1 to 1; highest 1 at 1"
+
+
+# --- Round 2: phone box groups keep the desktop names ---
+
+_LONG_A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop-Alpha"
+_LONG_B = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop-Beta"
+_TRUNC40 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklm\u2026"
+
+
+def test_phone_box_groups_use_the_desktop_x_labels_with_the_series_names(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "box", "x": ["Alpha", "Beta"],
+             "series": [{"name": "Growth", "data": [1, 2, 3]}, {"name": "Sales", "data": [4, 5, 6]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: Growth median 2 \u00b7 Sales median 5\n"
+                   "Alpha (Growth): 1, 2, 3\n"
+                   "Beta (Sales): 4, 5, 6")
+
+
+def test_phone_box_long_series_names_print_in_full(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "box",
+             "series": [{"name": _LONG_A, "data": [1, 2, 3]}, {"name": _LONG_B, "data": [4, 5, 6]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   f"**T**: {_LONG_A} median 2 \u00b7 {_LONG_B} median 5\n"
+                   f"{_LONG_A}: 1, 2, 3\n"
+                   f"{_LONG_B}: 4, 5, 6")
+
+
+def test_phone_box_without_x_or_names_numbers_its_groups(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "box",
+             "series": [{"data": [1, 2, 3]}, {"data": [4, 5, 6]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: Group median 2 \u00b7 Group median 5\n"
+                   "Group 1: 1, 2, 3\n"
+                   "Group 2: 4, 5, 6")
+
+
+def test_phone_box_over_the_limit_is_headed_by_its_x_labels(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "box", "x": ["Alpha", "Beta"],
+             "series": [{"name": "Growth", "data": list(range(1, 26))},
+                        {"name": "Sales", "data": list(range(1, 26))}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: Growth median 13 \u00b7 Sales median 13\n"
+                   "Alpha (Growth): low 1, lower quartile 7, median 13, upper quartile 19, high 25 (25 values)\n"
+                   "Beta (Sales): low 1, lower quartile 7, median 13, upper quartile 19, high 25 (25 values)")
+
+
+def test_phone_scatter_and_line_long_series_names_match_their_summaries(monkeypatch, tmp_path):
+    scatter = {"type": "chart", "title": "T", "kind": "scatter",
+               "series": [{"name": _LONG_A, "points": [{"x": 1, "y": 1}, {"x": 2, "y": 2}]},
+                          {"name": _LONG_B, "points": [{"x": 3, "y": 3}, {"x": 4, "y": 4}]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, scatter], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   f"**T**: {_TRUNC40} 2 points, x 1 to 2; {_TRUNC40} 2 points, x 3 to 4\n"
+                   f"{_TRUNC40}: 1 \u2192 1, 2 \u2192 2\n"
+                   f"{_TRUNC40}: 3 \u2192 3, 4 \u2192 4")
+    line = {"type": "chart", "title": "T", "kind": "line", "x": ["Mon", "Tue", "Wed"],
+            "series": [{"name": _LONG_A, "data": [1, 2, 3]}, {"name": _LONG_B, "data": [4, 5, 6]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, line], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   f"**T**: {_LONG_A} 1 \u2192 3 (\u25b2 200%); {_LONG_B} 4 \u2192 6 (\u25b2 50%)\n"
+                   f"{_LONG_A}: Mon 1, Tue 2, Wed 3\n"
+                   f"{_LONG_B}: Mon 4, Tue 5, Wed 6")
+    bar = {"type": "chart", "title": "T", "kind": "bar", "x": ["Mon", "Tue", "Wed"],
+           "series": [{"name": _LONG_A, "data": [1, 2, 3]}, {"name": _LONG_B, "data": [4, 5, 6]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, bar], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   f"**T**: {_LONG_A} 1 \u2192 3 (\u25b2 200%); {_LONG_B} 4 \u2192 6 (\u25b2 50%)\n"
+                   f"{_LONG_A}: Mon 1, Tue 2, Wed 3\n"
+                   f"{_LONG_B}: Mon 4, Tue 5, Wed 6")
