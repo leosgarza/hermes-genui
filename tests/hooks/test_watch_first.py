@@ -354,7 +354,7 @@ def test_control_chart_prints_values_in_order_up_to_20():
     block = {"type": "chart", "kind": "control", "title": "Weights",
              "x": [f"W{i}" for i in range(1, 7)], "series": [{"name": "g", "data": [10, 12, 11, 13, 9, 12]}]}
     out = phone([block])
-    assert "Values: 10, 12, 11, 13, 9, 12" in out and "mean" in out
+    assert "Values: W1 10, W2 12, W3 11, W4 13, W5 9, W6 12" in out and "mean" in out
     assert "Values:" not in tf.blocks_as_text([block])
 
 
@@ -423,8 +423,8 @@ def test_list_with_twelve_blank_rows_still_says_more_items():
     block = {"type": "list", "items": items}
     assert list_block.check_list(block, "0") == []  # the validator accepts it
     out = tf.blocks_as_text([block])
-    assert "_(1 more items)_" in out and "Critical item" not in out
-    assert "_(1 more items)_" in phone([block])
+    assert "_(1 more item)_" in out and "Critical item" not in out
+    assert "_(1 more item)_" in phone([block])
 
 
 def test_control_chart_keeps_the_place_of_a_missing_reading():
@@ -553,3 +553,154 @@ def test_phone_scatter_summary_keeps_a_series_name_holding_the_count_phrase(monk
                    "**Readings**: 3 readings (1 unknown) 3 readings (1 unknown), x 1 to 3; B 2 points, x 1 to 2\n"
                    "3 readings (1 unknown): 1 → 10, 2 → –, 3 → 30\n"
                    "B: 1 → 5, 2 → 6")
+
+
+# --- Round 9: phone text keeps every fact ---
+
+def _r9_text_only(board, monkeypatch, tmp_path):
+    """The saved board -> the phone's text_only reply, the COMPLETE output."""
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    board_id = plugin_store.save(board, root=tmp_path)
+    monkeypatch.setattr(surface, "phone_turn", lambda *a, **k: True)
+    reply = f"Here:\n\n::blocks{{id=\"{board_id}\"}}"
+    return tf.text_only(response_text=reply, platform="local", session_id="r9-session")
+
+
+def test_phone_bubble_keeps_every_pair_and_size(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "bubble", "x": [10, 20, 30],
+             "series": [{"name": "Growth", "data": [4, 7, 2]}, {"name": "Size", "data": [100, 400, 50]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: Growth 3 points, y 2 → 7\n"
+                   "Bubbles: 10 → 4 (size 100), 20 → 7 (size 400), 30 → 2 (size 50)")
+
+
+def test_phone_bubble_over_the_limit_says_how_many(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "bubble", "x": list(range(21)),
+             "series": [{"name": "G", "data": [1] * 21}, {"name": "S", "data": [1] * 21}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: G 21 points, y 1 → 1\n"
+                   "(21 points; full chart in Hermes Desktop)")
+
+
+def test_phone_box_keeps_every_value_in_each_group(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "box", "x": ["Alpha", "Beta"],
+             "series": [{"name": "Alpha", "data": [1, 2, 3, 4, 5]}, {"name": "Beta", "data": [2, 3, 3, 9]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: Alpha median 3 · Beta median 3\n"
+                   "Alpha: 1, 2, 3, 4, 5\n"
+                   "Beta: 2, 3, 3, 9")
+
+
+def test_phone_box_over_the_limit_gives_the_spread(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "box",
+             "series": [{"name": "Big", "data": list(range(1, 26))}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: Big median 13\n"
+                   "Big: low 1, lower quartile 7, median 13, upper quartile 19, high 25 (25 values)")
+
+
+def test_phone_control_with_labels_keeps_each_label(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "control", "x": ["W1", "W2", "W3", "W4", "W5", "W6"],
+             "series": [{"name": "Defects", "data": [10, 12, 11, 13, 9, 12]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: mean 11.17, n 6, within the limits\n"
+                   "Values: W1 10, W2 12, W3 11, W4 13, W5 9, W6 12")
+
+
+def test_phone_control_unknown_readings_count_toward_the_limit(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "control", "x": [f"D{i}" for i in range(28)],
+             "series": [{"name": "Rate", "data": [5, 6, 7] + [None] * 25}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: mean 6, n 3, within the limits\n"
+                   "(3 numeric, 25 unknown; full chart in Hermes Desktop)")
+
+
+def test_phone_histogram_fractional_total_is_never_truncated(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "histogram", "x": ["A", "B"],
+             "series": [{"name": "n", "data": [0.25, 0.25]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: 0.5 counted in 2 bins: A 0.25, B 0.25\n"
+                   "(0.5 points)")
+
+
+def test_phone_scatter_names_a_series_with_only_unknown_readings(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "scatter",
+             "series": [{"name": "A", "points": [{"x": 1, "y": 1}]},
+                        {"name": "B", "points": [{"x": 2, "y": None}]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: A 1 point, x 1 to 1; B 1 reading (1 unknown)\n"
+                   "A: 1 → 1\n"
+                   "B: 2 → –")
+
+
+def test_phone_scatter_keeps_the_unknown_series_named_over_the_limit(monkeypatch, tmp_path):
+    block = {"type": "chart", "title": "T", "kind": "scatter",
+             "series": [{"name": "A", "points": [{"x": i, "y": i} for i in range(1, 22)]},
+                        {"name": "B", "points": [{"x": 2, "y": None}]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**T**: A 21 points, x 1 to 21; B 1 reading (1 unknown)\n"
+                   "(22 points; full chart in Hermes Desktop)")
+
+
+def test_phone_orders_children_inside_a_section_tab_and_column(monkeypatch, tmp_path):
+    table = {"type": "table", "columns": ["k", "v"], "rows": [["a", "1"]]}
+    callout = {"type": "callout", "tone": "warning", "title": "Key point", "text": "Read me first"}
+    section = {"type": "section", "title": "Inside a section", "children": [table, callout]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, section], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**Inside a section**\n\n"
+                   "> **Key point**\n> Read me first\n\n"
+                   "| k | v |\n| --- | --- |\n| a | 1 |")
+    tabs = {"type": "tabs", "tabs": [
+        {"label": "One", "children": [table, callout]},
+        {"label": "Two", "children": [{"type": "text", "text": "second tab text"}]}]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, tabs], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**One**\n\n"
+                   "> **Key point**\n> Read me first\n\n"
+                   "| k | v |\n| --- | --- |\n| a | 1 |\n\n"
+                   "**Two**\n\n"
+                   "second tab text")
+    columns = {"type": "columns", "children": [table, callout]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, columns], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "> **Key point**\n> Read me first\n\n"
+                   "| k | v |\n| --- | --- |\n| a | 1 |")
+    assert tf.blocks_as_text([section], watch_first=False) == (
+        "**Inside a section**\n\n"
+        "| k | v |\n| --- | --- |\n| a | 1 |\n\n"
+        "> **Key point**\n> Read me first")
+
+
+def test_phone_list_of_thirteen_says_one_more_item(monkeypatch, tmp_path):
+    block = {"type": "list", "items": [f"item {i}" for i in range(13)]}
+    out = _r9_text_only([{"type": "heading", "text": "R"}, block], monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "- item 0\n- item 1\n- item 2\n- item 3\n- item 4\n- item 5\n"
+                   "- item 6\n- item 7\n- item 8\n- item 9\n- item 10\n- item 11\n"
+                   "_(1 more item)_")
+
+
+def test_desktop_text_is_unchanged_for_these_boards():
+    bubble = {"type": "chart", "title": "T", "kind": "bubble", "x": [10, 20, 30],
+              "series": [{"name": "Growth", "data": [4, 7, 2]}, {"name": "Size", "data": [100, 400, 50]}]}
+    assert tf.blocks_as_text([bubble]) == "**T**: Growth 3 points, y 2 → 7"
+    box = {"type": "chart", "title": "T", "kind": "box",
+           "series": [{"name": "Alpha", "data": [1, 2, 3, 4, 5]}, {"name": "Beta", "data": [2, 3, 3, 9]}]}
+    assert tf.blocks_as_text([box]) == "**T**: Alpha median 3 · Beta median 3"
+    control = {"type": "chart", "title": "T", "kind": "control", "x": ["W1", "W2"],
+               "series": [{"name": "R", "data": [10, 12]}]}
+    assert tf.blocks_as_text([control]) == "**T**: mean 11, n 2, within the limits"
+    scatter = {"type": "chart", "title": "T", "kind": "scatter",
+               "series": [{"name": "A", "points": [{"x": 1, "y": 1}]},
+                          {"name": "B", "points": [{"x": 2, "y": None}]}]}
+    assert tf.blocks_as_text([scatter]) == "**T**: 1 point; x 1 to 1, y 1 to 1; highest 1 at 1"

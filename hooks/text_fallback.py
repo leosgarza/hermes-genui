@@ -37,7 +37,8 @@ LIST_CAP = 12  # blocks/list.py's own cap; the board code is not changed, the no
 
 def _list_more(block: dict) -> str:
     items = next((block[k] for k in ("items", "rows") if isinstance(block.get(k), list)), [])
-    return f"_({len(items) - LIST_CAP} more items)_" if len(items) > LIST_CAP else ""
+    left = len(items) - LIST_CAP
+    return f"_({left} more item{'s' if left != 1 else ''})_" if left > 0 else ""
 
 
 def _render(block: object, depth: int, labels: dict) -> list[str]:
@@ -48,7 +49,7 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
     kind = block.get("type")
     if kind in LAYOUT_TYPES:
         _, render = TYPES[kind]
-        return render(block, depth, lambda children, deeper: _pieces(children, deeper, labels))
+        return render(block, depth, lambda children, deeper: _pieces(_phone_order(children), deeper, labels))
     if kind == "steps":
         text = text_steps(block, labels.get(block.get("for")))
     else:
@@ -56,10 +57,10 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
         text = renderer(block) if renderer else ""
     if kind == "list" and (more := _list_more(block)):  # the list's own cap (12), said out loud like a table's,
         text = f"{text}\n{more}" if text else more  # even when the first 12 rows are all blank
-    if text and kind == "chart" and _ALL_VALUES.get() and (values := _chart_values(block)):
-        if chart_kind(block.get("kind")) == "scatter":  # the phone's count equals the readings it prints
+    if kind == "chart" and _ALL_VALUES.get() and (values := _chart_values(block)):
+        if text and chart_kind(block.get("kind")) == "scatter":  # the phone's count equals the readings it prints
             text = _phone_scatter_summary(block, text)
-        text = f"{text}\n{values}"
+        text = f"{text}\n{values}" if text else values
     if text and (details := info_line(block)):  # the block's own details: the line under its text
         text = f"{text}\n{details}"
     return [text] if text else []
@@ -143,6 +144,8 @@ def _fit(pieces: list[str], limit: int | None) -> str:
 # callout (the decision / the one thing to watch lives in a callout), then the data blocks (table, chart, kpis, list,
 # checklist, ... anything that is not a callout or plain text), then the plain text blocks. Within each group the
 # board's own order is kept. Nothing is dropped, merged or edited: only the order moves.
+# The same order applies to the children of a section, a tab or a column: a section title or a tab label always
+# stays with its own content, because layout.py prints it above the pieces this order gives it.
 def _kind(block: object) -> object:
     return block.get("type") if isinstance(block, dict) else None
 
@@ -159,6 +162,15 @@ def _watch_first(blocks: list) -> list:
     return lead + callouts + data + texts
 
 
+def _phone_order(blocks: list) -> list:
+    """A child list inside a section, tab or column in the same phone order as the top level, but only on a
+    phone turn; everywhere else the board's own order. The section title / tab label is not a block in the
+    list, so it stays with its own content (layout.py prints it above these pieces)."""
+    if not _ALL_VALUES.get():
+        return list(blocks)
+    return _watch_first(list(blocks))
+
+
 # Phone turns print every value of a chart too (the chart's own text gives first → last and the change; the values
 # line adds each point). Only the kinds whose own text is that short summary need it.
 _ALL_VALUES: contextvars.ContextVar[bool] = contextvars.ContextVar("all_chart_values", default=False)
@@ -170,7 +182,7 @@ _OWN_LINE_KINDS = {"histogram", "range", "scatter", "waterfall", "gauge", "bulle
 # are few enough to read (POINT_LIMIT or fewer); above that, or for a histogram (binned data, the summary is the
 # meaning), it says how many points there are and where the full chart lives. Never a silent drop.
 POINT_LIMIT = 20
-_POINT_KINDS = {"scatter", "control", "histogram"}
+_POINT_KINDS = {"scatter", "control", "histogram", "bubble", "box"}
 
 
 def _point_note(count: int, full: bool = True) -> str:
@@ -201,10 +213,11 @@ def _scatter_counts(series: dict) -> tuple[int, int]:
 
 
 def _phone_scatter_summary(block: dict, text: str) -> str:
-    """Phone text only. The chart's own summary counts the plotted points (\"2 points\") while the values line under it
-    prints every accepted reading; so the count must say them all: \"3 readings (1 unknown)\". The line is built from
+    """Phone text only. The chart's own summary counts the plotted points ("2 points") while the values line under it
+    prints every accepted reading; so the count must say them all: "3 readings (1 unknown)". The line is built from
     the block's series (name as the chart writes it, count, x range), never by searching or rewriting the summary
-    words, so a series name is never touched. A scatter with no unknown reading keeps the chart's own text.
+    words, so a series name is never touched. A series with only unknown readings is named too ("B 1 reading
+    (1 unknown)"), with no range. A scatter with no unknown reading keeps the chart's own text.
     Desktop text never goes through here."""
     series = _scatter_series(block)[:2]
     counts = [_scatter_counts(s) for s in series]
@@ -213,32 +226,125 @@ def _phone_scatter_summary(block: dict, text: str) -> str:
     across, up = _axis_names(safe_text(block.get("title"), 80))
     groups = [(safe_text(s.get("name"), MAX_LABEL), _drawn_points(s), unknown)
               for s, (_, unknown) in zip(series, counts)]
-    groups = [g for g in groups if g[1]]  # the chart's summary does not name a series with nothing plotted
+    groups = [g for g in groups if g[1] or g[2]]  # name a series with only unknown readings too
     if not groups:
         return text
-
-    def said(points: list, unknown: int) -> str:
-        return f"{len(points) + unknown} readings ({unknown} unknown)" if unknown else _count(len(points))
-
-    if len(groups) > 1:
-        parts = []
-        for name, points, unknown in groups:
-            xs = [p["x"] for p in points]
-            parts.append(
-                f"{name or 'Series'} {said(points, unknown)}, {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}"
-            )
-        body = "; ".join(parts)
+    if len(groups) == 1 and not groups[0][1]:
+        name, _, unknown = groups[0]
+        body = f"{name or 'Series'} {unknown} reading{'' if unknown == 1 else 's'} ({unknown} unknown)"
     else:
-        _, points, unknown = groups[0]
-        xs, ys = [p["x"] for p in points], [p["y"] for p in points]
-        top = max(points, key=lambda p: (p["y"], -p["x"]))
-        body = (f"{said(points, unknown)}; {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}, "
-                f"{up} {fmt_num(min(ys))} to {fmt_num(max(ys))}; highest {fmt_num(top['y'])} at {fmt_num(top['x'])}")
-        if label := safe_text(top.get("label"), MAX_LABEL):
-            body += f" ({label})"
+        def said(points: list, unknown: int) -> str:
+            return f"{len(points) + unknown} readings ({unknown} unknown)" if unknown else _count(len(points))
+
+        if len(groups) > 1:
+            parts = []
+            for name, points, unknown in groups:
+                if points:
+                    xs = [p["x"] for p in points]
+                    parts.append(
+                        f"{name or 'Series'} {said(points, unknown)}, {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}"
+                    )
+                else:
+                    parts.append(
+                        f"{name or 'Series'} {unknown} reading{'' if unknown == 1 else 's'} ({unknown} unknown)"
+                    )
+            body = "; ".join(parts)
+        else:
+            _, points, unknown = groups[0]
+            xs, ys = [p["x"] for p in points], [p["y"] for p in points]
+            top = max(points, key=lambda p: (p["y"], -p["x"]))
+            body = (f"{said(points, unknown)}; {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}, "
+                    f"{up} {fmt_num(min(ys))} to {fmt_num(max(ys))}; "
+                    f"highest {fmt_num(top['y'])} at {fmt_num(top['x'])}")
+            if label := safe_text(top.get("label"), MAX_LABEL):
+                body += f" ({label})"
     unit = safe_text(block.get("unit"), 20)
     head = f"**{safe_text(block.get('title'), 80) or 'Chart'}**" + (f" ({unit})" if unit else "")
     return f"{head}: {body}" + text.partition("\n")[1] + text.partition("\n")[2]  # only the first line is the summary
+
+
+def _looks_numeric_text(value: object) -> bool:
+    """Whether an x slot reads as a number (a number, or number-like text), as the bubble summary reads it."""
+    if is_number(value):
+        return True
+    if isinstance(value, str):
+        try:
+            float(value)
+        except ValueError:
+            return False
+        return True
+    return False
+
+
+def _bubble_values(block: dict) -> str:
+    """Phone text only. One line: each bubble's x, y and size, with the point's name when labels or a
+    non-numeric x gives it one: "10 → 4 (size 100), 20 → 7 (size 400)". Above POINT_LIMIT, the count notice."""
+    series = [s for s in (block.get("series") or []) if isinstance(s, dict)]
+    if not series:
+        return ""
+    x = block.get("x") if isinstance(block.get("x"), list) else []
+    ys = series[0].get("data") if isinstance(series[0].get("data"), list) else []
+    sizes = series[1].get("data") if len(series) > 1 and isinstance(series[1].get("data"), list) else []
+    labels = block.get("labels") if isinstance(block.get("labels"), list) else []
+    numeric_x = bool(x) and all(_looks_numeric_text(v) for v in x)
+    has_names = any(safe_text(v, 40) for v in labels) or (bool(x) and not numeric_x)
+    cells = []
+    for i, y in enumerate(ys):
+        if not (is_number(y) or y is None):
+            continue
+        size = sizes[i] if i < len(sizes) else None
+        name = safe_text(labels[i], 40) if i < len(labels) else ""
+        if not name and not numeric_x and i < len(x):
+            name = safe_text(x[i], 40)
+        if numeric_x and i < len(x):
+            head = fmt_num(x[i]) if is_number(x[i]) else safe_text(x[i], 40)
+        elif i < len(x):
+            head = safe_text(x[i], 40) or str(i + 1)
+        else:
+            head = str(i + 1)
+        cell = f"{head} → {_num(y)}"
+        if is_number(size):
+            cell += f" (size {fmt_num(size)})"
+        if name and has_names:
+            cell = f"{name}: {cell}" if name != head else cell
+        cells.append(cell)
+    if not cells:
+        return ""
+    if len(cells) > POINT_LIMIT:
+        return _point_note(len(cells))
+    return "Bubbles: " + ", ".join(cells)
+
+
+def _quantile(sorted_vals: list, q: float) -> float:
+    """The linear-interpolated quantile, as the web box draws it: ([1,2,3,4], .5) → 2.5."""
+    if not sorted_vals:
+        return 0.0
+    pos = (len(sorted_vals) - 1) * q
+    base = int(pos)
+    nxt = sorted_vals[min(base + 1, len(sorted_vals) - 1)]
+    return sorted_vals[base] + (nxt - sorted_vals[base]) * (pos - base)
+
+
+def _box_values(block: dict) -> str:
+    """Phone text only. Each group lists its values up to POINT_LIMIT; above that, the spread the desktop box
+    draws (low, quartiles, median, high) plus the count: "Alpha: 1, 2, 3, 4, 5"."""
+    series = [s for s in (block.get("series") or []) if isinstance(s, dict)]
+    xs = block.get("x") if isinstance(block.get("x"), list) else []
+    lines = []
+    for i, s in enumerate(series[:8]):
+        data = s.get("data") if isinstance(s.get("data"), list) else []
+        vals = sorted(v for v in data if is_number(v))
+        if not vals:
+            continue
+        label = safe_text(s.get("name"), 40) or (safe_text(xs[i], 40) if i < len(xs) else "") or "Group"
+        if len(vals) <= POINT_LIMIT:
+            lines.append(f"{label}: " + ", ".join(fmt_num(v) for v in vals))
+        else:
+            lines.append(
+                f"{label}: low {fmt_num(vals[0])}, lower quartile {fmt_num(_quantile(vals, 0.25))}, "
+                f"median {fmt_num(_quantile(vals, 0.5))}, upper quartile {fmt_num(_quantile(vals, 0.75))}, "
+                f"high {fmt_num(vals[-1])} ({len(vals)} values)")
+    return "\n".join(lines)
 
 
 def _point_values(block: dict, kind: str) -> str:
@@ -248,21 +354,39 @@ def _point_values(block: dict, kind: str) -> str:
         data = series[0].get("data") if series else None
         if not isinstance(data, list):
             return ""
-        count = sum(v for v in data if is_number(v) and v >= 0) if x else len([v for v in data if is_number(v)])
-        return _point_note(int(count), full=False) if count else ""
+        if x:
+            total = sum(v for v in data if is_number(v) and v >= 0)
+            return f"({fmt_num(total)} points)" if total else ""
+        count = len([v for v in data if is_number(v)])
+        return _point_note(count, full=False) if count else ""
     if kind == "control":
         data = series[0].get("data") if series else None
-        vals = [v for v in data if is_number(v)] if isinstance(data, list) else []
-        if not vals:
+        if not isinstance(data, list):
             return ""
-        if len(vals) > POINT_LIMIT:
+        vals = [v for v in data if is_number(v)]
+        if not vals:
+            unknown = sum(v is None for v in data)
+            if not unknown:
+                return ""
+            return f"({unknown} unknown)" if len(data) <= POINT_LIMIT else _point_note(len(data))
+        unknown = len(data) - len(vals)
+        if len(data) > POINT_LIMIT:
+            if unknown:
+                return f"({len(vals)} numeric, {unknown} unknown; full chart in Hermes Desktop)"
             return _point_note(len(vals))
-        if all(is_number(v) for v in data):
-            return "Values: " + ", ".join(fmt_num(v) for v in data)
-        # a missing reading keeps its place: "W1 10, W2 –, W3 30" (the position number when there is no label)
-        x = block.get("x") if isinstance(block.get("x"), list) else []
-        return "Values: " + ", ".join(
-            f"{safe_text(x[i], 40) if i < len(x) else i + 1} {_num(v)}" for i, v in enumerate(data))
+        has_labels = bool(x) and any(safe_text(v, 40) for v in x[: len(data)])
+        if has_labels or unknown:
+            # a missing reading keeps its place: "W1 10, W2 –, W3 30" (the position number when there is no label)
+            cells = []
+            for i, v in enumerate(data):
+                label = safe_text(x[i], 40) if i < len(x) and safe_text(x[i], 40) else str(i + 1)
+                cells.append(f"{label} {_num(v)}")
+            return "Values: " + ", ".join(cells)
+        return "Values: " + ", ".join(fmt_num(v) for v in data)
+    if kind == "bubble":
+        return _bubble_values(block)
+    if kind == "box":
+        return _box_values(block)
     # scatter: every series the validator accepts, as x → y pairs
     series = _scatter_series(block)
     groups = []

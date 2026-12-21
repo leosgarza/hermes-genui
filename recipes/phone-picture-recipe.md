@@ -31,7 +31,7 @@ show. It is guidance for the assistant; the plugin does not generate or deliver 
 
   > **Orders by day**
   > Orders: Mon 96, Tue 88, Wed 110, Thu 124, Fri 142
-  > Tuesday was the low at 88; Friday peaked at 142.
+  > Tuesday was the low; Friday was the peak.
   >
   > [picture: five bars, Mon–Fri, from zero, shape only, no number labels]
 
