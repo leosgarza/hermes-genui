@@ -224,7 +224,9 @@ def _phone_scatter_summary(block: dict, text: str) -> str:
         parts = []
         for name, points, unknown in groups:
             xs = [p["x"] for p in points]
-            parts.append(f"{name or 'Series'} {said(points, unknown)}, {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}")
+            parts.append(
+                f"{name or 'Series'} {said(points, unknown)}, {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}"
+            )
         body = "; ".join(parts)
     else:
         _, points, unknown = groups[0]

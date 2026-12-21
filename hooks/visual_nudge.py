@@ -56,13 +56,12 @@ REMINDER = (
 # plugin does not generate or deliver a picture of the board's facts.
 PHONE_RECIPE_DOC = "recipes/phone-picture-recipe.md"
 
-# What a phone/webapp turn is told, whatever the wording: the text form (every fact in words, decision first), with
-# a picture only for a trend. A known phone or webapp turn gets this regardless of the wording, not only when the words hit a
-# keyword list — the frozen Desktop section is per-session and still says "draw", so a message can be
-# a board ask without using those words. The client may be the Hermes phone app or a web app; the
-# decision uses the announced kind, not the device or browser width, so a desktop webapp is included.
-# The phone app genuinely can't draw; a web app is answered in text by policy even where the Webapp
-# can draw, so the reminder states the policy instead of an inability.
+# What a phone/webapp turn is told, whatever the wording: the text form (every fact in words, decision first), with a
+# picture only for a trend. A known phone or webapp turn gets this regardless of the wording, not only when the words
+# hit a keyword list — the frozen Desktop section is per-session and still says "draw", so a message can be a board ask
+# without using those words. The client may be the Hermes phone app or a web app; the decision uses the announced kind,
+# not the device or browser width, so a desktop webapp is included. The phone app genuinely can't draw; a web app is
+# answered in text by policy even where the Webapp can draw, so the reminder states the policy instead of an inability.
 PHONE_REMINDER = (
     "[This message came from a client answered in text on this turn: the Hermes phone app, which can't "
     "draw boards, or a web app (in a phone or desktop browser) under this policy, which chooses text even "

@@ -6,6 +6,7 @@ Nothing is dropped, merged or edited, and a chart also prints each of its points
 board's own order and text.
 """
 import importlib
+import re as _re
 
 from conftest import load_plugin_package
 
@@ -316,7 +317,6 @@ def test_with_a_chart_the_phone_text_only_adds_the_values_line():
 
 
 # --- no silent drops: every cut says so (scatter/control points, capped lists, the message limit) ---
-import re as _re
 
 list_block = importlib.import_module("hermes_genui.blocks.list")
 
