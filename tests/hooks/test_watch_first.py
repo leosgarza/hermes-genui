@@ -531,3 +531,25 @@ def test_desktop_scatter_summary_is_unchanged_by_the_phone_count():
              "series": [{"name": "Cars", "points": [{"x": 1, "y": 10}, {"x": 2, "y": None}, {"x": 3, "y": 30}]}]}
     assert tf.blocks_as_text([block], limit=None) == \
         "**Readings**: 2 points; x 1 to 3, y 10 to 30; highest 30 at 3"
+
+
+def _r8_two(name_a):
+    return {"type": "chart", "kind": "scatter", "title": "Readings",
+            "series": [{"name": name_a, "points": [{"x": 1, "y": 10}, {"x": 2, "y": None}, {"x": 3, "y": 30}]},
+                       {"name": "B", "points": [{"x": 1, "y": 5}, {"x": 2, "y": 6}]}]}
+
+
+def test_phone_scatter_summary_keeps_a_series_name_that_looks_like_a_count(monkeypatch, tmp_path):
+    out = _r7_text_only(_r8_two("2 points east"), monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**Readings**: 2 points east 3 readings (1 unknown), x 1 to 3; B 2 points, x 1 to 2\n"
+                   "2 points east: 1 → 10, 2 → –, 3 → 30\n"
+                   "B: 1 → 5, 2 → 6")
+
+
+def test_phone_scatter_summary_keeps_a_series_name_holding_the_count_phrase(monkeypatch, tmp_path):
+    out = _r7_text_only(_r8_two("3 readings (1 unknown)"), monkeypatch, tmp_path)
+    assert out == ("Here:\n\n**R**\n\n"
+                   "**Readings**: 3 readings (1 unknown) 3 readings (1 unknown), x 1 to 3; B 2 points, x 1 to 2\n"
+                   "3 readings (1 unknown): 1 → 10, 2 → –, 3 → 30\n"
+                   "B: 1 → 5, 2 → 6")

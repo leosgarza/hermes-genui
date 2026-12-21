@@ -14,7 +14,7 @@ import re
 
 from ..blocks import PAGE_TYPES, TYPES
 from ..blocks.calculator import arithmetic
-from ..blocks.chart import chart_kind
+from ..blocks.chart import MAX_LABEL, _axis_names, _count, _drawn_points, chart_kind
 from ..blocks.common import fmt_num, is_number, safe_text
 from ..blocks.info_text import info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
@@ -201,21 +201,42 @@ def _scatter_counts(series: dict) -> tuple[int, int]:
 
 
 def _phone_scatter_summary(block: dict, text: str) -> str:
-    """Phone text only. The chart's own summary counts the plotted points ("2 points") while the values line under it
-    prints every accepted reading; so the count must say them all: "3 readings (1 unknown)". A series with no unknown
-    reading keeps the chart's own words. Desktop text never goes through here."""
-    cursor = text.find("**", 2) + 2 if text.startswith("**") else 0  # past the title
-    for s in _scatter_series(block):
-        plotted, unknown = _scatter_counts(s)
-        if not plotted:
-            continue  # the summary does not name a series with nothing plotted
-        found = re.compile(rf"(?<![\w.,]){plotted} points?\b").search(text, cursor)
-        if not found:
-            continue
-        said = f"{plotted + unknown} readings ({unknown} unknown)" if unknown else found.group()
-        text = text[:found.start()] + said + text[found.end():]
-        cursor = found.start() + len(said)
-    return text
+    """Phone text only. The chart's own summary counts the plotted points (\"2 points\") while the values line under it
+    prints every accepted reading; so the count must say them all: \"3 readings (1 unknown)\". The line is built from
+    the block's series (name as the chart writes it, count, x range), never by searching or rewriting the summary
+    words, so a series name is never touched. A scatter with no unknown reading keeps the chart's own text.
+    Desktop text never goes through here."""
+    series = _scatter_series(block)[:2]
+    counts = [_scatter_counts(s) for s in series]
+    if not any(unknown for _, unknown in counts):
+        return text
+    across, up = _axis_names(safe_text(block.get("title"), 80))
+    groups = [(safe_text(s.get("name"), MAX_LABEL), _drawn_points(s), unknown)
+              for s, (_, unknown) in zip(series, counts)]
+    groups = [g for g in groups if g[1]]  # the chart's summary does not name a series with nothing plotted
+    if not groups:
+        return text
+
+    def said(points: list, unknown: int) -> str:
+        return f"{len(points) + unknown} readings ({unknown} unknown)" if unknown else _count(len(points))
+
+    if len(groups) > 1:
+        parts = []
+        for name, points, unknown in groups:
+            xs = [p["x"] for p in points]
+            parts.append(f"{name or 'Series'} {said(points, unknown)}, {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}")
+        body = "; ".join(parts)
+    else:
+        _, points, unknown = groups[0]
+        xs, ys = [p["x"] for p in points], [p["y"] for p in points]
+        top = max(points, key=lambda p: (p["y"], -p["x"]))
+        body = (f"{said(points, unknown)}; {across} {fmt_num(min(xs))} to {fmt_num(max(xs))}, "
+                f"{up} {fmt_num(min(ys))} to {fmt_num(max(ys))}; highest {fmt_num(top['y'])} at {fmt_num(top['x'])}")
+        if label := safe_text(top.get("label"), MAX_LABEL):
+            body += f" ({label})"
+    unit = safe_text(block.get("unit"), 20)
+    head = f"**{safe_text(block.get('title'), 80) or 'Chart'}**" + (f" ({unit})" if unit else "")
+    return f"{head}: {body}" + text.partition("\n")[1] + text.partition("\n")[2]  # only the first line is the summary
 
 
 def _point_values(block: dict, kind: str) -> str:
