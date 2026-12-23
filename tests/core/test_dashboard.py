@@ -182,6 +182,24 @@ def test_weather_shows_as_a_strip_by_default(ctx, monkeypatch):
     assert kpis[0]["type"] == "kpis"
 
 
+def test_weather_follows_the_temperature_unit_and_caches_each_unit_apart(ctx, monkeypatch):
+    calls = []
+
+    def fake_get(key, interval, fetch, *a, **k):
+        calls.append(key)
+        fetch()
+        return {"temp": 63.3, "code": 0, "high": 86.4, "low": 60.8, "rain": 0}
+
+    units = []
+    monkeypatch.setattr(sources, "_get", fake_get)
+    monkeypatch.setattr(sources.live.feeds, "weather", lambda item, client: units.append(item["unit"]))
+    monkeypatch.setattr(sources, "_client", lambda ctx: lambda: None)
+    assemble.section_blocks({"from": "weather.Pune", "place": PUNE_PLACE}, ctx._replace(unit="fahrenheit"))
+    assemble.section_blocks({"from": "weather.Pune", "place": PUNE_PLACE}, ctx)
+    assert calls == ["weather:18.52,73.86:fahrenheit", "weather:18.52,73.86:celsius"]
+    assert units == ["fahrenheit", "celsius"]
+
+
 def test_the_greeting_follows_the_time_of_day(ctx):
     spec_ = {"title": "Today", "greeting": True, "name": "Sagar", "sections": [{"from": "calendar.today"}]}
     assert assemble.assemble(spec_, ctx)["greeting"] == "Good morning, Sagar."

@@ -43,15 +43,46 @@ def _user_agent() -> str:
 HEADERS = {"User-Agent": _user_agent()}
 
 
+PLUGIN = "hermes-genui"
+
+
+def unit(value: object) -> str:
+    """A temperature unit Open-Meteo accepts; anything else is Celsius, the plugin's default.
+
+    "fahrenheit" → "fahrenheit";  " Fahrenheit " → "fahrenheit";  "F" → "fahrenheit";  None → "celsius"
+    """
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return "fahrenheit" if text in ("fahrenheit", "f") else "celsius"
+
+
+def temperature_unit(config: object) -> str:
+    """The temperature_unit setting read from a Hermes config (config.yaml as a dict), at
+    plugins.entries.hermes-genui.settings.temperature_unit (older configs: .config.temperature_unit).
+
+    {} → "celsius";  ... "settings": {"temperature_unit": "fahrenheit"} → "fahrenheit"
+    """
+    entry = config
+    for key in ("plugins", "entries", PLUGIN):
+        entry = entry.get(key) if isinstance(entry, dict) else None
+    if not isinstance(entry, dict):
+        return "celsius"
+    for subtree in ("settings", "config"):
+        values = entry.get(subtree)
+        if isinstance(values, dict) and "temperature_unit" in values:
+            return unit(values["temperature_unit"])
+    return "celsius"
+
+
 def weather(item: dict, client: httpx.Client) -> dict:
     """Now and today at one place.
 
     {"lat": 18.52, "lon": 73.86, …} → {"temp": 24.1, "code": 1, "high": 31.0, "low": 19.2, "rain": 10}
+    In Celsius unless the item says "unit": "fahrenheit".
     """
     r = client.get(FORECAST, headers=HEADERS, params={
         "latitude": item["lat"], "longitude": item["lon"], "current": "temperature_2m,weather_code",
         "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
-        "timezone": "auto", "forecast_days": 1})
+        "timezone": "auto", "forecast_days": 1, "temperature_unit": unit(item.get("unit"))})
     r.raise_for_status()
     data = r.json()
     now, today = data["current"], data["daily"]

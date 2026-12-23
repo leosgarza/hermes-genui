@@ -4,6 +4,13 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+### Fahrenheit on the Today page
+
+- **Temperature unit** is a plugin setting, `temperature_unit` (`celsius`, the default, or `fahrenheit`), in Settings →
+  Plugins → hermes-genui or `plugins.entries.hermes-genui.settings.temperature_unit` in `config.yaml`. The Today
+  page's weather and its sky band follow it on the next refresh; each unit is cached apart, so a switch never shows
+  the old unit's numbers.
+
 ### Boards in wide spaces
 
 - A board on its own page or in a wide pane can fill that space and resize with it. Boards in chat keep their

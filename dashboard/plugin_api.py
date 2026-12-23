@@ -43,6 +43,7 @@ pages_store = _load_by_path("hermes_genui_pages_store", "core", "pages", "store.
 pages_layout = _load_by_path("hermes_genui_pages_layout", "core", "pages", "layout.py")
 pages_refresh = _load_by_path("hermes_genui_pages_refresh", "core", "pages", "refresh.py")
 prompts_store = _load_by_path("hermes_genui_prompts_store", "core", "prompts", "store.py")
+live_feeds = _load_by_path("hermes_genui_live_feeds", "core", "live", "feeds.py")
 router = APIRouter()
 BUTTON_STATUSES = ("done", "dismissed", "pending", "suggested")
 _MODULES: dict = {}
@@ -86,7 +87,7 @@ def get_dashboard():
         return {"title": None, "blocks": [], "live": False}
     sources = dashboard_assemble._sources()
     ctx = sources.Context(now=datetime.now().astimezone(), home=root.parents[2] if len(root.parents) > 2 else root,
-                          blocks_root=root)
+                          blocks_root=root, unit=live_feeds.temperature_unit(_hermes_config()))
     check = _checker()
     return dashboard_assemble.assemble(spec, ctx, (lambda blocks: check(blocks, page=True)) if check else None)
 

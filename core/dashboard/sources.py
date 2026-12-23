@@ -46,6 +46,7 @@ class Context(NamedTuple):
     home: Path
     blocks_root: Path
     client: Any = None  # an httpx client for live sources; None uses the shared one
+    unit: str = "celsius"  # the temperature_unit setting: celsius or fahrenheit
 
 
 class NotReady(Exception):
@@ -380,8 +381,8 @@ def today_briefing(section: dict, ctx: Context) -> list[dict]:
     place = section.get("place")
     if place:
         try:
-            v = _get(f"weather:{place['lat']},{place['lon']}", live.feeds.INTERVALS["weather"],
-                     lambda: live.feeds.weather({"feed": "weather", **place}, _client(ctx)()))
+            v = _get(f"weather:{place['lat']},{place['lon']}:{ctx.unit}", live.feeds.INTERVALS["weather"],
+                     lambda: live.feeds.weather({"feed": "weather", **place, "unit": ctx.unit}, _client(ctx)()))
             block.update(place=place["city"], temp=round(v["temp"]), condition=live.feeds.condition(v["code"]),
                          high=round(v["high"]), low=round(v["low"]), sky=_sky(int(v["code"]), ctx.now.hour))
         except Exception:  # noqa: BLE001 - no weather is fine: the band still says what needs you
@@ -427,8 +428,8 @@ def weather(section: dict, ctx: Context) -> list[dict]:
     place = section.get("place")
     if not place:
         raise NotReady("Add this city again with the dashboard tool so its place can be looked up.")
-    item = {"feed": "weather", **place}
-    key = f"weather:{place['lat']},{place['lon']}"
+    item = {"feed": "weather", **place, "unit": ctx.unit}
+    key = f"weather:{place['lat']},{place['lon']}:{ctx.unit}"
     v = _get(key, live.feeds.INTERVALS["weather"], lambda: live.feeds.weather(item, _client(ctx)()))
     if (section.get("as") or "weather") == "weather":
         return [{"type": "weather", "temp": round(v["temp"]), "place": place["city"],

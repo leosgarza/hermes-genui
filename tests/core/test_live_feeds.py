@@ -32,6 +32,32 @@ def test_weather_reads_now_and_today_for_the_place():
     assert seen[0].params["latitude"] == "18.52" and seen[0].params["forecast_days"] == "1"
 
 
+def test_weather_asks_for_celsius_unless_the_item_says_fahrenheit():
+    seen = []
+
+    def handler(request):
+        seen.append(request.url)
+        return httpx.Response(200, json=FORECAST)
+
+    feeds.weather(PUNE, client_for(handler))
+    feeds.weather({**PUNE, "unit": "fahrenheit"}, client_for(handler))
+    feeds.weather({**PUNE, "unit": "kelvin"}, client_for(handler))
+    assert [u.params["temperature_unit"] for u in seen] == ["celsius", "fahrenheit", "celsius"]
+
+
+def test_the_temperature_unit_setting_is_read_from_the_hermes_config():
+    def config(subtree, value):
+        return {"plugins": {"entries": {"hermes-genui": {subtree: {"temperature_unit": value}}}}}
+
+    assert feeds.temperature_unit({}) == "celsius"
+    assert feeds.temperature_unit(None) == "celsius"
+    assert feeds.temperature_unit(config("settings", "fahrenheit")) == "fahrenheit"
+    assert feeds.temperature_unit(config("settings", " Fahrenheit ")) == "fahrenheit"
+    assert feeds.temperature_unit(config("config", "fahrenheit")) == "fahrenheit"
+    assert feeds.temperature_unit(config("settings", "celsius")) == "celsius"
+    assert feeds.temperature_unit(config("settings", 7)) == "celsius"
+
+
 def test_a_quote_is_the_price_and_the_change_since_yesterdays_close():
     payload = {"chart": {"result": [{"meta": {"regularMarketPrice": 182.4, "chartPreviousClose": 180.0,
                                               "currency": "USD"}}]}}
