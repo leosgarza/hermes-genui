@@ -167,20 +167,23 @@ export function paretoLayout(spec: ChartSpec, W: number): ParetoLayout {
 export type ControlPoint = { i: number; v: number; x: number; y: number; out: "above" | "below" | null };
 export type ControlLayout = {
   W: number; H: number; left: number; right: number; top: number; base: number;
-  mean: number; sd: number; ucl: number; lcl: number; meanY: number; uclY: number; lclY: number;
+  mean: number; ucl: number; lcl: number; meanY: number; uclY: number; lclY: number;
   limitLabels: { text: string; y: number }[];
   ticks: number[]; yAt: (v: number) => number; xAt: (i: number) => number; xLabels: number[];
   points: ControlPoint[]; outside: number;
 };
 
 /** The SPC chart: readings in time order, the centre line and the 3-sigma limits (written at the right edge), x labels
- *  along the bottom, and each reading beyond a limit marked. */
+ *  along the bottom, and each reading beyond a limit marked. The limits are the usual ones for single readings, the
+ *  mean +/- 2.66 x the average change from one reading to the next: a spike would widen limits taken from the spread of
+ *  all the readings, and with 10 or fewer it could never pass them. _control_line in blocks/chart.py says the same. */
 export function controlLayout(spec: ChartSpec, W: number): ControlLayout {
   const data = spec.series[0]?.data ?? [];
   const values = numbers(data);
   const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
-  const sd = values.length ? Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length) : 0;
-  const ucl = mean + 3 * sd, lcl = mean - 3 * sd;
+  const changes = values.slice(1).map((v, i) => Math.abs(v - values[i]));
+  const reach = changes.length ? (2.66 * changes.reduce((a, b) => a + b, 0)) / changes.length : 0;
+  const ucl = mean + reach, lcl = mean - reach;
   const unit = unitOf(spec);
   const ticks = niceTicks(Math.min(lcl, ...values), Math.max(ucl, ...values), 4);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
@@ -192,9 +195,9 @@ export function controlLayout(spec: ChartSpec, W: number): ControlLayout {
   const yAt = (v: number) => base - ((v - lo) / (hi - lo || 1)) * (base - top);
   const xAt = (i: number) => (n <= 1 ? (left + right) / 2 : left + (i / (n - 1)) * (right - left));
   const points = data.flatMap((v, i): ControlPoint[] => (typeof v === "number" && isFinite(v)
-    ? [{ i, v, x: xAt(i), y: yAt(v), out: sd > 0 && v > ucl ? "above" : sd > 0 && v < lcl ? "below" : null }] : []));
+    ? [{ i, v, x: xAt(i), y: yAt(v), out: reach > 0 && v > ucl ? "above" : reach > 0 && v < lcl ? "below" : null }] : []));
   const [uy, my, ly] = spreadLabels([yAt(ucl), yAt(mean), yAt(lcl)], 13);
-  return { W, H, left, right, top, base, mean, sd, ucl, lcl, meanY: yAt(mean), uclY: yAt(ucl), lclY: yAt(lcl),
+  return { W, H, left, right, top, base, mean, ucl, lcl, meanY: yAt(mean), uclY: yAt(ucl), lclY: yAt(lcl),
     limitLabels: [{ text: words[0], y: uy }, { text: words[1], y: my }, { text: words[2], y: ly }],
     ticks, yAt, xAt, points, outside: points.filter((p) => p.out).length,
     xLabels: xLabelsShown(n, n > 1 ? (right - left) / (n - 1) : 0, 56) };

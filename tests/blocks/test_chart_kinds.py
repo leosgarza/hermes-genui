@@ -101,6 +101,30 @@ def test_a_control_text_says_which_reading_broke_the_limits():
     assert "1 outside the limits" in text and "W20" in text
 
 
+def test_a_control_marks_a_spike_among_a_few_readings():
+    # #148: limits from the spread of all the readings can never be passed with 10 readings or fewer.
+    data = [20, 21, 19, 20, 22, 20, 21, 90]
+    text = tf.blocks_as_text([chart("control", title="T", x=[f"W{i}" for i in range(1, 9)], series=[{"data": data}])])
+    assert "n 8, 1 outside the limits (W8)" in text
+
+
+def test_a_control_measures_the_change_across_a_gap():
+    # Two flat runs either side of a gap: the only change is the step between them, so the limits must include it.
+    data = [5, 5, None, 9, 9]
+    text = tf.blocks_as_text([chart("control", title="T", x=["a", "b", "c", "d", "e"], series=[{"data": data}])])
+    assert "mean 7, n 4, within the limits" in text
+    data = [20, 21, None, 19, 20, 22, None, 20, 21, 90]
+    text = tf.blocks_as_text([chart("control", title="T", x=[f"W{i}" for i in range(1, 11)], series=[{"data": data}])])
+    assert "n 8, 1 outside the limits (W10)" in text
+
+
+def test_a_control_text_agrees_with_the_drawing_on_the_limit_itself():
+    # The last reading sits on the upper limit, which the drawing leaves unmarked; 0.7 - mean rounds to just above it.
+    text = tf.blocks_as_text([chart("control", title="T", x=["a", "b", "c", "d", "e"],
+                                    series=[{"data": [0.5, 0.5, 0.5, 0.635, 0.7]}])])
+    assert "n 5, within the limits" in text
+
+
 def test_a_bubble_takes_two_series_names_and_a_non_numeric_x():
     good = chart(
         "bubble",

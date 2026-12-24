@@ -137,7 +137,8 @@ export function spreadLabels(ys: number[], gap = 14, bottom = Infinity): number[
  *   (5, 5) → [4, 5, 6]
  */
 export function niceTicks(lo: number, hi: number, steps = 3): number[] {
-  if (lo === hi) [lo, hi] = [lo - 1, hi + 1];
+  // Ends a rounding error apart (0.3 and 0.1 + 0.2) count as one value: a step that small is lost in k * step.
+  if (hi - lo <= 1e-12 * Math.max(Math.abs(lo), Math.abs(hi))) [lo, hi] = [lo - 1, hi + 1];
   const raw = (hi - lo) / steps;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = power * ([1, 2, 2.5, 5].find((f) => raw / power <= f) ?? 10);

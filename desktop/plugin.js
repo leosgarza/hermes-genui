@@ -2078,7 +2078,7 @@ function spreadLabels(ys, gap2 = 14, bottom = Infinity) {
   return out;
 }
 function niceTicks(lo, hi, steps = 3) {
-  if (lo === hi) [lo, hi] = [lo - 1, hi + 1];
+  if (hi - lo <= 1e-12 * Math.max(Math.abs(lo), Math.abs(hi))) [lo, hi] = [lo - 1, hi + 1];
   const raw = (hi - lo) / steps;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = power * ([1, 2, 2.5, 5].find((f) => raw / power <= f) ?? 10);
@@ -3358,8 +3358,9 @@ function controlLayout(spec, W) {
   const data = spec.series[0]?.data ?? [];
   const values = numbers(data);
   const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
-  const sd = values.length ? Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length) : 0;
-  const ucl = mean + 3 * sd, lcl = mean - 3 * sd;
+  const changes = values.slice(1).map((v, i) => Math.abs(v - values[i]));
+  const reach = changes.length ? 2.66 * changes.reduce((a, b) => a + b, 0) / changes.length : 0;
+  const ucl = mean + reach, lcl = mean - reach;
   const unit = unitOf2(spec);
   const ticks = niceTicks(Math.min(lcl, ...values), Math.max(ucl, ...values), 4);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
@@ -3370,7 +3371,7 @@ function controlLayout(spec, W) {
   const n = spec.x.length;
   const yAt = (v) => base - (v - lo) / (hi - lo || 1) * (base - top);
   const xAt = (i) => n <= 1 ? (left + right) / 2 : left + i / (n - 1) * (right - left);
-  const points = data.flatMap((v, i) => typeof v === "number" && isFinite(v) ? [{ i, v, x: xAt(i), y: yAt(v), out: sd > 0 && v > ucl ? "above" : sd > 0 && v < lcl ? "below" : null }] : []);
+  const points = data.flatMap((v, i) => typeof v === "number" && isFinite(v) ? [{ i, v, x: xAt(i), y: yAt(v), out: reach > 0 && v > ucl ? "above" : reach > 0 && v < lcl ? "below" : null }] : []);
   const [uy, my, ly] = spreadLabels([yAt(ucl), yAt(mean), yAt(lcl)], 13);
   return {
     W,
@@ -3380,7 +3381,6 @@ function controlLayout(spec, W) {
     top,
     base,
     mean,
-    sd,
     ucl,
     lcl,
     meanY: yAt(mean),

@@ -776,15 +776,18 @@ def _radar_line(series: list) -> str:
 
 def _control_line(block: dict, series: dict) -> str:
     """A control chart's centre and count, how many readings sit outside the 3-sigma limits, and which (by their x
-    label, three at most): "mean 11.5, n 20, 1 outside the limits (W20)"."""
+    label, three at most): "mean 11.5, n 20, 1 outside the limits (W20)". The limits are the usual ones for single
+    readings, the mean +/- 2.66 x the average change from one reading to the next: a spike would widen limits taken
+    from the spread of all the readings, and with 10 or fewer it could never pass them. controlLayout draws the same."""
     data = series.get("data") or []
     vals = [v for v in data if is_number(v)]
     if not vals:
         return ""
     mean = sum(vals) / len(vals)
-    sd = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5
+    changes = [abs(b - a) for a, b in zip(vals, vals[1:])]
+    reach = 2.66 * sum(changes) / len(changes) if changes else 0
     xs = block.get("x") if isinstance(block.get("x"), list) else []
-    out = [i for i, v in enumerate(data) if is_number(v) and sd > 0 and (v > mean + 3 * sd or v < mean - 3 * sd)]
+    out = [i for i, v in enumerate(data) if is_number(v) and reach > 0 and (v > mean + reach or v < mean - reach)]
     if not out:
         return f"mean {fmt_num(mean)}, n {len(vals)}, within the limits"
     names = [safe_text(xs[i]) if i < len(xs) else f"#{i + 1}" for i in out]
