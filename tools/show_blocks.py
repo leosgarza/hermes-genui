@@ -5,11 +5,13 @@ import math
 
 from ..blocks.chart import CHART_KINDS
 from ..blocks.common import align_word, board_address, follow_up_problems, follow_up_words, link_problems, link_words
-from ..core import drawn, store, surface
+from ..core import advanced, drawn, store, surface
 from ..core.catalog_text import describe, icons_line, spec
 from ..core.catalog_text import menu as core_menu
 from ..core.guide import GUIDE
-from ..core.check import IMAGE_URL_FIELDS, MAX_NESTING, check_blocks, child_lists, guess_kinds, too_deep
+from ..core.check import (IMAGE_URL_FIELDS, MAX_NESTING, check_blocks, child_lists, guess_kinds, too_deep,
+                          too_many_details)
+from ..core.info import info_lists
 
 __all__ = ["SHOW_BLOCKS_SCHEMA", "child_lists", "paste_instruction", "resolve_includes", "show_blocks",
            "tag_for", "unknown_photos"]
@@ -105,8 +107,15 @@ def photos_in(block: dict) -> list[tuple[str, object]]:
     → [("cards.1.image", "https://a/z.jpg")]   (a card or list row without an image has nothing to check)
     {"type": "tiles", "items": [{"title": "Kyoto", "image": "https://a/k.jpg"}]} → [("items.0.image", "https://a/k.jpg")]
     {"type": "steps", "items": [{"title": "Attend", "image": "https://a/s.jpg"}]} → [("items.0.image", "https://a/s.jpg")]
+    {"type": "person", "name": "Ada", "image": "https://a/ada.jpg"}                 → [("image", "https://a/ada.jpg")]
+    {"type": "person", "name": "Ada", "photo": "https://a/ada.jpg"}                 → [("photo", "https://a/ada.jpg")]
+    (A photo inside details is found by unknown_photos, which walks the details' blocks as it does any child.)
     """
     kind = block.get("type")
+    if kind == "person":
+        # The web reader draws `image`, else `photo`; check the one it would draw.
+        field = next((k for k in ("image", "photo") if isinstance(block.get(k), str)), None)
+        return [(field, block[field])] if field else []
     if kind == "images":
         return [(f"images.{j}", p.get("url") if isinstance(p, dict) else None)
                 for j, p in enumerate(block.get("images") or [])]
@@ -137,12 +146,14 @@ def _with_child_lists(block: dict, lists: dict[str, list]) -> dict:
 
 
 def unknown_photos(blocks: list, known: set[str], path: str = "") -> list[str]:
-    """Photos whose URL no tool returned, as problems. Walks into containers and tabs.
+    """Photos whose URL no tool returned, as problems. Walks into containers, tabs and details (info, point_info).
 
     [{"type": "images", "images": [{"url": "https://made.up/x.jpg"}]}] with nothing known
     → ["0.images.0: use only image URLs that find_photos or image_generate returned"]
     [{"type": "image", "url": "https://made.up/y.jpg"}]
     → ["0.url: use only image URLs that find_photos or image_generate returned"]
+    [{"type": "callout", "text": "Hi", "info": [{"type": "person", "name": "Ada", "image": "https://made.up/a.jpg"}]}]
+    → ["0.info.0.image: use only image URLs that find_photos or image_generate returned"]
     """
     problems = []
     for i, block in enumerate(blocks):
@@ -152,7 +163,7 @@ def unknown_photos(blocks: list, known: set[str], path: str = "") -> list[str]:
         for where, url in photos_in(block):
             if url not in known:
                 problems.append(f"{here}.{where}: use only image URLs that find_photos or image_generate returned")
-        for where, children in child_lists(block):
+        for where, children in child_lists(block) + info_lists(block):
             problems += unknown_photos(children, known, f"{here}.{where}.")
     return problems
 
@@ -266,6 +277,29 @@ LIVING_MENU = ("\n\nBoards live: the id in a board's tag is its address, so a bo
                "in place (target) or connected to (links) instead of redrawn. See target and links.")
 
 
+def _gate(blocks: list, **kwargs) -> str | None:
+    """The refusal a widget in this board gets under the Advanced rendering setting, or None to go on drawing.
+
+    Off refuses every widget without storing anything. On runs the widget checker before the first widget from a
+    model and remembers the answer (`advanced.status`): a cached pass goes on, a cached fail returns text. A board
+    without a widget never touches the gate.
+    """
+    found = advanced.widgets(blocks)
+    if not found:
+        return None
+    if advanced.mode() != "on":  # off, missing or invalid: refuse before any board is stored
+        return advanced.OFF_REFUSAL
+    model = advanced.model_id(**kwargs)
+    known = advanced.status(model)
+    if known == "failed":
+        return advanced.GATE_FALLBACK_PLAIN
+    if known == "passed":
+        return None
+    problems = advanced.check_widgets(found)
+    advanced.record(model, not problems)
+    return advanced.gate_failure(problems) if problems else None
+
+
 def show_blocks(params: dict, **kwargs) -> str:
     if not surface.can_draw(session_id=str(kwargs.get("session_id") or "")):
         return surface.CANT_DRAW
@@ -274,6 +308,9 @@ def show_blocks(params: dict, **kwargs) -> str:
         return _not_drawn(["blocks: not valid JSON"])
     if not blocks:
         return _not_drawn(["blocks: give at least one block"])
+    refusal = _gate(blocks, **kwargs)
+    if refusal:  # a widget refused by the setting or the model's gate is never stored
+        return refusal
     problems = check_blocks(blocks) + follow_up_problems(params.get("follow_ups"))
     if problems:  # the check's problems come with how to write the blocks they're about
         return _not_drawn(problems, blocks)
@@ -282,8 +319,8 @@ def show_blocks(params: dict, **kwargs) -> str:
     if problems:
         return _not_drawn(problems)
     blocks = resolve_includes(blocks, problems)
-    if not problems:  # an included board can take the whole one past the nesting limit
-        problems = [deep] if (deep := too_deep(blocks)) else []
+    if not problems:  # an included board can take the whole one past the nesting limit or the details cap
+        problems = [p for p in (too_deep(blocks), too_many_details(blocks)) if p]
     if problems:
         return _not_drawn(problems)
     # The board's own placement words ride beside its blocks; said or not, a block can override either one.

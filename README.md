@@ -17,9 +17,9 @@
 **real, interactive UI** inside Hermes Desktop and the Hermes Webapp: charts, tables, day-by-day plans, photo strips,
 calculators with live charts, forms, checklists that remember your ticks, and step-by-step explainers.
 
-**New in 0.4:** boards you **keep working on** (ask for a change and the board updates in place), **full screen**
-and **export** to PNG, CSV and Markdown, tappable **follow-up suggestions**, new chart and table kinds, and a lighter
-guide that small and local models handle much better. [See what's new](#-new-in-04).
+**New in 0.5:** tap an **ⓘ** or any **chart point** for the details behind it, **nine more chart kinds**, ready board
+prompts behind a **✦ button**, and boards that take their **colours from your Hermes theme**.
+[See what's new](#-new-in-05).
 
 https://github.com/user-attachments/assets/0db53c5b-6528-486d-88d2-4eebe5acdc85
 
@@ -50,24 +50,22 @@ and a 401(k) what-if. **[▶ Also on YouTube](https://youtu.be/jknqytZrXAw)**
 
 https://github.com/user-attachments/assets/5b274da9-b756-4bb6-be72-9a5427fadc0d
 
-## 🆕 New in 0.4
+## 🆕 New in 0.5
 
-- **Boards you keep working on.** Ask "add Medicines to that checklist" or "put the chart on top", and the board
-  updates in place. Earlier versions stay one click away, and your ticks, answers and slider positions survive changes
-  to the rest of the board.
-- **Full screen and export.** Open any board across the whole window, and save a chart as a PNG, a table as a CSV
-  or the whole board as Markdown.
-- **Follow-up suggestions** you send with one tap, and **tables whose rows you tick** and send to the chat.
-- **More in the blocks:** scatter, waterfall, histogram and range charts; tables with typed columns, search, pages
-  and totals; progress rings and gauges; checklists with states and owners; numbered sources.
-- **A lighter guide for the model.** It reads a short menu and asks for a block's details only when it uses it, so
-  every message carries about half the tokens, and small and local models draw far more reliably (Gemma 4 31B went
-  from 17 to 28 good boards out of 34 on our evals).
-- **Fixes:** boards no longer arrive empty on local llama.cpp models, and a board's buttons can never run a command.
+- **Details behind an ⓘ.** A stop, a row, a card or a chart point can carry its own photos, facts, links and buttons.
+  The board stays short; a tap opens the rest.
+- **Charts you can open.** Tap any bar, point or slice for its full numbers, and ask about it in the chat. Nine more
+  kinds: gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap.
+- **The ✦ button** in the message box: eight ready board prompts with fields to fill in, plus your own saved ones.
+- **Boards that fit in.** Colours follow your Hermes theme, type follows the chat's text size in Hermes Desktop, and
+  long table cells show in full.
+- **The assistant closes a "reply owed" once you've answered**, and Today can show Fahrenheit.
+- **Experimental:** small interactive widgets the model builds itself. Off until you turn on Advanced rendering in
+  Settings → Plugins → hermes-genui.
+- **Fixes:** the plugin loads on Python 3.11, boards draw as soon as they arrive, and a button always sends to its own
+  chat.
 
-0.3 brought [Today](#-today-a-personal-assistant-in-your-own-hermes) and
-[dashboards you keep](#-dashboards-from-your-own-data).
-The full list is in the [changelog](CHANGELOG.md).
+The full list, with thanks to everyone who built it, is in the [changelog](CHANGELOG.md).
 
 ## 🚀 Install
 
@@ -122,7 +120,7 @@ In the Webapp this switch is per browser: see [the note below](#-using-the-webap
 | **Webapp in Safari on a Mac** | ✅ | Not tested yet | The same switch on Hermes v0.23.3 or newer. On older Hermes, use the [workaround](#safari-on-a-mac). |
 | **Webapp in Firefox** | Not tested yet | Not tested yet | Same switch as other browsers. |
 | **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead**: it runs in any browser, phones included. |
-| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; Android not tested yet) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
+| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; confirmed on Android by a user) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
 | **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
 | **Telegram, the CLI, other apps that use Hermes as a backend** | 📝 text and Markdown tables | ❌ | Nothing to do: the plugin sees the chat can't draw and has the model write text. |
 
@@ -297,7 +295,7 @@ Say *"refresh it every morning at 8"*.
 
 | Family | Blocks |
 |---|---|
-| 📈 **Charts** | line (with gain/loss colouring), columns, horizontal bars, donut, pie, stacked, area, combo, heatmap, scatter, waterfall, histogram, range, all with hover cards and keyboard support |
+| 📈 **Charts** | line (with gain/loss colouring), columns, horizontal bars, donut, pie, stacked, area, combo, heatmap, scatter, waterfall, histogram, range, gauge, bullet, funnel, pareto, radar, control, bubble, box, treemap, all with hover cards, tap-to-open details and keyboard support |
 | 🔢 **Numbers** | KPI cards with trend lines and worked-out changes, single stats, progress toward a goal (bars, rings, gauges), streaks |
 | 📋 **Tables and lists** | sortable tables with mini bars, typed columns, search, pages and totals, rows you tick and send; ranked lists with icons, photos or bars |
 | 🗓️ **Plans and days** | timelines (day by day, timed stops), checklists whose ticks are saved (with states and owners), a day's calendar with the week, Up next cards, a weather strip |
@@ -308,9 +306,40 @@ Say *"refresh it every morning at 8"*.
 
 Every board can open **full screen** and **export** its charts (PNG), tables (CSV) or the whole board (Markdown).
 
+### ⓘ Details behind (almost) anything
+
+A board stays a clean summary; the detail waits behind a small **ⓘ**. It is one container that works the same way
+on nearly every part of a board: tap it and a few blocks open, beside the item on a wide screen and right under it on
+a phone. In the text version they become indented lines under the item.
+
+| | |
+|---|---|
+| **Where an ⓘ can go** | timeline stops, list rows, structured table rows, Up next items, calendar events, tiles, cards, tasks, checklist items, KPI tiles, each photo, any whole block, and **chart points** |
+| **What can go inside** | text, heading, list, table, chart, KPIs, stat, photos, link, button, actions, badge, callout, source, divider, row, section, add-to-calendar, person, quote |
+| **How much** | One ⓘ opens up to 6 blocks, stacked. In one block, up to 12 of its items can have an ⓘ (say 12 of 30 hotels: details where a tap helps, not on every row). In one chart, up to 12 points can have details. The whole board can have up to 24 ⓘ's in total. What sits inside an ⓘ is not counted against these: a list of 20 rows inside one ⓘ is still one ⓘ. No ⓘ inside an ⓘ. |
+
+The model writes `info` on an item. A chart's points are just numbers in a list, so a chart carries `point_info`
+instead: the details for each point, by its label. A chart can drill down to the records behind each bar this way:
+a 7-day chart with a list of jobs behind every day uses 7 of the board's 24, however long each list is. A list draws
+up to 12 rows and a table up to 30, so for more records behind one point, use a table.
+
+```json
+{"type": "chart", "kind": "bar", "title": "Jobs finished", "x": ["Mon", "Tue"],
+ "series": [{"name": "Finished", "data": [2, 3]}],
+ "point_info": {"Tue": [{"type": "list", "items": [{"title": "Fix login bug"}, {"title": "Ship release notes"},
+                                                   {"title": "Renew certificate"}]}]}}
+```
+
+On a chart with details, a point without any offers **Ask about this point**, which puts a question in the message
+box.
+
 Plus **recipes**: ready-made plans the model follows for common asks. They cover trip planning, comparisons,
 what-ifs, stock dashboards, dashboards, reports, learning, explainers, trackers, the personal assistant and the Today
 page. A **recipe builder** lets you save your own.
+
+Advanced rendering is experimental, off by default, meant for small interactive cards and best with the most capable models.
+Change it in Settings → Plugins → hermes-genui, or from a terminal with
+`hermes plugins config hermes-genui`.
 
 ## 💬 What you can ask
 
@@ -348,6 +377,15 @@ out with the same components.
 
 Buttons under each board ask the obvious next question, such as *Make it $1,500*, *Add a day in Sequoia* or *More
 technical*, so you can keep going without typing.
+
+### Hosting a board in a wide space
+
+A board on its own page or in a wide pane can fill that space and resize with it. Add `data-hb-fill` to an
+element around the board. Boards in chat keep their usual reading width.
+
+```html
+<div data-hb-fill> ...the board renders here... </div>
+```
 
 ## 🔍 How it works
 
@@ -391,6 +429,38 @@ flowchart LR
 - **Live parts** of a page (weather, stock prices, system stats) are fetched by the plugin on a timer while a
   window is open: system every 5 s, stocks every minute, weather every 15 minutes.
 
+### Standalone board pages for compatible hosts
+
+GenUI also ships a self-contained renderer for external clients implementing the board-page contract
+([discussion #89](https://github.com/sagarmainkar/hermes-genui/discussions/89)). This is an integration API,
+not a claim that Conduit or other dashboard apps already support it.
+
+- `GET /api/plugins/hermes-genui/blocks/{id}/page` uses the authenticated dashboard's effective profile.
+  It serves the current board as UTF-8 HTML, marked `X-Hermes-GenUI-Page: 1`. Version-one boards include saved state.
+  Edited boards are view-and-try only: local controls work, but answers are not saved and chat actions are off.
+  Saved answers are not restored. Identity-aware persistence is a separate follow-up; historical-version requests
+  remain unsupported.
+  Missing boards return 404; unsupported versions or conflicting snapshots return 409; unavailable assets
+  or unsupported file APIs return 503. The server reader uses POSIX directory-descriptor and no-follow APIs.
+  The snapshot uses bounded repeated observations, not a transaction across files.
+- The page embeds the renderer, styles and data; no runtime Node installation or CDN is needed.
+  Local controls work without a host bridge. Photos are hidden by default. A compatible host can explicitly
+  request `?images=1` to permit HTTPS image loads only (other or repeated `images` values return 400).
+  The page still disallows direct navigation, downloads and other external resources.
+  A compatible host may enable chat and saved-state operations through narrowly scoped `window.hermes` methods.
+  Confirmed sends and drafts are reported as such; uncertain delivery is not automatically retried.
+- Standalone persistence records checklist ticks and confirmed form or table submissions. Unsent edits,
+  tabs, sliders and filters stay local to the open page. Saves replace the whole small state object;
+  the newest accepted save wins. Native board behavior and text fallback remain separate.
+- Hosts must enforce an opaque-origin script sandbox and block direct navigation, popups, downloads and
+  network access except for explicitly requested HTTPS photos. Before requesting the opt-in, the host must
+  isolate image loads from dashboard credentials and cookies, suppress referrers, and enforce safe public
+  destinations (including DNS resolution and redirects). The page's HTTPS-only CSP is not an IP filter.
+  Bind each permitted operation to the authenticated connection, profile, conversation,
+  board and document lifetime; independently check user activation and payloads, reject stale/replayed
+  operations, and revoke access when the document owner changes. Do not expose credentials or general REST/IPC.
+  The page's restrictive CSP is defense in depth, not a substitute for host enforcement.
+
 ## 🔒 Privacy, network and security
 
 **What leaves your machine**
@@ -401,13 +471,19 @@ flowchart LR
 | Weather on Today and weather sections | Open-Meteo (`api.open-meteo.com`, `geocoding-api.open-meteo.com`), with the city you chose |
 | Photos, in chat and for prepared ideas | Wikimedia Commons and Openverse APIs; Unsplash, Pexels or Tavily only if you added their keys; your configured web search; up to 256 KB of the top result pages (read only to their `</head>`) for their preview pictures; each photo host, briefly, to check the picture loads |
 | Prepared ideas and pay links | Your configured web search, with a few plain words from the item (*birthday cake, flowers*) or a company's name (*Xfinity pay bill online*). Never mail text. |
-| The assistant's checks | Your **profile's model**: each check sends it the new mail, read through your own mail server. A cloud model means your mail goes to that provider. |
+| The assistant's checks | Your **profile's model**: each check sends it the new mail and, while a reply is owed, the mail you sent since the last check (so a reply you sent closes it), read through your own mail server. A cloud model means your mail goes to that provider. |
 | Refreshing a kept dashboard | Your **profile's model**: it gets the results of the recorded tool calls. |
+| Opening a standalone board page | The authenticated requesting client receives the stored current board and, for version one, saved state for the effective profile. No additional third-party request or model call is made by the page endpoint. Photos are hidden by default. |
+| Standalone photos (`?images=1`) | The requesting client loads the HTTPS photos referenced by the board directly, subject to its host's network safeguards. Photo providers may observe the client's IP address, requested URL and request timing. No new model call is made. |
+| Standalone host actions | The compatible host forwards authorized chat actions to the owning conversation and whole-state saves to the owning board. Existing chat/model privacy rules still apply. |
 
 **What stays local**, in your profile under `plugin-data/hermes-genui/`:
 - **Boards** are saved as JSON, with checklist ticks next to them.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
   `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
+- **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
+  `check_render_capability`, whether its last check passed and how many checks it has had. No board, message or
+  prompt is kept there.
 - **The stand-in photo tool** is off by default. Switching `photo_test_tool` on registers `standin_photos`, which
   returns a fixed https link, a local path or a dead link so the photo path can be tried without an image key.
 - **The assistant's memory** (`assistant/`): its settings, the items it tracks (title, dates, amount, the sender,
@@ -415,10 +491,12 @@ flowchart LR
   next two weeks of your calendar. Chats see one-line summaries of items, never mail text.
 - **Kept dashboards** (`pages/`): each page's blocks, its layout and the tool calls a refresh repeats.
 - **Today's layout** (`dashboard.json`).
+- **Your saved prompts** for the ✦ button (`prompts.json`).
 - **Scheduled jobs** are ordinary Hermes jobs you can see under **Scheduled jobs**: the check, the ideas job and one
   refresh job per kept page. With the sample mailbox, setup also writes one small script into the profile's
   `scripts/` folder; it's removed when you stop the assistant.
-- **In the browser:** which of Needs you or Handled you last looked at.
+- **In the browser:** which of Needs you or Handled you last looked at, and whether the ✦ button has already turned
+  once. Whether the ✦ shows at all is the plugin's `prompt_button` setting, kept with Hermes's config.
 - System stats and your scheduled-task list are read on the machine running Hermes and never sent anywhere.
 - Desktop lists sessions from every profile, so a board that isn't in the active profile is looked up in your other
   profiles' folders on the same machine. Any profile can then load another profile's board by its id.
@@ -504,7 +582,18 @@ Each block costs space in the model's guide on every message, so we agree on the
 Built by [Sagar Mainkar](https://github.com/sagarmainkar), with Claude as a pair programmer. Made for the
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) community.
 
-**Thank you** to the people who built 0.4 with us:
+**Thank you** to the people who built 0.5 with us:
+[@leosgarza](https://github.com/leosgarza) (tap cards, nine chart kinds, richer cards and wide boards),
+[@phild4747](https://github.com/phild4747) (board pages for other apps and safe saves),
+[@apoapostolov](https://github.com/apoapostolov) (the widget block and its switch),
+[@pedroberaldo87](https://github.com/pedroberaldo87) (type that follows the chat, and the review behind wrapping tables),
+[@boraunlu](https://github.com/boraunlu) (wrapping tables),
+[@ebreen](https://github.com/ebreen) (boards that follow their own chat),
+[@dudicslevente](https://github.com/dudicslevente) (links and swipes on Desktop),
+[@Automata-intelligentsia](https://github.com/Automata-intelligentsia) (Fahrenheit) and
+[@davidcelekli](https://github.com/davidcelekli) (what a control chart should mark as unusual).
+
+And to the people who built 0.4:
 [@apoapostolov](https://github.com/apoapostolov) (new chart, table, KPI, list, progress, checklist and source fields,
 image-tool photos, tick-and-send tables and the eval prompts),
 [@leosgarza](https://github.com/leosgarza) (boards you keep working on, placement, full screen, follow-up suggestions

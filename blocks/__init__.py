@@ -28,7 +28,9 @@ from .atoms import (
 )
 from .briefing import check_briefing, text_briefing
 from .calculator import check_calculator, text_calculator
+from .cards import check_cards, text_cards
 from .calendar import check_calendar, text_calendar
+from .calendar_add import check_calendar_add, text_calendar_add
 from .callout import check_callout, text_callout
 from .upnext import check_upnext, text_upnext
 from .weather import check_weather, text_weather
@@ -44,16 +46,22 @@ from .kpis import check_kpis, check_stat, text_kpis, text_stat
 from .layers import check_layers, text_layers
 from .layout import check_container, check_tabs, text_container, text_tabs
 from .list import check_list, text_list
+from .person import check_person, text_person
 from .prepared import check_prepared, text_prepared
 from .progress import check_progress, text_progress
+from .quote import check_quote, text_quote
 from .simulate import check_simulate, text_simulate
+from .result import check_result, text_result
+from .suggestions import check_suggestions, text_suggestions
 from .source import check_source, text_source
 from .steps import check_steps, text_steps
 from .streak import check_streak, text_streak
 from .table import check_table, text_table
+from .tasks import check_tasks, text_tasks
 from .tiles import check_tiles, text_tiles
 from .timeline import check_timeline, text_timeline
 from .tracker import check_tracker, text_tracker
+from .widget import check_widget, text_widget
 
 TYPES = {
     "chart": (check_chart, text_chart),
@@ -63,6 +71,9 @@ TYPES = {
     "table": (check_table, text_table),
     "callout": (check_callout, text_callout),
     "source": (check_source, text_source),
+    "calendar_add": (check_calendar_add, text_calendar_add),
+    "person": (check_person, text_person),
+    "quote": (check_quote, text_quote),
     "list": (check_list, text_list),
     "progress": (check_progress, text_progress),
     "streak": (check_streak, text_streak),
@@ -70,6 +81,10 @@ TYPES = {
     "flip": (check_flip, text_flip),
     "actions": (check_actions, text_actions),
     "tiles": (check_tiles, text_tiles),
+    "cards": (check_cards, text_cards),
+    "tasks": (check_tasks, text_tasks),
+    "result": (check_result, text_result),
+    "suggestions": (check_suggestions, text_suggestions),
     "checklist": (check_checklist, text_checklist),
     "calendar": (check_calendar, text_calendar),
     "upnext": (check_upnext, text_upnext),
@@ -95,6 +110,7 @@ TYPES = {
     "button": (check_button, text_button),
     "image": (check_image, text_image),
     "bar": (check_bar, text_bar),
+    "widget": (check_widget, text_widget),
 }
 
 # Blocks the Today page draws from the plugin's own data, never offered to the model (they aren't in the catalog): a

@@ -144,8 +144,25 @@ cd web && npx vitest run && npx tsc --noEmit && npm run build
 The build refuses code bundled from outside `web/src`: Hermes supplies only `react`, `react/jsx-runtime` and
 `@hermes/plugin-sdk` to plugins, so don't add runtime dependencies.
 
-Every pull request runs the same checks on GitHub (`.github/workflows/checks.yml`). That includes a check that
-`desktop/plugin.js` matches `web/src`, so always commit the rebuilt bundle.
+The native build uses host-supplied React. The separate standalone build bundles its existing locked React,
+ReactDOM and scheduler dependencies, with their complete MIT notices in the generated JavaScript. It must not
+include the native SDK or native-only controls. When changing shared renderer code, build and check both targets:
+
+```sh
+cd web
+npm ci
+npm run build
+npm run build:standalone
+npm run check:standalone
+```
+
+Commit `desktop/plugin.js`, `core/assets/standalone.js` and `core/assets/standalone.sha256` when their contents
+change. Installed Hermes only reads the shipped standalone assets. Browser regression tests also need Chrome or
+Chromium and the installed frontend development dependencies; run `tests/test_standalone_*.py` with the Python
+checks above. The web CI job runs these tests and requires that none skip.
+
+Every pull request runs the checks on GitHub (`.github/workflows/checks.yml`), including verification that both
+shipped renderers match their source.
 
 ## What we keep simple
 

@@ -1,7 +1,7 @@
 ---
 name: assistant-check
 description: "One run of the personal assistant's scheduled check: see what's already tracked, read new mail and the calendar, open, move or close items (bills, renewals, orders, replies, alerts), and record it all with one assistant_report call."
-version: 0.2.0
+version: 0.2.1
 platforms: [linux, macos, windows]
 ---
 # Assistant check
@@ -13,19 +13,26 @@ you're already following, and you close things when the proof arrives.
 ## Steps
 
 1. **See what you're already tracking.** `assistant_open` lists every open item with its `ref`, whether it's overdue
-   or due soon, its amount and the last thing done. A later mail (a receipt, a renewal confirmation, a delivery) is
-   matched against this list.
+   or due soon, its amount and the last thing done; a reply owed also shows who asked (`from`) and when
+   (`received`). A later mail (a receipt, a renewal confirmation, a delivery, the user's reply) is matched against
+   this list.
 
 ```text
 {"tool": "assistant_open", "args": {}}
 ```
 
 2. **Read what's new.**
-   - **Demo source:** `assistant_inbox` gives the mail since the last check; `assistant_calendar` the next 14 days.
+   - **Demo source:** `assistant_inbox` gives the mail since the last check, the user's own sent mail included
+     (marked `sent: true`, with `to` and `in_reply_to`: the id of the mail it answers); `assistant_calendar` the
+     next 14 days.
    - **A real source** (the prompt names an MCP server, e.g. gmail): search its mail since the last check (Gmail:
      `gmail_search` with `after:<last check date> -category:promotions -category:social`, up to 30), read the ones
      that may need the user with `gmail_read`, and list the next 14 days of events with its calendar tool
      (`calendar_list_events`). The message id is each new item's `ref`.
+   - **What the user sent**, only while a **replies** item is open or this run opens one (a real source): search
+     the sent mail since the last check too (Gmail: `gmail_search` with `in:sent after:<last check date>`, up to
+     30). The new-mail search doesn't reliably include it, and a reply the user sent is the proof that closes a
+     reply owed. A sent mail never opens an item.
 
 ```text
 {"tool": "assistant_inbox", "args": {}}
@@ -38,6 +45,11 @@ you're already following, and you close things when the proof arrives.
      `evidence_ref`: the id of the mail that proves it. A close changes nothing else. Amounts must match; a promo or
      an offer from the same company closes nothing. An item marked "reopened by the user" stays open unless a newer
      mail proves it.
+   - **A reply owed** closes when a sent mail answers it, all three true: its `to` includes the item's `from`
+     address (from step 1), it was sent after the item's `received`, and it is in the same thread or answers that
+     mail (`in_reply_to` its ref, or the same subject after "Re:"). Verb `Replied`, `evidence_ref` the sent mail's
+     id. A sent mail to someone else, even in the same thread, or one that only forwards their mail, closes nothing;
+     an item with no `from` closes only by the user.
    - **Move** an item (same ref, new `detail`, `due` or `taken`): shipped, out for delivery, a late fee added.
    - **Open** a new item with the mail's id as its `ref`. Piles:
      - **bills**: an amount and a due date.
@@ -77,6 +89,12 @@ Closing the bill when its receipt arrives (the open item's ref, the receipt as e
 
 ```text
 {"tool": "assistant_report", "args": {"items": [{"ref": "xfinity-bill", "pile": "bills", "title": "Xfinity", "status": "done", "verb": "Paid", "why": "confirmation mail, $89.98", "evidence_ref": "xfinity-paid"}], "summary": "Xfinity paid"}}
+```
+
+Closing a reply owed when the user's answer turns up in sent mail (the sent mail as evidence):
+
+```text
+{"tool": "assistant_report", "args": {"items": [{"ref": "emma-saturday", "pile": "replies", "title": "Emma asks about Saturday", "status": "done", "verb": "Replied", "why": "you answered Emma in the same thread", "evidence_ref": "sent-emma-saturday"}], "summary": "Replied to Emma"}}
 ```
 
 ## Rules

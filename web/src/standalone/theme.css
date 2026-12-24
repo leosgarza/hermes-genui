@@ -1,0 +1,182 @@
+/* Host declarations win over these zero-specificity defaults.
+   Keep the shared GenUI stylesheet as the actual block theme. */
+:where(html.hb-standalone-page) {
+  color-scheme: light dark;
+  --foreground: #1f2328;
+  --background: #ffffff;
+
+  /* Older hosts may supply the contract's original variable names
+     without the newer Hermes aliases. */
+  --ui-text-tertiary: var(
+    --muted-foreground,
+    color-mix(in srgb, var(--foreground) 70%, transparent)
+  );
+  --ui-accent: var(--accent, var(--theme-primary, #2f6fed));
+  --ui-stroke-tertiary: var(
+    --border,
+    color-mix(in srgb, var(--foreground) 10%, transparent)
+  );
+  --ui-bg-card: var(
+    --card,
+    color-mix(in srgb, var(--foreground) 3%, transparent)
+  );
+
+  color: var(--foreground);
+  background-color: var(--background);
+  font-family: system-ui, sans-serif;
+}
+
+:where(html.hb-standalone-page.dark) {
+  --foreground: #e6edf3;
+  --background: #0d1117;
+  --ui-success: #3fb950;
+}
+
+/* Use a contrasting accent foreground where the browser supports
+   it. Otherwise the shared renderer retains its existing fallback.
+   An explicit host foreground token still takes precedence. */
+@supports (color: contrast-color(red)) {
+  :where(html.hb-standalone-page) {
+    --dt-midground-foreground: contrast-color(var(--ui-accent));
+  }
+}
+
+/* Natural content height, independent of the host viewport.
+   A formatting context contains the board's outer margins without
+   creating a new containing block for fixed chart overlays. */
+:where(html.hb-standalone-page) > body {
+  margin: 0;
+}
+
+:where(html.hb-standalone-page) #hb-standalone-root {
+  display: flow-root;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+/* Disabled controls retain their labels and data but must not advertise
+   an available action. Scope this presentation to standalone pages:
+   the shared/native renderer keeps its existing styles. */
+html.hb-standalone-page .hb-blocks button:disabled {
+  cursor: default;
+  transform: none;
+  transition: none;
+}
+
+/* Quiet action controls, including a disabled Send button. Keep the
+   foreground legible rather than fading the entire control. */
+html.hb-standalone-page .hb-blocks button:disabled:is(
+  .hb-card-action,
+  .hb-card-secondary,
+  .hb-sug-btn,
+  .hb-pill,
+  .hb-cal-ask,
+  .hb-prep-ask,
+  .hb-tr-help
+) {
+  color: var(--hb-ink-2);
+  background: var(--hb-well);
+  border-color: var(--hb-line-strong);
+  text-decoration: none;
+  opacity: 1;
+  box-shadow: none;
+}
+
+/* Secondary actions retain their quieter, unfilled form. */
+html.hb-standalone-page .hb-blocks button.hb-card-secondary:disabled {
+  background: transparent;
+}
+
+/* These rows still convey meaningful information. Suppress their
+   interactive highlight without dimming status or priority colors. */
+html.hb-standalone-page .hb-blocks button:disabled:is(
+  .hb-task-hit,
+  .hb-list-button
+) {
+  background-color: transparent;
+}
+
+/* Standalone acknowledgement presentation.
+   Keep these rules outside the shared native form stylesheet. */
+
+html.hb-standalone-page
+.hb-standalone-action-feedback:empty {
+  margin: 0;
+  padding: 0;
+}
+
+/* Use the host's theme tokens here: this status area lives
+   outside the shared hb-blocks container. */
+html.hb-standalone-page
+.hb-standalone-action-status:not([data-status="idle"]) {
+  box-sizing: border-box;
+  max-width: 720px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--ui-stroke-tertiary);
+  border-radius: 12px;
+  background: var(--ui-bg-card);
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+html.hb-standalone-page
+.hb-standalone-action-status:not([data-status="idle"])
+> .hb-standalone-action-feedback {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+html.hb-standalone-page
+.hb-standalone-action-status:not([data-status="idle"])
+> [role="note"] {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ui-text-tertiary);
+}
+
+/* Let the acknowledgement occupy the available width instead
+   of competing with the submit button in a narrow flex row. */
+html.hb-standalone-page .hb-form-foot {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+html.hb-standalone-page
+.hb-form-foot > :is(.hb-form-note, [role="note"]) {
+  flex: 1 1 100%;
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+html.hb-standalone-page .hb-form-foot > [role="note"] {
+  color: var(--hb-muted);
+}
+
+html.hb-standalone-page .hb-form-foot > .hb-form-done {
+  min-width: 0;
+}
+
+html.hb-standalone-page .hb-form-foot > button {
+  flex: 0 1 auto;
+  max-width: 100%;
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+
+/* A locked form with its own pending or uncertain status
+   already explains why submission is unavailable.
+   Keep the board-wide connection notice visible. */
+html.hb-standalone-page
+.hb-form[aria-disabled="true"]
+.hb-form-foot:has(> .hb-form-note[role="status"])
+> [role="note"] {
+  display: none;
+}

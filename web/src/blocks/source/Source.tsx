@@ -1,13 +1,16 @@
 // The small line saying where the data came from, or a numbered list of named sources.
+import { useContext } from "react";
+import { RenderCapabilities } from "../../core/renderCapabilities";
 import type { SourceBlock, SourceItem } from "./read";
 
 type SourceProps = Omit<SourceBlock, "type">;
 
 function Row({ item, index }: { item: SourceItem; index: number }) {
-  const name = item.url ? (
+  const { externalResources } = useContext(RenderCapabilities);
+  const name = item.url && externalResources ? (
     <a href={item.url} target="_blank" rel="noreferrer">{item.label}</a>
   ) : (
-    <span>{item.label}</span>
+    <span>{item.label}{item.url && !externalResources ? " (link unavailable)" : ""}</span>
   );
   return (
     <li className="hb-source-row">
@@ -21,6 +24,7 @@ function Row({ item, index }: { item: SourceItem; index: number }) {
 }
 
 export function Source({ text, url, title, items }: SourceProps) {
+  const { externalResources } = useContext(RenderCapabilities);
   if (items?.length) {
     return (
       <div className="hb-source hb-source-list">
@@ -33,5 +37,8 @@ export function Source({ text, url, title, items }: SourceProps) {
   }
   if (!text) return null;
   if (!url) return <div className="hb-source">{text}</div>;
+  if (!externalResources) {
+    return <div className="hb-source">{text} (link unavailable)</div>;
+  }
   return <div className="hb-source"><a href={url} target="_blank" rel="noreferrer">{text}</a></div>;
 }

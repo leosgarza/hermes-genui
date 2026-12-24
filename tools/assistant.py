@@ -99,7 +99,7 @@ OPEN_MAX = 60
 
 def _open_lines(home: Path, now: datetime) -> str:
     """What the check is already tracking, one line each, soonest due first: its ref (to move or close it), pile,
-    title, state worked out from the date, amount, and the last thing done about it."""
+    title, state worked out from the date, amount, for a reply owed who asked and when, and the last thing done."""
     items = [i for i in memory.load_items(_blocks(home)) if i.get("status") in ("suggested", "pending")]
     if not items:
         return "No open items."
@@ -108,7 +108,10 @@ def _open_lines(home: Path, now: datetime) -> str:
     for item in items[:OPEN_MAX]:
         words = track.state(item, now.date())[1]
         last = item.get("taken") or ((item.get("history") or [{}])[-1].get("what") or "")
+        reply = item.get("pile") == "replies"  # a sent mail closes it only if it answers this sender, after this
         parts = [item.get("ref"), item.get("pile"), item.get("title"), words, item.get("amount"),
+                 f"from: {item['from']}" if reply and item.get("from") else None,
+                 f"received: {item['received']}" if reply and item.get("received") else None,
                  f"last: {last}" if last else None, "reopened by the user" if item.get("reopened_by_user") else None]
         lines.append(" · ".join(str(p) for p in parts if p))
     return "\n".join(lines)
@@ -296,8 +299,9 @@ def _setup(params: dict, home: Path, now: datetime) -> str:
         if action == "next":
             config.update(demo_act=2, demo_next_at=now.isoformat())
             memory.save_config(config, blocks)
-            return ("Act 2 is arriving in the sample inbox now: a payment, a renewal, a delivery, a late fee and a "
-                    "promo. Run the assistant's check now (cronjob_manage run with its id) to see Today change.")
+            return ("Act 2 is in the sample inbox now: a payment, a renewal, a delivery, a late fee, a promo, and "
+                    "your reply to Mom in sent mail. Run the assistant's check now (cronjob_manage run with its id) to "
+                    "see Today change.")
         memory.clear(blocks)
         memory.save_config({**config, "demo_anchor": now.date().isoformat(), "demo_act": 1, "last_check": None,
                             "demo_next_at": None, "demo_reset_at": now.isoformat()}, blocks)
@@ -369,7 +373,8 @@ def run(name: str, params: dict, home: Path | None = None, now: datetime | None 
         return _open_lines(home, now)
     if name in ("assistant_inbox", "assistant_calendar") and config.get("source") != "demo":
         return (f"This assistant reads mail and calendar from the {config['source']} MCP server: use its tools "
-                "(search mail since the last check, list the next 14 days of events).")
+                "(search mail since the last check, and your sent mail too while a reply is owed; list the next "
+                "14 days of events).")
     if name == "assistant_inbox":
         since = params.get("since") or config.get("last_check")
         mails = demo.inbox(now, datetime.fromisoformat(since) if since else None, *_story(config))

@@ -8,8 +8,8 @@
 @container (min-width: 700px) { .hb-up-row { --up-n: 4; } }
 @container (min-width: 880px) { .hb-up-row { --up-n: 5; } }
 @container (min-width: 1060px) { .hb-up-row { --up-n: 6; } }
-.hb-up-heading { font-size: 13px; font-weight: 700; color: var(--hb-ink-2); }
-.hb-up-row { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 0 8px;
+.hb-up-heading { font-size: calc(13 * var(--hb-px, 1px)); font-weight: 700; color: var(--hb-ink-2); }
+.hb-up-row { display: flex; gap: 12px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; padding: 2px 0 8px;
   scrollbar-width: none; }
 .hb-up-card { all: unset; box-sizing: border-box; cursor: pointer; scroll-snap-align: start; flex: 0 0 calc((100% - (var(--up-n) - 1) * 12px) / var(--up-n));
   min-width: 0; min-height: 168px; padding: 12px; border-radius: 24px; display: flex; flex-direction: column;
@@ -19,20 +19,31 @@
 .hb-up-card:hover { transform: translateY(-2px); }
 .hb-up-card:active { transform: scale(.98); }
 .hb-up-card:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
+/* A card with details sits in a cell that takes its place in the row; the ⓘ is in the cell's bottom-right corner,
+   where nothing else of the card is (the art is top-right). The open details sit once after the row (in the compact
+   grid, right after the card: see there). */
+.hb-up-cell { position: relative; display: flex; flex: 0 0 calc((100% - (var(--up-n) - 1) * 12px) / var(--up-n)); min-width: 0;
+  scroll-snap-align: start; }
+.hb-up-cell > .hb-up-card { flex: 1 1 auto; }
+.hb-up-cell > .hb-info-mark { position: absolute; right: 8px; bottom: 8px; z-index: 1; opacity: .7; }
+.hb-up-cell > .hb-info-mark:not([aria-expanded="true"]):not(:hover) { color: #1d1a2c; }
+.dark .hb-up-cell > .hb-info-mark:not([aria-expanded="true"]):not(:hover) { color: #f4f2fb; }
+.hb-up-cell > .hb-info-mark:hover, .hb-up-cell > .hb-info-mark[aria-expanded="true"] { opacity: 1; }
+.hb-up .hb-info-peeks > .hb-info-peek-at > .hb-info-peek { margin-top: 0; }
 .hb-up-top { display: flex; align-items: flex-start; justify-content: space-between; }
 .hb-up-top > span { display: flex; flex-direction: column; }
-.hb-up-weekday { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; opacity: .75; }
+.hb-up-weekday { display: inline-flex; align-items: center; gap: 6px; font-size: calc(12 * var(--hb-px, 1px)); font-weight: 600; opacity: .75; }
 .hb-up-source { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%;
   background: rgba(255, 255, 255, .85); color: #4a4560; }
 .dark .hb-up-source { background: rgba(255, 255, 255, .14); color: #f4f2fb; }
-.hb-up-day { font-size: 32px; line-height: 1; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
-.hb-up-title { margin-top: 10px; font-size: 14.5px; line-height: 1.25; font-weight: 600; display: -webkit-box;
+.hb-up-day { font-size: calc(32 * var(--hb-px, 1px)); line-height: 1; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.hb-up-title { margin-top: 10px; font-size: calc(14.5 * var(--hb-px, 1px)); line-height: 1.25; font-weight: 600; display: -webkit-box;
   -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 36px; }
-.hb-up-meta { margin-top: auto; padding-top: 6px; font-size: 12.5px; opacity: .7; font-variant-numeric: tabular-nums; }
+.hb-up-meta { margin-top: auto; padding-top: 6px; font-size: calc(12.5 * var(--hb-px, 1px)); opacity: .7; font-variant-numeric: tabular-nums; }
 /* A tracked item's state: a small pill (dot + words) on a translucent ground, so the card's own colours stay. Red only
    for overdue; amber for today and soon. */
 .hb-up-state { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin-top: 6px;
-  padding: 3px 7px; border-radius: 999px; font-size: 11px; line-height: 1.2; font-weight: 600;
+  padding: 3px 7px; border-radius: 999px; font-size: calc(11 * var(--hb-px, 1px)); line-height: 1.2; font-weight: 600;
   background: rgba(255, 255, 255, .78); }
 .dark .hb-up-state { background: rgba(0, 0, 0, .32); }
 .hb-up-state::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -44,9 +55,19 @@
 .hb-up-compact { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 8px; overflow: visible;
   padding: 0; grid-auto-rows: auto; }
 .hb-up-compact .hb-up-card { min-height: 112px; padding: 10px; border-radius: 16px; }
-.hb-up-compact .hb-up-day { font-size: 22px; }
-.hb-up-compact .hb-up-title { margin-top: 6px; font-size: 13px; min-height: 0; }
-.hb-up-compact .hb-up-meta { font-size: 11.5px; }
-.hb-up-compact > :nth-child(n+9) { display: none; }
-@container (max-width: 480px) { .hb-up-compact { grid-template-columns: 1fr 1fr; } .hb-up-compact > :nth-child(n+5) { display: none; } }
+.hb-up-compact .hb-up-day { font-size: calc(22 * var(--hb-px, 1px)); }
+.hb-up-compact .hb-up-title { margin-top: 6px; font-size: calc(13 * var(--hb-px, 1px)); min-height: 0; }
+.hb-up-compact .hb-up-meta { font-size: calc(11.5 * var(--hb-px, 1px)); }
+/* At most 8 cards (4 at 480px or less). Only cards count: an open peek's wrapper is a child of the grid too, and
+   would otherwise push the last card shown out. */
+.hb-up-compact > :nth-child(n+9 of .hb-up-card, .hb-up-cell) { display: none; }
+@container (max-width: 480px) {
+  .hb-up-compact { grid-template-columns: 1fr 1fr; }
+  .hb-up-compact > :nth-child(n+5 of .hb-up-card, .hb-up-cell) { display: none; }
+}
+/* The compact grid wraps, so a card's open details sit right after it, as a full-width row under the card's own row;
+   dense lets the cards after it fill the rest of that row. (The grid is auto-fit: while the peek is open, a grid with
+   fewer cards than fit in a row keeps its empty tracks, so those cards are narrower until it closes.) */
+.hb-up-compact:has(> .hb-info-peek-at) { grid-auto-flow: row dense; }
+.hb-up-compact > .hb-info-peek-at > .hb-info-peek { grid-column: 1 / -1; margin-top: 0; }
 @media (prefers-reduced-motion: reduce) { .hb-up-card { transition: none; } .hb-up-card:hover { transform: none; } }

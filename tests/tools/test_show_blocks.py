@@ -8,8 +8,12 @@ from conftest import load_plugin_package
 load_plugin_package()
 tools = importlib.import_module("hermes_genui.tools.show_blocks")
 plugin_store = importlib.import_module("hermes_genui.core.store")
+advanced = importlib.import_module("hermes_genui.core.advanced")
 
 TIMELINE = {"type": "timeline", "groups": [{"label": "Day 1", "items": [{"time": "09:00", "title": "Belém Tower"}]}]}
+WIDGET = {"type": "widget", "version": 1, "id": "demo", "title": "Demo", "data": {}, "state": {}, "computed": {},
+          "view": [{"kind": "text", "id": "heading", "text": "Demo"}]}
+BROKEN_WIDGET = {**WIDGET, "view": [{"kind": "text", "text": "Demo"}]}
 
 
 @pytest.fixture
@@ -200,6 +204,16 @@ def test_an_include_cant_nest_a_board_too_deep(store_dir):
     result = tools.show_blocks({"blocks": [nested_rows(7, {"type": "include", "id": deep_id})]})
     assert result.startswith("Not drawn. Fix these and call show_blocks again:\n- 0.children.0")
     assert result.endswith(": nested too deep (max 8)")
+
+
+def test_includes_cant_take_a_board_past_its_details_cap(store_dir):
+    twelve = [{"type": "list", "items": [{"title": f"Item {i}", "info": [{"type": "text", "text": "x"}]}
+                                         for i in range(12)]}]
+    board_id = plugin_store.save(twelve, root=store_dir)
+    include = {"type": "include", "id": board_id}
+    assert tools.show_blocks({"blocks": [include] * 2}).strip().splitlines()[-1].startswith("::blocks")  # 24
+    assert tools.show_blocks({"blocks": [include] * 3}) == (
+        "Not drawn. Fix these and call show_blocks again:\n- blocks: too many details (max 24 per board)")
 
 
 def test_resolve_includes_is_depth_guarded(store_dir):
@@ -475,3 +489,142 @@ def test_every_object_list_in_the_schema_stays_open_for_grammar_constrained_serv
     for name, items in lists.items():
         assert items == {"type": "object", "additionalProperties": True}, name
     assert lists["blocks"] is not lists["links"]  # one copy each: a caller changing one list cannot change the others
+# --- the Advanced rendering gate (#64) ----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def gate(tmp_path, monkeypatch):
+    """The setting and a gate root of its own, so a board write and a gate write are easy to tell apart."""
+    settings = {"advanced_rendering": "off"}
+    monkeypatch.setattr(advanced, "_CONFIG", [lambda key, default=None: settings.get(key, default)])
+    monkeypatch.setattr(advanced, "default_root", lambda: tmp_path / "gate")
+    return settings
+
+
+def test_off_refuses_a_widget_and_stores_nothing(store_dir, gate):
+    result = tools.show_blocks({"blocks": [WIDGET]})
+    assert result == advanced.OFF_REFUSAL
+    assert list(store_dir.glob("*.json")) == []
+    assert not (store_dir / "gate" / advanced.GATE_FILE).exists()
+
+
+def test_a_missing_or_invalid_setting_means_off(store_dir, gate):
+    for value in (None, "auto", "sometimes"):
+        gate["advanced_rendering"] = value
+        assert tools.show_blocks({"blocks": [WIDGET]}, model="small-local") == advanced.OFF_REFUSAL
+    assert list(store_dir.glob("*.json")) == []
+    assert advanced.status("small-local") is None
+
+
+def test_off_takes_effect_on_the_next_call_after_switching_from_on(store_dir, gate):
+    gate["advanced_rendering"] = "on"
+    first = tools.show_blocks({"blocks": [WIDGET]}, model="small-local")
+    assert plugin_store.load(stored_id(first), root=store_dir) == [WIDGET]
+    gate["advanced_rendering"] = "off"
+    assert tools.show_blocks({"blocks": [WIDGET]}, model="small-local") == advanced.OFF_REFUSAL
+    assert len(list(store_dir.glob("*.json"))) == 1  # no second board was stored
+
+
+def test_on_refuses_a_malformed_widget_and_records_a_failed_gate(store_dir, gate):
+    gate["advanced_rendering"] = "on"
+    result = tools.show_blocks({"blocks": [BROKEN_WIDGET]}, model="small-local")
+    assert result.startswith("Not drawn.")
+    assert '0.view.0: element needs an id like "heading"' in result
+    assert result.endswith(advanced.GATE_FALLBACK_PLAIN)
+    assert advanced.status("small-local") == "failed"
+    assert list(store_dir.glob("*.json")) == []
+
+
+def test_on_draws_a_valid_widget_and_records_a_pass(store_dir, gate):
+    gate["advanced_rendering"] = "on"
+    result = tools.show_blocks({"blocks": [WIDGET]}, model="small-local")
+    assert result.strip().splitlines()[-1].startswith('::blocks{id="')
+    assert advanced.status("small-local") == "passed"
+    assert plugin_store.load(stored_id(result), root=store_dir) == [WIDGET]
+
+
+def test_on_refuses_the_next_widget_from_a_model_that_failed(store_dir, gate):
+    gate["advanced_rendering"] = "on"
+    advanced.record("small-local", False)
+    result = tools.show_blocks({"blocks": [WIDGET]}, model="small-local")
+    assert result == advanced.GATE_FALLBACK_PLAIN
+    assert list(store_dir.glob("*.json")) == []
+
+
+def test_a_non_widget_board_is_unchanged_and_leaves_the_gate_alone(store_dir, gate):
+    gate["advanced_rendering"] = "on"
+    result = tools.show_blocks({"blocks": [TIMELINE]}, model="small-local")
+    assert plugin_store.load(stored_id(result), root=store_dir) == [TIMELINE]
+    assert advanced.status("small-local") is None
+    assert not (store_dir / "gate" / advanced.GATE_FILE).exists()
+
+
+def test_an_explicit_passed_check_lets_the_first_widget_draw(store_dir, gate):
+    gate["advanced_rendering"] = "on"
+    check = importlib.import_module("hermes_genui.tools.check_render_capability")
+    assert check.check_render_capability({"blocks": [WIDGET]}, model="small-local") == check.PASS_TEXT
+    result = tools.show_blocks({"blocks": [WIDGET]}, model="small-local")
+    assert result.strip().splitlines()[-1].startswith('::blocks{id="')
+    gate_file = store_dir / "gate" / advanced.GATE_FILE
+    record = json.loads(gate_file.read_text(encoding="utf-8"))
+    assert record["models"]["small-local"] == {"status": "passed", "checks": 1}
+
+
+WHY_PHOTO = "use only image URLs that find_photos or image_generate returned"
+
+
+def test_person_photo_must_come_from_find_photos(store_dir):
+    person = {"type": "person", "name": "Ada", "image": "https://made.up/ada.jpg"}
+    result = tools.show_blocks({"blocks": [person]})
+    assert result == f"Not drawn. Fix these and call show_blocks again:\n- 0.image: {WHY_PHOTO}"
+    plugin_store.remember_photo_urls(["https://made.up/ada.jpg"])
+    assert tools.show_blocks({"blocks": [person]}).strip().splitlines()[-1].startswith('::blocks{id="')
+
+
+def test_photos_in_a_person_without_a_photo_is_empty():
+    assert tools.photos_in({"type": "person", "name": "Ada"}) == []
+
+
+def test_unknown_photo_inside_item_details_is_refused(store_dir):
+    images = {"type": "images", "images": [{"url": "https://made.up/b.jpg"}]}
+    timeline = {"type": "timeline", "groups": [{"label": "Day 1", "items": [
+        {"time": "09:00", "title": "Tower"}, {"time": "11:00", "title": "Alfama", "info": [images]}]}]}
+    result = tools.show_blocks({"blocks": [timeline]})
+    assert result == ("Not drawn. Fix these and call show_blocks again:\n"
+                      f"- 0.groups.0.items.1.info.0.images.0: {WHY_PHOTO}")
+    plugin_store.remember_photo_urls(["https://made.up/b.jpg"])
+    assert tools.show_blocks({"blocks": [timeline]}).strip().splitlines()[-1].startswith('::blocks{id="')
+
+
+def test_person_photo_inside_details_is_refused(store_dir):
+    person = {"type": "person", "name": "Ada", "image": "https://made.up/ada.jpg"}
+    callout = {"type": "callout", "tone": "tip", "text": "Ask her.", "info": [person]}
+    assert tools.unknown_photos([callout], set()) == [f"0.info.0.image: {WHY_PHOTO}"]
+    assert tools.unknown_photos([callout], {"https://made.up/ada.jpg"}) == []
+
+
+def test_unknown_photo_inside_a_chart_point_info_is_refused(store_dir):
+    chart = {"type": "chart", "kind": "bar", "x": ["Q1", "Q2"], "series": [{"name": "Sales", "y": [1, 2]}],
+             "point_info": {"Q1": [{"type": "image", "url": "https://made.up/q1.jpg"}]}}
+    assert tools.unknown_photos([chart], set()) == [f"0.point_info.Q1.0.url: {WHY_PHOTO}"]
+    assert tools.unknown_photos([chart], {"https://made.up/q1.jpg"}) == []
+
+
+def test_unknown_photo_inside_a_section_inside_details_is_refused(store_dir):
+    section = {"type": "section", "title": "More", "children": [{"type": "image", "url": "https://made.up/s.jpg"}]}
+    callout = {"type": "callout", "tone": "tip", "text": "Ask her.", "info": [section]}
+    assert tools.unknown_photos([callout], set()) == [f"0.info.0.children.0.url: {WHY_PHOTO}"]
+    assert tools.unknown_photos([callout], {"https://made.up/s.jpg"}) == []
+
+
+def test_person_photo_written_as_photo_is_checked():
+    person = {"type": "person", "name": "Ada", "photo": "https://made.up/ada.jpg"}
+    callout = {"type": "callout", "tone": "tip", "text": "Ask her.", "info": [person]}
+    assert tools.unknown_photos([person], set()) == [f"0.photo: {WHY_PHOTO}"]
+    assert tools.unknown_photos([callout], set()) == [f"0.info.0.photo: {WHY_PHOTO}"]
+    assert tools.unknown_photos([person, callout], {"https://made.up/ada.jpg"}) == []
+
+
+def test_person_image_wins_over_photo():
+    both = {"type": "person", "name": "Ada", "image": "https://a.example/i.jpg", "photo": "https://made.up/p.jpg"}
+    assert tools.photos_in(both) == [("image", "https://a.example/i.jpg")]

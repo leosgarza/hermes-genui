@@ -45,6 +45,17 @@ def test_chart_and_number_guidance():
     assert "trend: 2-60 numbers" in by_kind["kpis"]["fields"]
 
 
+def test_widget_carries_its_own_example_line_in_the_full_guide():
+    """A widget holds a whole view, so the full guide prints it as a heading and a parseable example, not an atom line;
+    the example is what a model copies, so it must stay valid JSON with a view (#62)."""
+    lines = describe().splitlines()
+    entry = next(one for one in CATALOG["blocks"] if one["kind"] == "widget")
+    head = next(index for index, line in enumerate(lines) if line.startswith("widget: "))
+    assert entry["for"] in lines[head] and entry["use_when"] in lines[head]
+    example = json.loads(lines[head + 1].removeprefix("Example: "))
+    assert example["type"] == "widget" and example["version"] == 1 and example["view"]
+
+
 def test_flow_says_it_is_a_chain_and_where_branching_graphs_go():
     by_kind = {entry["kind"]: entry for entry in CATALOG["blocks"]}
     flow, steps = by_kind["flow"], by_kind["steps"]
@@ -60,3 +71,11 @@ def test_the_about_line_tells_the_model_its_blocks_can_ask_for_their_place():
     # (describe()'s opening), rather than repeated in all 39 field lists.
     assert "align: left | center | right" in CATALOG["about"]
     assert "text_align" in CATALOG["about"]
+
+
+def test_the_about_line_teaches_details_once_for_the_full_guide():
+    # The full guide has no block_guide to fetch the details guide from, so the about line says it once (not in
+    # every entry): which items take info, its cap and title, and a chart's point_info.
+    sentence = next(s for s in CATALOG["about"].split(". ") if "info" in s) if "info" in CATALOG["about"] else ""
+    assert "info:" in sentence and "info_title" in sentence and "point_info" in sentence
+    assert len(CATALOG["about"]) <= 189 + 250

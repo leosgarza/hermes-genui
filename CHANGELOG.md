@@ -2,6 +2,145 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.5.0 — details behind every item, and many more charts
+
+A board stays a clean summary, and everything else waits one tap away. Most of the chart work and many of the fixes
+came from contributors. Thank you, all of you (see the end).
+
+### Details behind an ⓘ
+
+- **Tap ⓘ for more.** A list row, timeline stop, table row, card, tile, task, checklist item, up-next item, calendar
+  event, KPI or photo can carry `info`: a few blocks (photos, a line, a facts table, a chart, links, buttons) behind
+  a small ⓘ. A block can carry them in its corner too. On a wide board they open in a panel beside the ⓘ; on a phone,
+  or where the panel won't fit, they open in place under the item. Esc closes them, a photo opened from them first.
+- **Details on chart points** (`point_info`): up to 12 points of a chart, or every tile of a 12-sector treemap, can
+  open their own chart and facts. The hover card says "Tap for details" where a point has them; on a chart with
+  details for some points, the others offer "Ask about this point".
+- **New blocks for details:** `calendar_add` (an Add to calendar button with a real .ics file), `person` and `quote`.
+- The plain-text version lists each item's details on an indented line under it.
+
+### Charts you can open
+
+- **Tap any bar, point, slice or row** (#81) and a card opens for exactly that one: its label, every series's full
+  value, its share or place where that means something, and the source. From the keyboard: arrows to pick, Enter to
+  open, Esc to close.
+- **"Ask about this point"** (#118) sits in that card and names the records behind the point, so the question reaches
+  the chat complete.
+- **Nine more chart kinds** (#106): gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap. They share
+  the hover card, keyboard, details and export of the other charts. A control chart marks an unusual reading even
+  when it has only a few (#148).
+
+### Prompt ideas: the ✦ button
+
+- **✦ in the message box** opens a list in two tabs: **Recipes** and **My prompts** (ones you pasted and saved, the
+  same on every device). **Use prompt** puts the text in the message box; it never sends. "Show ✦ prompt ideas in the
+  message box", beside the plugin's other settings in Settings → Plugins → hermes-genui, turns the button off or on.
+- **Recipes:** eight whole-board prompts, one per use case (Trip planner, Stock deep-dive, Compare & pick, My week,
+  Learn a topic, Loan what-if, Habit tracker, Research report), each with ⓘ details and suggestion buttons.
+- **Preview:** on a wide window the list has two panes: hover a row (or use ↑↓) and its preview shows beside it, with
+  a small sketch of the board (hover a part for its name) and the full prompt folded. ↵ or a double-click uses it. On
+  a phone, a tap opens the prompt's own screen, with Use prompt at the bottom.
+- **Fields:** the parts to change, in [brackets], become small labelled fields (Place: Mussoorie, Days: 3); Use
+  prompt fills them in. Your own prompts get the same view: the first line is the title, the blocks they mention are
+  sketched. **Save a copy** puts a recipe, with your values, in My prompts to change it.
+
+### Colours and cards
+
+- **Boards take their colours from your Hermes theme** (#97), built in or installed: accent, text, lines, cards, and
+  good and bad. Chart series keep their own set of eight, chosen so neighbouring lines stay easy to tell apart.
+- **cards** can do more (#88): a card across the full row, up to three tags, a small ring, a "stale" mark, a second
+  action, a tiny trend line beside a number, three columns, and named shelves. A donut can carry your words in its
+  centre and keep one slice lit.
+- Cards keep their styles to themselves and no longer spill out of a narrow space (#111).
+
+### Type inside a reply
+
+- **Boards grow with the chat's text size in Hermes Desktop.** Turn the text size up and a board grows with the reply
+  around it, as one piece: headings, tables, captions, line spacing and a horizontal bar chart's bars, plus the drawing
+  note, the living row and the send note around the board. At 100% and below, compact density included, a board keeps
+  the sizes it always drew; outside Desktop nothing changes.
+- **Tables and paragraphs keep their own sizes inside a reply.** Desktop's prose rules used to set a table's cells to
+  its smaller tool size (a table bigger than its heading at 150%) and flatten a block's own paragraph and tag sizes.
+- **The send note and tables in row details keep their sizes too.** The note a tap leaves under a board took the
+  reply's paragraph size and spacing, and a plain table opened in a table row's details drew a little smaller.
+- **Long table cells show in full** (#143). A cell used to stop at 120 characters, often mid-word and with no sign that
+  text was missing. It now keeps up to 500 characters and wraps; anything longer is cut between words and ends in "…".
+- **Long sentences and links wrap in a structured table** (#135) instead of pushing it far past the chat.
+
+### On a phone
+
+- A ranked list with bars keeps its names readable: in a narrow list the bars step aside.
+- A structured table wider than the chat scrolls sideways inside its card instead of losing its last columns.
+- A table whose headers are all blank draws no empty header row.
+- A table's pinned column stays solid while the rest slides under it, and a tap on a chart's column opens its details
+  (#120).
+
+### Personal assistant
+
+- **A reply owed closes once you've answered** (#47). With a real mail source, the assistant's check now also reads
+  the mail you sent since its last run, and closes a "reply owed" item when your answer is in the same thread.
+  Before, it read only new incoming mail, so you had to close those items yourself. The sample mailbox shows it
+  too: in its second act your reply to Mom goes out, and her "reply owed" closes.
+- **The sample mailbox's second act arrives all at once.** Its mail used to trickle in over 12 seconds, so the check
+  you run straight after missed the late fee, the promo and your reply to Mom until the next check, half an hour on.
+
+### Fahrenheit on the Today page
+
+- **Temperature unit** is a plugin setting, `temperature_unit` (`celsius`, the default, or `fahrenheit`), in Settings →
+  Plugins → hermes-genui or `plugins.entries.hermes-genui.settings.temperature_unit` in `config.yaml`. The Today
+  page's weather and its sky band follow it on the next refresh; each unit is cached apart, so a switch never shows
+  the old unit's numbers.
+
+### Boards in wide spaces
+
+- A board on its own page or in a wide pane can fill that space and resize with it. Boards in chat keep their
+  reading width. Hosts opt in with `data-hb-fill`; individual block size limits are unchanged.
+
+### Boards in other apps
+
+- **A board as a page of its own** (#132). An app built on Hermes can fetch a stored board as one self-contained page
+  and show it: the same drawing, details and controls, nothing loaded from elsewhere, photos hidden unless the app asks
+  for them. The page answers only a signed-in client, for its own profile.
+
+### Experimental: small interactive widgets
+
+- **Advanced rendering** (#67, #68) lets the model build a small card of its own from inputs, sums, conditions and
+  repeats, such as a tip splitter. It is **off** unless you turn it on in Settings → Plugins → hermes-genui. A model's
+  first widget is checked before it draws; if the check fails, you get text.
+
+### Fixes
+
+- **The plugin loads on Python 3.11** (#147), the oldest Python Hermes runs on. One line needed 3.12, so boards didn't
+  draw there.
+- **A board draws as soon as its tag arrives** (#112), not when the whole reply is finished.
+- **A button sends to the chat that shows its board** (#98). With two chats side by side, a tap could land in the other
+  one. If that chat isn't open, nothing is sent and the board says so.
+- **Links in a board open in Hermes Desktop**, and a swipe that starts over a sideways strip scrolls the chat (#109).
+- **A board asks for its data from the chat it belongs to** (#127), so on a Hermes that supports it, a chat from another
+  machine or profile keeps its boards. Hermes Desktop's side of this (hermes-agent#166457) isn't merged yet.
+- **Two saves at the same moment can't mix** (#119): each writes its own temporary file first.
+- A donut's centre and highlight are said once in the text version (#108).
+
+### Known issues
+
+- A model can still write a made-up board tag instead of drawing (see 0.4.0). The written answer arrives; the board
+  doesn't.
+
+### Thanks
+
+- **@leosgarza** for the tap cards, the nine chart kinds, the card additions, "Ask about this point", boards that draw
+  as they arrive, and boards that fill a wide space.
+- **@phild4747** for board pages in other apps, cards that behave in narrow spaces, and safe saves.
+- **@apoapostolov** for the widget block and its switch.
+- **@pedroberaldo87** for type that follows the chat's text size, and for the report and review behind wrapping tables.
+- **@boraunlu** for wrapping tables.
+- **@ebreen** for boards that follow their own chat.
+- **@dudicslevente** for links and swipes on Desktop.
+- **@Automata-intelligentsia** for Fahrenheit.
+- **@davidcelekli** for finding, and working out, how a control chart should mark an unusual reading.
+
+And thank you to everyone who reported an issue, among them @ruben2000de (#97, #98) and @Akuyumu (#143).
+
 ## 0.4.1 — readable answers in the Hermes app
 
 - **The Hermes app for iPhone and Android gets text instead of a raw `::blocks` line** (#4). The app's chats look

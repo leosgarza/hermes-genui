@@ -5,6 +5,8 @@
   "scripts": {
     "test": "vitest run",
     "build": "node build.mjs",
+    "build:standalone": "node package-standalone.mjs build",
+    "check:standalone": "node package-standalone.mjs check",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

@@ -2,7 +2,8 @@
 inbox once its time has come (days are counted from the anchor, the day the demo was set up): bills, a renewal, an
 order on its way, family mail, a fake "pay now" mail. Act 2 arrives when the user asks for it ("next act"), seconds
 after that moment: a payment received, a renewal complete, a delivery, a late fee, a promo that must close
-nothing. Ids are the seed's keys, so the same mail keeps its id. Date tokens ({d+3}) are relative to a mail's day.
+nothing, and the user's own reply to Mom (sent mail, marked `sent`, with `to` and `in_reply_to`), which closes her
+reply owed. Ids are the seed's keys, so the same mail keeps its id. Date tokens ({d+3}) are relative to a mail's day.
 """
 
 import json
@@ -12,6 +13,7 @@ from pathlib import Path
 
 SEED = Path(__file__).resolve().parent / "seed.json"
 TOKEN = re.compile(r"\{d([+-]\d+)\}")
+SENT_FIELDS = ("sent", "to", "in_reply_to")  # only on the user's own mail
 
 
 def load_seed() -> dict:
@@ -49,12 +51,13 @@ def inbox(now: datetime, since: datetime | None, anchor: date | None = None, act
             received = _at(day, mail["time"], tz)
         else:
             start = (next_at or now).astimezone(tz)
-            received = start + timedelta(seconds=mail["after"])  # in the inbox within seconds of "next"
+            received = start + timedelta(seconds=mail["after"])  # all in the inbox a second after "next"
             day = received.date()
         if received > now or (since is not None and received <= since.astimezone(tz)):
             continue
         found.append({"id": mail["key"], "from": mail["from"], "subject": render(mail["subject"], day),
-                      "received": received.isoformat(), "text": render(mail["text"], day)})
+                      "received": received.isoformat(), "text": render(mail["text"], day),
+                      **{k: mail[k] for k in SENT_FIELDS if k in mail}})
     return sorted(found, key=lambda m: m["received"])
 
 

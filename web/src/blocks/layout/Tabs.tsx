@@ -1,8 +1,8 @@
 // Tabs: a bar of tab buttons above one panel. Only the picked tab's blocks are drawn. The pick is the BOARD's
 // answer from the click itself (core/blockState.ts): a never-updated board, a living update, a move, or a reopen
 // lands on the tab the reader left open — the door holds it from the edit onward, mounted or headless alike.
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { useStoredValue } from "../../core/blockState";
+import { useContext, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { BoardMemory, BoardMemoryPanel, useStoredValue } from "../../core/blockState";
 import { InlineText } from "../../lib/InlineText";
 import { slotList } from "../../core/drawSlot";
 
@@ -21,6 +21,8 @@ export function tabAfterKey(current: number, count: number, key: string): number
 export function Tabs({ labels, badges = [], panel }: {
   labels: string[]; badges?: (number | undefined)[]; panel: (i: number) => ReactNode;
 }) {
+  const memory = useContext(BoardMemory);
+  const panelScope = useContext(BoardMemoryPanel);
   const [answer, pick] = useStoredValue<number>({
     door: "identity",
     initial: () => 0,
@@ -52,7 +54,11 @@ export function Tabs({ labels, badges = [], panel }: {
         ))}
       </div>
       <div className="hb-tab-panel hb-appear" role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-tab-${picked}`} key={picked}>
-        {slotList(panel(picked))}
+        {memory === null ? slotList(panel(picked)) : (
+          <BoardMemoryPanel.Provider value={`${panelScope}/${picked}`}>
+            {slotList(panel(picked))}
+          </BoardMemoryPanel.Provider>
+        )}
       </div>
     </div>
   );

@@ -339,6 +339,22 @@ def test_assistant_check_starts_from_whats_open_and_suggests_only_help():
     assert any(i["verb"] == "Paid" and i.get("evidence_ref") for i in closes)
 
 
+def test_assistant_check_reads_sent_mail_so_a_reply_owed_closes():
+    """#47: a reply the user sent is the proof that closes a "replies" item, so a real source's sent mail is read
+    too, and the recipe shows the close."""
+    text = (ROOT / "recipes" / "assistant-check" / "SKILL.md").read_text(encoding="utf-8")
+    steps = text.split("## Steps", 1)[1]
+    assert "in:sent after:<last check date>" in steps
+    assert "A sent mail never opens an item" in steps
+    assert "or this run opens one" in steps  # a reply sent before the item was tracked still closes it
+    assert "`sent: true`" in steps  # the demo mailbox marks the user's own mail
+    assert "its `to` includes the item's `from`" in steps and "after the item's `received`" in steps
+    calls = [json.loads(s) for s in TEXT_BLOCK.findall(text) if s.lstrip().startswith("{")]
+    closes = [i for c in calls if c["tool"] == "assistant_report" for i in c["args"]["items"]
+              if i.get("status") == "done"]
+    assert any(i["pile"] == "replies" and i["verb"] == "Replied" and i.get("evidence_ref") for i in closes)
+
+
 def test_ideas_recipe_records_even_without_a_matching_link_and_check_tags_calendar_birthdays():
     ideas = (ROOT / "recipes" / "assistant-ideas" / "SKILL.md").read_text(encoding="utf-8")
     assert "with no `pay_link`" in ideas

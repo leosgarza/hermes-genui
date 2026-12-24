@@ -41,8 +41,26 @@ def test_act_one_then_two():
     later = NEXT_AT + timedelta(seconds=20)
     second = demo.inbox(later, FRI_0900, ANCHOR, 2, NEXT_AT)
     assert [m["id"] for m in second] == ["xfinity-paid", "dol-renewed", "amazon-delivered", "citylight-late",
-                                         "xfinity-offer"]
-    assert second[0]["received"] == (NEXT_AT + timedelta(seconds=2)).isoformat()  # in the inbox at once
+                                         "xfinity-offer", "mom-christmas-reply"]
+    assert second[0]["received"] == (NEXT_AT + timedelta(seconds=1)).isoformat()  # in the inbox at once
+
+
+def test_all_of_act_two_is_in_the_inbox_for_the_check_run_right_after_next():
+    """The check the user runs straight after "next" sees the whole act, the reply to Mom and the late fee included.
+    Mail that lands later waits for the next scheduled check, half an hour on."""
+    soon = demo.inbox(NEXT_AT + timedelta(seconds=2), FRI_0900, ANCHOR, 2, NEXT_AT)
+    assert len(soon) == sum(1 for m in demo.load_seed()["mail"] if m["act"] == 2)
+    assert demo.inbox(NEXT_AT, FRI_0900, ANCHOR, 2, NEXT_AT) == []  # nothing before "next" itself
+
+
+def test_act_two_has_the_users_reply_to_mom_as_sent_mail():
+    """#47: the reply that closes Mom's "reply owed" arrives in act 2, marked as sent and pointing at her mail."""
+    later = NEXT_AT + timedelta(seconds=20)
+    mails = {m["id"]: m for m in demo.inbox(later, FRI_0900, ANCHOR, 2, NEXT_AT)}
+    reply = mails["mom-christmas-reply"]
+    assert reply["sent"] is True and reply["in_reply_to"] == "mom-christmas"
+    assert "linda.collins@mail.example" in reply["to"] and reply["subject"].startswith("Re: Christmas")
+    assert not any(m.get("sent") for i, m in mails.items() if i != "mom-christmas-reply")
 
 
 def test_ids_stable_across_days():

@@ -42,10 +42,24 @@ const openExpanded = async (blocks: unknown[], envelope: Record<string, unknown>
 };
 
 describe("BlockTag", () => {
-  it("shows a placeholder while the reply is still streaming, without loading", () => {
-    const load = vi.fn();
+  it("draws a board while the reply is still streaming, once the host hands over a complete id", async () => {
+    const load = vi.fn(async () => ({ blocks: [{ type: "text", text: "MID-STREAM BOARD" }] }));
     render(<BlockTag id="7f3a09bc" streaming={true} load={load} />);
-    expect(screen.getByText("drawing…")).toBeTruthy();
+    await screen.findByText("MID-STREAM BOARD");
+    expect(load).toHaveBeenCalledWith("7f3a09bc");
+  });
+
+  it("draws nothing for a valid but unknown id while streaming (fails closed, no leftover note)", async () => {
+    const load = vi.fn(async () => ({ error: "not found" }));
+    const { container } = render(<BlockTag id="deadbeef" streaming={true} load={load} />);
+    await waitFor(() => expect(load).toHaveBeenCalledWith("deadbeef"));
+    await waitFor(() => expect(container.firstChild).toBeNull());
+  });
+
+  it("does not fetch or draw a partial or malformed id while streaming", () => {
+    const load = vi.fn();
+    const { container } = render(<BlockTag id="7f3a" streaming={true} load={load} />);
+    expect(container.querySelector(".hb-blocks")).toBeNull();
     expect(load).not.toHaveBeenCalled();
   });
 
@@ -155,7 +169,7 @@ describe("BlockTag expand / full-screen", () => {
   it("draws no expand control while streaming or when the board is not there", async () => {
     render(<BlockTag id="7f3a09bc" streaming={true} load={() => Promise.resolve({ blocks: [] })} />);
     expect(screen.queryByRole("button", { name: "Expand board" })).toBeNull();
-    const failed = render(<BlockTag id="7f3a09bc" streaming={false} load={() => Promise.reject(new Error("404"))} />);
+    const failed = render(<BlockTag id="8a4c10de" streaming={false} load={() => Promise.reject(new Error("404"))} />);
     await waitFor(() => expect(failed.container.innerHTML).toBe(""));
     expect(screen.queryByRole("button", { name: "Expand board" })).toBeNull();
   });
@@ -353,6 +367,26 @@ describe("BlockTag expand / full-screen", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(document.querySelector(".hb-photo-overlay")).toBeNull();       // the photo closes first
     expect(document.querySelector(".hb-board-overlay")).toBeTruthy();      // the board keeps the ask
+  });
+
+  it("Escape answers a chart's detail first while the board stays expanded, then the board", async () => {
+    const chart = { type: "chart", kind: "bar", title: "Monthly sales", x: ["Feb", "Mar", "Apr"],
+      series: [{ name: "Revenue", data: [1, 42000, 1] }] };
+    await openExpanded([chart]);
+    const svg = document.querySelector<SVGSVGElement>("svg.hb-chart-svg")!;
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue({
+      width: 560, height: 210, left: 0, top: 0, right: 560, bottom: 210, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
+    const marchX = [...svg.querySelectorAll("text.hb-chart-axis")].find((t) => t.textContent === "Mar")!;
+    const x = Number(marchX.getAttribute("x"));
+    fireEvent.pointerDown(svg, { clientX: x, clientY: 60 });
+    fireEvent.click(svg, { clientX: x, clientY: 60 });
+    expect(document.querySelector(".hb-chart-detail")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.querySelector(".hb-chart-detail")).toBeNull();         // the detail, on top, closes first
+    expect(document.querySelector(".hb-board-overlay")).toBeTruthy();      // the expanded board is still up
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.querySelector(".hb-board-overlay")).toBeNull();        // the next Escape closes the board
   });
 });
 

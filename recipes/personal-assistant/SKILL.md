@@ -74,7 +74,7 @@ what's coming up, what needs the user and what was handled.
 ```
 
 - **Sample mailbox only.** "Bring in the next sample mail" (or "next act"): `assistant_setup` `next` (a payment, a
-  renewal and a delivery arrive), then run the check with `cronjob_manage` `run` and its id.
+  renewal and a delivery arrive, and your reply to Mom goes out), then run the check with `cronjob_manage` `run` and its id.
   "Reset the sample mailbox": `assistant_setup` `reset` (act 1 again, dated from today), then run the check.
 
 ```text

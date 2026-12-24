@@ -1,21 +1,28 @@
 // A waterfall (a bridge): one column per point, each step from the balance it starts at to the one it ends at, each
 // total pinned from zero. A thin line carries the balance across to the next column. Steps take the gain or loss tone
 // and their sign is written on them too, so the colour repeats the text rather than carrying it alone.
-import { useMemo, useRef, useState, type PointerEvent } from "react";
+import { useContext, useMemo, useRef, useState, type PointerEvent } from "react";
+import { InInfo } from "../../core/info/context";
 import { fmt, partColour, type ChartSpec, type WaterfallBar } from "./chartData";
 import { barPath } from "./geometry";
 import { TICK_GAP, waterfallLayout, waterfallTip, waterfallValue, type WaterfallLayout } from "./layout";
 import { useWidth } from "./useWidth";
 import { pickKeys } from "./pick";
 import { ChartTip, type Tip } from "./ChartTip";
+import { KIND_WORDS, type Detail } from "./ChartDetail";
+import { PointDetail } from "./PointDetail";
 
 export function WaterfallChart({ spec }: { spec: ChartSpec }) {
   const plot = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const width = useWidth(plot);
   const [hover, setHover] = useState<number | null>(null);
+  const [drill, setDrill] = useState<{ at: number; detail: Detail } | null>(null);
+  const inInfo = useContext(InInfo);  // a chart inside details shows its hover values but opens no dialog
+  const down = useRef<{ x: number; y: number } | null>(null);
   const layout = useMemo(() => waterfallLayout(spec, width), [spec, width]);
-  const tip: Tip | null = hover === null || !layout.bars[hover] ? null : waterfallTip(spec, hover, layout);
+  const tip: Tip | null = hover === null || !layout.bars[hover] ? null
+    : { ...waterfallTip(spec, hover, layout), key: String(spec.x[hover]) };
   const unit = spec.series[0]?.unit ?? spec.unit;
   const last = layout.bars.length - 1;
   // The picked bar's balance, or the closing one; none when the run stopped short (a bar after an unknown step).
@@ -24,8 +31,13 @@ export function WaterfallChart({ spec }: { spec: ChartSpec }) {
 
   /** Picks the column nearest the pointer. */
   function pickAt(e: PointerEvent) {
+    const i = nearest(e);
+    if (i !== undefined) setHover(i);
+  }
+  /** The column under the pointer, null between columns, undefined before the drawing is laid out. */
+  function nearest(e: { clientX: number }): number | null | undefined {
     const r = svg.current?.getBoundingClientRect();
-    if (!r || !r.width) return;
+    if (!r || !r.width) return undefined;
     const x = ((e.clientX - r.left) / r.width) * layout.W;
     let best = -1;
     let near = layout.slot / 2;
@@ -34,55 +46,86 @@ export function WaterfallChart({ spec }: { spec: ChartSpec }) {
       const away = Math.abs(layout.xAt(i) - x);
       if (away <= near) [best, near] = [i, away];
     });
-    setHover(best < 0 ? null : best);
+    return best < 0 ? null : best;
   }
 
+  /** One column, read closely: the same move and balance the hover card says, held still, with the chart's source.
+   *  An unknown step (no bar) has nothing to say: keys that land there simply do not open a detail. */
+  function detailAt(i: number): Detail {
+    const t = waterfallTip(spec, i, layout);
+    const kind = layout.bars[i]?.total ? "Total" : KIND_WORDS.waterfall;
+    return { datum: t.title, x: String(spec.x[i]), chartTitle: spec.title, kind, rows: t.rows, note: t.note, source: spec.source };
+  }
+  const open = (i: number | null) => {
+    if (i === null || inInfo || !layout.bars[i]) return;
+    setDrill({ at: i, detail: detailAt(i) });
+  };
+  const close = () => {
+    setDrill(null);
+    svg.current?.focus();  // the dialog hands the keyboard back to the drawing it opened from
+  };
+  // Losing focus to the dialog is not leaving the bridge: the pick must survive open and close.
+  const pick = (i: number | null) => { if (i !== null || !drill) setHover(i); };
+
   return (
-    <figure className="hb-card hb-chart">
-      <figcaption className="hb-chart-head">
-        <span className="hb-chart-title">{spec.title ?? spec.series[0]?.name ?? "Waterfall"}</span>
-      </figcaption>
-      {spec.figure !== false && bar !== null && (
-        <div className="hb-chart-figure">
-          <span className="hb-chart-big">{fmt(bar.to, unit)}</span>
-          <span className="hb-chart-at">{spec.x[shown as number]}</span>
+    <>
+      <figure className="hb-card hb-chart">
+        <figcaption className="hb-chart-head">
+          <span className="hb-chart-title">{spec.title ?? spec.series[0]?.name ?? "Waterfall"}</span>
+        </figcaption>
+        {spec.figure !== false && bar !== null && (
+          <div className="hb-chart-figure">
+            <span className="hb-chart-big">{fmt(bar.to, unit)}</span>
+            <span className="hb-chart-at">{spec.x[shown as number]}</span>
+          </div>
+        )}
+        <div ref={plot} className="hb-chart-plot">
+          <svg ref={svg} width="100%" height={layout.H} viewBox={`0 0 ${layout.W} ${layout.H}`} className="hb-chart-svg"
+            role="img" aria-label={nameOf(spec, layout)} {...pickKeys(layout.bars.length, hover, pick, false, () => open(hover))}
+            onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; pickAt(e); }}
+            onPointerMove={(e) => (e.buttons || e.pointerType === "mouse") && pickAt(e)}
+            onPointerLeave={() => pick(null)}
+            onClick={(e) => {
+              // A click that never moved off its column drills into it; a scrub does not. The column is the one under
+              // the click, not the pick: a phone sends the leave (which drops the pick) before a tap's click.
+              const d = down.current;
+              if (d && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 8) {
+                const i = nearest(e) ?? null;
+                if (i !== null) { setHover(i); open(i); }  // the tapped step becomes the pick, as a keyboard pick
+              }
+            }}>
+            <Axis spec={spec} layout={layout} />
+            <g aria-hidden="true">
+              {layout.bars.map((b, i) => {
+                const prev = i ? layout.bars[i - 1] : null;
+                if (!b || !prev) return null;
+                const y = layout.yAt(prev.to);
+                return <line key={i} x1={layout.xAt(i - 1) + layout.bar / 2} x2={layout.xAt(i) - layout.bar / 2}
+                  y1={y} y2={y} className="hb-waterfall-link" />;
+              })}
+            </g>
+            {layout.bars.map((b, i) => (b === null ? null : (
+              <path key={i} d={barPath(layout.xAt(i) - layout.bar / 2, layout.bar, layout.yAt(b.from), layout.yAt(b.to))}
+                fill={colourOf(b)} opacity={hover === null || hover === i ? 1 : 0.55} className="hb-chart-bar">
+                <title>{barText(b, String(spec.x[i]), unit)}</title>
+              </path>
+            )))}
+            {layout.valueLabels && layout.bars.map((b, i) => (b === null ? null : (
+              <text key={i} x={layout.xAt(i)} y={b.to >= b.from ? layout.yAt(b.to) - 6 : layout.yAt(b.to) + 14}
+                textAnchor="middle" className="hb-chart-value">{waterfallValue(b, unit)}</text>
+            )))}
+            <g aria-hidden="true">
+              {layout.labels.map((label, i) => (
+                <text key={i} x={layout.xAt(i)} y={layout.H - 7} textAnchor="middle" className="hb-chart-axis">{label}</text>
+              ))}
+            </g>
+          </svg>
+          <ChartTip tip={tip} />
         </div>
-      )}
-      <div ref={plot} className="hb-chart-plot">
-        <svg ref={svg} width="100%" height={layout.H} viewBox={`0 0 ${layout.W} ${layout.H}`} className="hb-chart-svg"
-          role="img" aria-label={nameOf(spec, layout)} {...pickKeys(layout.bars.length, hover, setHover)}
-          onPointerDown={pickAt} onPointerMove={(e) => (e.buttons || e.pointerType === "mouse") && pickAt(e)}
-          onPointerLeave={() => setHover(null)}>
-          <Axis spec={spec} layout={layout} />
-          <g aria-hidden="true">
-            {layout.bars.map((b, i) => {
-              const prev = i ? layout.bars[i - 1] : null;
-              if (!b || !prev) return null;
-              const y = layout.yAt(prev.to);
-              return <line key={i} x1={layout.xAt(i - 1) + layout.bar / 2} x2={layout.xAt(i) - layout.bar / 2}
-                y1={y} y2={y} className="hb-waterfall-link" />;
-            })}
-          </g>
-          {layout.bars.map((b, i) => (b === null ? null : (
-            <path key={i} d={barPath(layout.xAt(i) - layout.bar / 2, layout.bar, layout.yAt(b.from), layout.yAt(b.to))}
-              fill={colourOf(b)} opacity={hover === null || hover === i ? 1 : 0.55} className="hb-chart-bar">
-              <title>{barText(b, String(spec.x[i]), unit)}</title>
-            </path>
-          )))}
-          {layout.valueLabels && layout.bars.map((b, i) => (b === null ? null : (
-            <text key={i} x={layout.xAt(i)} y={b.to >= b.from ? layout.yAt(b.to) - 6 : layout.yAt(b.to) + 14}
-              textAnchor="middle" className="hb-chart-value">{waterfallValue(b, unit)}</text>
-          )))}
-          <g aria-hidden="true">
-            {layout.labels.map((label, i) => (
-              <text key={i} x={layout.xAt(i)} y={layout.H - 7} textAnchor="middle" className="hb-chart-axis">{label}</text>
-            ))}
-          </g>
-        </svg>
-        <ChartTip tip={tip} />
-      </div>
-      {spec.source && <div className="hb-chart-source">{spec.source}</div>}
-    </figure>
+        {spec.source && <div className="hb-chart-source">{spec.source}</div>}
+      </figure>
+      {drill && <PointDetail detail={drill.detail} onClose={close} />}
+    </>
   );
 }
 

@@ -84,8 +84,16 @@ def test_boards_and_state_are_written_whole_then_moved_into_place(tmp_path, monk
     monkeypatch.setattr(os, "replace", spy)
     block_id = store.save([{"type": "text", "text": "hi"}], root=tmp_path)
     store.save_state(block_id, {"0": [1]}, root=tmp_path)
-    assert moves == [(f"{block_id}.json.tmp", f"{block_id}.json", True),
-                     (f"{block_id}.state.json.tmp", f"{block_id}.state.json", True)]
+    assert len(moves) == 2
+    assert [dst for _, dst, _ in moves] == [
+        f"{block_id}.json", f"{block_id}.state.json",
+    ]
+    for src, dst, same_directory in moves:
+        assert same_directory
+        assert src.startswith(dst + ".")
+        assert src.endswith(".tmp")
+        assert src != dst + ".tmp"
+    assert len({src for src, _, _ in moves}) == 2
     assert sorted(p.name for p in tmp_path.iterdir()) == [f"{block_id}.json", f"{block_id}.state.json"]
 
 

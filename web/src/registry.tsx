@@ -12,12 +12,28 @@ import { Calculator } from "./blocks/calculator/Calculator";
 import { readCalculator, type CalculatorBlock } from "./blocks/calculator/read";
 import { Calendar } from "./blocks/calendar/Calendar";
 import { readCalendar, type CalendarBlock } from "./blocks/calendar/read";
+import { CalendarAdd } from "./blocks/calendar_add/CalendarAdd";
+import { readCalendarAdd, type CalendarAddBlock } from "./blocks/calendar_add/read";
+import { Person } from "./blocks/person/Person";
+import { readPerson, type PersonBlock } from "./blocks/person/read";
+import { Quote } from "./blocks/quote/Quote";
+import { readQuote, type QuoteBlock } from "./blocks/quote/read";
 import { Callout } from "./blocks/callout/Callout";
 import { UpNext } from "./blocks/upnext/UpNext";
 import { readUpNext, type UpNextBlock } from "./blocks/upnext/read";
 import { Weather } from "./blocks/weather/Weather";
 import { readWeather, type WeatherBlock } from "./blocks/weather/read";
+import { Widget } from "./blocks/widget/Widget";
+import { readWidget, type WidgetBlock } from "./blocks/widget/read";
 import { readCallout, type CalloutBlock } from "./blocks/callout/read";
+import { Cards } from "./blocks/cards/Cards";
+import { readCards, type CardsBlock } from "./blocks/cards/read";
+import { Tasks } from "./blocks/tasks/Tasks";
+import { readTasks, type TasksBlock } from "./blocks/tasks/read";
+import { Result } from "./blocks/result/Result";
+import { readResult, type ResultBlock } from "./blocks/result/read";
+import { Suggestions } from "./blocks/suggestions/Suggestions";
+import { readSuggestions, type SuggestionsBlock } from "./blocks/suggestions/read";
 import { Chart } from "./blocks/chart/Chart";
 import { readChart, type ChartBlock } from "./blocks/chart/read";
 import { Checklist } from "./blocks/checklist/Checklist";
@@ -72,7 +88,9 @@ export type Block =
   | ListBlock | ProgressBlock | StreakBlock | HeatmapBlock | FlipBlock | FlowBlock | StepsBlock | LayersBlock
   | ActionsBlock | TilesBlock | ChecklistBlock | CalendarBlock | UpNextBlock | WeatherBlock | CalculatorBlock | SimulateBlock | FormBlock
   | HeadingBlock | TextBlock | StatBlock | DividerBlock | BadgeBlock | ButtonBlock | LinkBlock | ImageBlock | BarBlock
-  | ContainerBlock | TabsBlock | BriefingBlock | TrackerBlock | PreparedBlock;
+  | ContainerBlock | TabsBlock | CardsBlock | TasksBlock | ResultBlock | SuggestionsBlock
+  | CalendarAddBlock | PersonBlock | QuoteBlock
+  | BriefingBlock | TrackerBlock | PreparedBlock | WidgetBlock;
 
 /** The Today page's own blocks: drawn from the plugin's data, never offered to the model (not in the catalog). */
 export const PAGE_KINDS = ["briefing", "tracker", "prepared"] as const;
@@ -81,15 +99,19 @@ type Registry = { [K in Block["type"]]: BlockEntry<Extract<Block, { type: K }>> 
 
 /** type → its reader and its drawing. Containers (row, section, grid, columns, tabs) draw their children with `draw`. */
 export const REGISTRY: Registry = {
-  chart: { read: readChart, Component: ({ block }) => <Chart spec={block.spec} /> },
+  chart: { read: readChart, Component: ({ block }) => <Chart spec={block.spec} pointInfo={block.pointInfo} /> },
   kpis: { read: readKpis, Component: ({ block }) => <Kpis items={block.items} /> },
   source: { read: readSource, Component: ({ block }) => <Source {...block} /> },
   timeline: { read: readTimeline, Component: ({ block }) => <Timeline {...block} /> },
   images: { read: readImages, Component: ({ block }) => <Images block={block} /> },
   callout: { read: readCallout, Component: ({ block }) => <Callout {...block} /> },
+  calendar_add: { read: readCalendarAdd, Component: ({ block }) => <CalendarAdd {...block} /> },
+  person: { read: readPerson, Component: ({ block }) => <Person {...block} /> },
+  quote: { read: readQuote, Component: ({ block }) => <Quote {...block} /> },
   calendar: { read: readCalendar, Component: ({ block }) => <Calendar {...block} /> },
   upnext: { read: readUpNext, Component: ({ block }) => <UpNext {...block} /> },
   weather: { read: readWeather, Component: ({ block }) => <Weather {...block} /> },
+  widget: { read: readWidget, Component: ({ block }) => <Widget block={block} /> },
   briefing: { read: readBriefing, Component: ({ block }) => <Briefing {...block} /> },
   tracker: { read: readTracker, Component: ({ block }) => <Tracker {...block} /> },
   prepared: { read: readPrepared, Component: ({ block }) => <Prepared {...block} /> },
@@ -113,6 +135,10 @@ export const REGISTRY: Registry = {
   actions: { read: readActions, Component: ({ block }) => <Actions items={block.items} /> },
   button: { read: readButton, Component: ({ block }) => <Button {...block} /> },
   tiles: { read: readTiles, Component: ({ block }) => <Tiles items={block.items} /> },
+  cards: { read: readCards, Component: ({ block }) => <Cards {...block} /> },
+  tasks: { read: readTasks, Component: ({ block }) => <Tasks {...block} /> },
+  result: { read: readResult, Component: ({ block }) => <Result {...block} /> },
+  suggestions: { read: readSuggestions, Component: ({ block }) => <Suggestions {...block} /> },
   checklist: { read: readChecklist, Component: ({ block }) => <Checklist {...block} /> },
   calculator: { read: readCalculator, Component: ({ block }) => <Calculator {...block} /> },
   simulate: { read: readSimulate, Component: ({ block }) => <Simulate {...block} /> },

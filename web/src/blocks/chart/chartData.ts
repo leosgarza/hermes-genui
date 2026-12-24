@@ -5,7 +5,8 @@ import { usesLakhCrore } from "../../lib/locale";
 
 /** Every kind the chart block draws. */
 export const CHART_KINDS = ["line", "bar", "area", "stacked", "hbar", "combo", "pie", "donut",
-  "scatter", "waterfall", "histogram", "range"] as const;
+  "scatter", "waterfall", "histogram", "range", "gauge", "bullet", "funnel", "pareto", "radar", "control", "bubble",
+  "box", "treemap"] as const;
 export type ChartKind = (typeof CHART_KINDS)[number];
 
 /** One point of a scatter, or one bar of a waterfall: a scatter reads x and y, a waterfall reads value and total. */
@@ -48,11 +49,27 @@ export type ChartSpec = {
   stepped?: boolean;
   /** height in px, 120-480, for the drawing area. */
   height?: number;
+  /** gauge: the ends of its scale (default 0-100), and the target line to read the value against. */
+  min?: number; max?: number; target?: number;
+  /** gauge and bullet: the range ends behind the track, worst to best; drawn as quiet bands. */
+  bands?: number[];
+  /** treemap (named heatmap too): each tile's signed move, parallel to x (null: none). Green up, red down. */
+  change?: (number | null)[];
+  /** The unit of `change`; a percentage unless the board says otherwise. */
+  changeUnit?: string;
+  /** treemap: the tiles' size is the absolute move, because no weight was given. */
+  sizeBy?: "move";
+  /** bubble: each bubble's name, parallel to x (x itself names them when it is not numbers). */
+  labels?: string[];
+  /** pie, donut: the words in the middle (the drawing's own headline when absent), and the slice to emphasise. */
+  center?: { label: string; value: string };
+  highlight?: number;
 };
 
 // Other names models use for the same kinds, written without spaces, dashes or underscores.
 const KIND_ALIASES: Record<string, ChartKind> = { doughnut: "donut", stackedbar: "stacked", horizontalbar: "hbar", barh: "hbar",
-  hist: "histogram", rangebar: "range", floatingbar: "range" };
+  hist: "histogram", rangebar: "range", floatingbar: "range", dial: "gauge", speedometer: "gauge", bulletgraph: "bullet",
+  heatmap: "treemap" };
 
 /** The kind to draw for the name the model wrote: a known name (any case) or an alias is that kind, anything else is a
  *  line. "pie" -> pie; "Donut" -> donut; "stacked_bar" -> stacked; "hist" -> histogram; "scatter" -> scatter;
@@ -70,8 +87,10 @@ export function chartKind(name: unknown): ChartKind {
  *  window per x), the rest 3. */
 export function maxSeries(kind: ChartKind): number {
   if (kind === "stacked" || kind === "area") return 6;
-  if (kind === "scatter") return 2;
-  if (kind === "waterfall" || kind === "histogram" || kind === "range") return 1;
+  if (kind === "scatter" || kind === "bullet" || kind === "bubble") return 2;
+  if (kind === "box") return 8;
+  if (kind === "waterfall" || kind === "histogram" || kind === "range" || kind === "funnel" || kind === "pareto"
+    || kind === "control" || kind === "treemap" || kind === "gauge") return 1;
   return 3;
 }
 
@@ -234,6 +253,27 @@ export function scatterPoints(series: ChartSeries[]): DrawnPoint[] {
 }
 
 const numOrNull = (v: unknown) => (typeof v === "number" && isFinite(v) ? v : null);
+
+/** Whether an x label reads as a number: 12 → true;  "1e3" → true;  "Q1" → false;  "" → false */
+export const isNumeric = (x: string | number) => typeof x === "number" || (typeof x === "string" && x.trim() !== "" && isFinite(Number(x)));
+
+/** Each bubble's name as drawn, parallel to x: its label, else its x when the x labels are words (numbers place a
+ *  bubble, they don't name it); undefined when it has neither (its hover card then reads "Point N").
+ *  x [1, 5], labels ["Alpha"] → ["Alpha", undefined];  x ["Acme", "Beta"] → ["Acme", "Beta"] */
+export function bubbleNames(spec: ChartSpec): (string | undefined)[] {
+  const numericX = spec.x.length > 0 && spec.x.every(isNumeric);
+  return spec.x.map((x, i) => spec.labels?.[i] || (numericX ? undefined : String(x)) || undefined);
+}
+
+/** The names a chart's points are picked by, which its point_info is keyed by (core/info.py _x_labels): a scatter's
+ *  labelled points of its first series, a bubble's names (else "Point N", as its hover card reads), else the x labels.
+ *  scatter [{points: [{x: 1, y: 2, label: "Peak"}, {x: 3, y: 4}]}] → ["Peak"];  bubble x [1, 5], labels ["Alpha"]
+ *  → ["Alpha", "Point 2"];  bar x ["Q1", 2025] → ["Q1", "2025"] */
+export function pointKeys(spec: ChartSpec): string[] {
+  if (spec.type === "scatter") return (spec.series[0]?.points ?? []).flatMap((p) => (p.label ? [p.label] : []));
+  if (spec.type === "bubble") return bubbleNames(spec).map((name, i) => name ?? `Point ${i + 1}`);
+  return spec.x.map(String);
+}
 
 /** One bar of a bridge: the band it covers, its label, whether it is a total, and the balance after it (its `to`). */
 export type WaterfallBar = { label?: string; from: number; to: number; total: boolean };

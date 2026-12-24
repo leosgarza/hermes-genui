@@ -4,6 +4,7 @@ import sys
 from decimal import ROUND_HALF_UP, Decimal
 
 from .common import first_of, has_text, is_number, safe_text, with_unit
+from .info_text import info_line
 
 # A trend is a small line under the number: enough points to show a shape, few enough to stay small.
 TREND_POINTS = (2, 60)
@@ -53,13 +54,14 @@ def _check_figure(item: object, path: str, what: str) -> list[tuple[str, str]]:
         return [(path, f"{what} needs label and value")]
     if "value" not in item or item["value"] == "":
         return [(path, f"{what} needs label and value")]
-    if "trend" in item and not _is_trend(item["trend"]):
+    if "trend" in item and not is_trend(item["trend"]):
         return [(path, "trend must be a list of 2-60 numbers")]
     return []
 
 
-def _is_trend(trend: object) -> bool:
+def is_trend(trend: object) -> bool:
     """A list of 2-60 slots, each a finite number or null (a gap the sparkline breaks at), with 2 numbers at least.
+    Public because the cards pack's metrics use the same rule (blocks/cards.py imports it).
 
     [100, 90.5, 80] → True;  [100, None, 80] → True;  [1] → False;  [1, "2"] → False;  [1, nan] → False;  61 → False
     """
@@ -168,4 +170,11 @@ def text_stat(block: dict) -> str:
 
 def text_kpis(block: dict) -> str:
     items = block.get("items") if isinstance(block.get("items"), list) else []
-    return "\n".join(line for line in (_figure(it) for it in items if isinstance(it, dict)) if line)
+    lines = []
+    for item in (it for it in items if isinstance(it, dict)):
+        line = _figure(item)
+        if line:
+            lines.append(line)
+            if details := info_line(item):
+                lines.append(details)
+    return "\n".join(lines)

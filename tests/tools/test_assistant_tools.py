@@ -264,6 +264,22 @@ def test_assistant_open_marks_user_reopened(tmp_path):
     assert call("assistant_open", {}, home).endswith("· reopened by the user")
 
 
+def test_assistant_open_gives_a_reply_owed_its_sender_and_time(tmp_path):
+    """#47: a sent mail closes a reply owed only if it goes to the person who asked, after their mail, so the open
+    list carries both for replies (and only for replies: a bill's sender adds nothing)."""
+    home = setup_home(tmp_path)
+    call("assistant_setup", {"action": "set", "source": "demo"}, home)
+    call("assistant_report", {"items": [
+        {"ref": "mom-christmas", "pile": "replies", "title": "Mom asks about Christmas",
+         "from": "Mom <linda.collins@mail.example>", "received": "2026-11-11T20:10:00+05:30"},
+        {"ref": "xf", "pile": "bills", "title": "Xfinity", "due": "2026-11-19",
+         "from": "Xfinity <online.communications@xfinity.example>", "received": "2026-11-11T08:15:00+05:30"}]}, home)
+    lines = {line.split(" · ")[0]: line for line in call("assistant_open", {}, home).splitlines()}
+    assert "from: Mom <linda.collins@mail.example>" in lines["mom-christmas"]
+    assert "received: 2026-11-11T20:10:00+05:30" in lines["mom-christmas"]
+    assert "from:" not in lines["xf"] and "received:" not in lines["xf"]
+
+
 def test_assistant_open_is_in_the_check_toolset():
     spec = next(t for t in tools.TOOLS if t.name == "assistant_open")
     assert spec.toolset == assistant.CHECK_TOOLSET
@@ -279,7 +295,8 @@ def test_setup_next_and_reset(tmp_path):
     assert "xfinity-bill" in first and "xfinity-paid" not in first
     call("assistant_report", {"items": [], "summary": "first check"}, home)
     later = NOW.replace(hour=11)
-    assert "Act 2" in call("assistant_setup", {"action": "next"}, home, later)
+    act_two = call("assistant_setup", {"action": "next"}, home, later)
+    assert "Act 2" in act_two and "reply to Mom" in act_two  # the reply that closes her item is named too
     assert memory.load_config(blocks)["demo_act"] == 2
     second = [m["id"] for m in json.loads(call("assistant_inbox", {}, home, later.replace(hour=12)))]
     assert second[0] == "xfinity-paid" and "xfinity-bill" not in second

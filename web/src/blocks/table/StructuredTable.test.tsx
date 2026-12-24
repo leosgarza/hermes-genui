@@ -4,6 +4,8 @@ import { BlockActions, type SendResult } from "../../host/actions";
 import { Blocks } from "../../core/Blocks";
 import { readBlocks } from "../../core/readBlocks";
 import { pinLocale } from "../../lib/locale.testing";
+import { withStyles } from "../../core/testing";
+import tableCss from "./table.css?raw";
 
 afterEach(() => {
   cleanup();
@@ -36,6 +38,36 @@ function draw(blocks: unknown[], send = vi.fn(async () => "sent" as SendResult))
 const tick = (name: string) => fireEvent.click(screen.getByRole("checkbox", { name }));
 const sendButton = () => screen.getByRole("button", { name: /to the chat/ });
 const status = (container: HTMLElement) => container.querySelector(".hb-table-status")!;
+
+describe("structured table wrapping", () => {
+  it("wraps long text and links inside the scroller, keeping short cells on one line", () => {
+    const unstyle = withStyles(tableCss);
+    try {
+      const { container } = draw([{ type: "table", columns: [
+        { id: "note", label: "Note", align: "left" }, { id: "doc", label: "Document", kind: "link" },
+      ], rows: [
+        { note: "A full sentence that would push the last column out of view.", doc: { text: "x".repeat(29), url: "https://example.org" } },
+        { note: "x".repeat(28), doc: "Short" },
+      ] }]);
+      const cells = [...container.querySelectorAll("tbody td")];
+      expect(cells.map((cell) => getComputedStyle(cell).whiteSpace)).toEqual(["normal", "normal", "nowrap", "nowrap"]);
+      expect(cells[0].classList.contains("hb-align-left")).toBe(true);
+      expect(getComputedStyle(cells[1]).overflowWrap).toBe("anywhere");
+      expect(getComputedStyle(screen.getByRole("table").parentElement!).overflowX).toBe("auto");
+    } finally {
+      unstyle();
+    }
+  });
+
+  it("keeps typed values together even when their labels are long", () => {
+    const kinds = ["number", "currency", "percent", "date", "badge", "bar", "sources"];
+    const columns = kinds.map((kind) => ({ id: kind, label: kind, kind }));
+    const row = Object.fromEntries(kinds.map((kind) => [kind, { text: "A long label for a compact typed value" }]));
+    const { container } = draw([{ type: "table", columns, rows: [row] }]);
+    expect(container.querySelectorAll("tbody td")).toHaveLength(kinds.length);
+    expect(container.querySelector("td.hb-wrap")).toBeNull();
+  });
+});
 
 describe("a structured table without the word", () => {
   it("draws no ticks, no send button and no status region, exactly as before", () => {
@@ -261,5 +293,26 @@ describe("the drawing keeps its columns straight with a tick column added", () =
     const { container } = draw(table(THREE));
     fireEvent.change(screen.getByRole("searchbox", { name: "Filter rows" }), { target: { value: "zzz" } });
     expect(container.querySelector("td.hb-table-empty-cell")!.getAttribute("colspan")).toBe("3");
+  });
+});
+
+describe("the first column stays solid while a wide table scrolls sideways", () => {
+  // The card colour can be see-through (its fallback is a tint), and so is a picked row's tint; on a phone a tapped
+  // row stays "hovered". Either alone on the pinned cell let the scrolled cells show through it.
+  const rules = (selector: RegExp) => [...tableCss.matchAll(/([^{}]+)\{([^}]*)\}/g)]
+    .filter(([, sel]) => selector.test(sel)).map(([, , body]) => body);
+  const solid = /background:\s*linear-gradient\(var\(--hb-card\), var\(--hb-card\)\), var\(--hb-surface\)/;
+
+  it("the pinned cell is painted on the page colour, like the sticky header", () => {
+    expect(rules(/^\s*\.hb-table-structured \.hb-table-sticky-first\s*$/).join("")).toMatch(solid);
+  });
+
+  it("a picked row's tint goes over that paint on the pinned cell, never instead of it", () => {
+    const picked = rules(/:hover > td\.hb-table-sticky-first/).join("");
+    expect(picked).toMatch(/background:\s*linear-gradient\(var\(--hb-well\), var\(--hb-well\)\),\s*linear-gradient\(var\(--hb-card\), var\(--hb-card\)\), var\(--hb-surface\)/);
+  });
+
+  it("the pinned header sits over the headers that slide under it", () => {
+    expect(rules(/th\.hb-table-sticky-first/).join("")).toMatch(/z-index:\s*2/);
   });
 });

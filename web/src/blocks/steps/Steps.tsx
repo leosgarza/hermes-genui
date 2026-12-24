@@ -2,11 +2,13 @@
 // focus is inside it). When the block names a flow on the same board, it tells that flow which step it shows, and
 // the flow lights the step's box and makes the step's changes (chips, packet, tick).
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useRemoteImages } from "../../core/renderCapabilities";
 import { InlineText } from "../../lib/InlineText";
 import { useSetWalk } from "../flow/highlight";
 import type { StepsBlock } from "./read";
 
 export function Steps({ title, for: flow, items }: StepsBlock) {
+  const remoteImages = useRemoteImages();
   const [at, setAt] = useState(0);
   const [failed, setFailed] = useState<ReadonlySet<number>>(() => new Set());
   const setWalk = useSetWalk();
@@ -30,7 +32,7 @@ export function Steps({ title, for: flow, items }: StepsBlock) {
     e.preventDefault();
   }
 
-  const photo = step.image && !failed.has(at) ? step.image : undefined;
+  const photo = remoteImages && step.image && !failed.has(at) ? step.image : undefined;
   return (
     <div className="hb-card hb-steps" role="group" aria-label={title ?? "Steps"} onKeyDown={onKeyDown}>
       <div className="hb-steps-head">

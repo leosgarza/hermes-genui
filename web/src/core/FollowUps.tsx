@@ -12,6 +12,7 @@
 import { useContext, useRef, useState } from "react";
 import { BlockActions, SENT_WORDS, type SendResult } from "../host/actions";
 import type { FollowUp } from "./readBlocks";
+import { RenderCapabilities } from "./renderCapabilities";
 import { Icon } from "../lib/Icon";
 
 // Which tap a host answer belongs to: only the LAST tap may put a word on the strip — and the moment a new
@@ -21,6 +22,7 @@ const PENDING_WORD = "Pending…";
 
 export function FollowUps({ items }: { items: FollowUp[] }) {
   const { send } = useContext(BlockActions);
+  const { chatActions } = useContext(RenderCapabilities);
   const [said, setSaid] = useState<SendResult | "pending" | null>(null);
   // Which tap a host answer belongs to: only the LAST tap may put a word on the strip.
   const taps = useRef(0);
@@ -31,13 +33,25 @@ export function FollowUps({ items }: { items: FollowUp[] }) {
           key={i}
           type="button"
           className="hb-pill"
-          title={f.run}
-          onClick={() => {
+          title={chatActions ? f.run : "No chat here."}
+          disabled={!chatActions}
+          onClick={async () => {
+            if (!chatActions) return;
             const tap = ++taps.current;
             setSaid("pending");   // the old word was an answer to an OLDER tap — stale from this moment
-            send(f.run, { force: true }).then((where) => {
-              if (tap === taps.current) setSaid(where);
-            });
+
+            let where: SendResult = "unknown";
+            try {
+              const result = await send(f.run, { force: true });
+              if (
+                typeof result === "string" &&
+                Object.prototype.hasOwnProperty.call(SENT_WORDS, result)
+              ) where = result;
+            } catch {
+              // A lost acknowledgement does not prove non-delivery.
+            }
+
+            if (tap === taps.current) setSaid(where);
           }}
         >
           <Icon name="spark" size={14} stroke={2.2} />
@@ -45,7 +59,7 @@ export function FollowUps({ items }: { items: FollowUp[] }) {
         </button>
       ))}
       <span className="hb-followups-said" role="status" aria-live="polite">
-        {said === "pending" ? PENDING_WORD : said ? SENT_WORDS[said] : ""}
+        {!chatActions ? "" : said === "pending" ? PENDING_WORD : said ? SENT_WORDS[said] : ""}
       </span>
     </div>
   );

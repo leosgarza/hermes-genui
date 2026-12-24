@@ -26,6 +26,26 @@ import { loadBoardState, peekStored, recordValue, seedValue, isLiving } from "..
  *  in a unit test, a preview — there is no chain and nothing here changes what draws. */
 export const BlockSlot = createContext<string | null>(null);
 
+/**
+ * Optional standalone board-lifetime memory.
+ * Native boards retain their existing state store and REST policy.
+ * A standalone board owns this map; it is never shared globally.
+ */
+export const BoardMemory = createContext<Map<string, unknown> | null>(null);
+
+/** Tab holders need their own local discriminator. */
+export const BoardMemoryPanel = createContext("");
+
+/** Optional standalone persistence, supplied by the board owner.
+ *  No destination selection or general host REST access. */
+export type BoardPersistenceAccess = {
+  read: (key: string) => unknown;
+  edit: (key: string, value: unknown) => boolean;
+};
+
+export const BoardPersistence =
+  createContext<BoardPersistenceAccess | null>(null);
+
 export type Stored<T> = {
   /** The block's positional path ("0", "1.children.2") — only checklist and form carry one; it stays the
    *  door filing key for "always" answers until the board is living, and never keys an "identity" one. */
@@ -36,6 +56,8 @@ export type Stored<T> = {
    *  identity key AT EDIT TIME, living or not. There is no page-only path for these kinds: an answer
    *  released with a view is the board's own, never an element's. */
   door: "always" | "identity";
+  /** Explicit opt-in for a durable standalone consumer. */
+  standaloneDurable?: true;
   /** A sub-key where one block keeps more than one answer (a form's draft beside its sent record). */
   field?: string;
   initial: () => T;
@@ -58,6 +80,12 @@ export type Stored<T> = {
 export function useStoredValue<T>(spec: Stored<T>): [T, (next: T, touched?: boolean) => void] {
   const { rest, blockId } = useContext(BlockActions);
   const chain = useContext(BlockSlot);
+  const memory = useContext(BoardMemory);
+  const persistence = useContext(BoardPersistence);
+  const panel = useContext(BoardMemoryPanel);
+  const memoryKey = chain === null
+    ? null
+    : JSON.stringify([panel, chain, spec.field ?? ""]);
   const living = blockId !== undefined && chain !== null && isLiving(blockId);
   const idKey = chain === null ? null : `${chain}${spec.field ?? ""}`;       // the page store: identity only
   const legacy = `${spec.path ?? ""}${spec.field ?? ""}`;                    // the positional key
@@ -65,11 +93,33 @@ export function useStoredValue<T>(spec: Stored<T>): [T, (next: T, touched?: bool
   // for sliders, drafts or tabs — the legacy key for them is the empty string, which must never
   // reach the door). A persisted answer keeps the accepted age rule: position until living.
   const transient = spec.door === "identity";
+  const standaloneKey =
+    spec.standaloneDurable === true &&
+    !transient &&
+    spec.path !== undefined &&
+    spec.path.length > 0
+      ? legacy
+      : null;
   const byIdentity = transient ? idKey !== null : living && idKey !== null;
   const doorKey = byIdentity && idKey !== null ? kkey(idKey) : legacy;
   const touched = useRef(false);
 
   const [value, setValue] = useState<T>(() => {
+    if (memory !== null) {
+      if (memoryKey === null) return spec.initial();
+
+      if (memory.has(memoryKey)) {
+        return spec.revive(memory.get(memoryKey)) ?? spec.initial();
+      }
+
+      if (standaloneKey !== null && persistence !== null) {
+        return spec.revive(persistence.read(standaloneKey))
+          ?? spec.initial();
+      }
+
+      return spec.initial();
+    }
+
     // The page's store is the board's memory. A persisted answer on a board that was never updated
     // mounts from the spec and reads the door's POSITIONAL bytes below — the accepted truth. A
     // transient answer mounts from the page mirror even before the door speaks (an answer released
@@ -82,7 +132,7 @@ export function useStoredValue<T>(spec: Stored<T>): [T, (next: T, touched?: bool
   });
 
   useEffect(() => {
-    if (!rest || blockId === undefined) return;
+    if (memory !== null || !rest || blockId === undefined) return;
     // The door holds transient answers from the edit onward, so every mount asks it. (With no chain
     // there is no identity to ask under: a bare component preview stays exactly as plain as it draws.)
     if (transient && idKey === null) return;
@@ -105,11 +155,24 @@ export function useStoredValue<T>(spec: Stored<T>): [T, (next: T, touched?: bool
     return () => {
       live = false;
     };
-  }, [rest, blockId, doorKey, living]);
+  }, [rest, blockId, doorKey, living, memory]);
 
   const commit = (next: T, isTouched = true) => {
     if (isTouched) touched.current = true;
     setValue(next);
+
+    if (memory !== null) {
+      if (isTouched && memoryKey !== null) {
+        const saved = spec.stored(next);
+        memory.set(memoryKey, saved);
+
+        if (standaloneKey !== null && persistence !== null) {
+          persistence.edit(standaloneKey, saved);
+        }
+      }
+      return;
+    }
+
     if (blockId === undefined) return;
     if (!isTouched) return;  // a value the block itself never chose (a door answer replayed) re-saves nothing
     if (transient && idKey === null) return;  // no chain, no identity, nothing to file but the screen

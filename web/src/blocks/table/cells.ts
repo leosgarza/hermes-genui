@@ -6,6 +6,11 @@ import { fmt, SHORT_FROM } from "../chart/chartData";
 import type { TableCell, TableColumn } from "./read";
 import { cellNumber, isBlank, isNumberColumn } from "./sort";
 
+/** Wrap prose and long link labels. Keep compact typed values together. */
+export function wraps(text: string, kind: TableColumn["kind"] = "text"): boolean {
+  return (kind === "text" || kind === "link") && text.length > 28;
+}
+
 /** What a structured table's cell reads as: its own text, or the value behind it written in the column's kind
  *  (a currency with its unit, a percent, a plain number). A cell left out reads as a dash, the same mark a null
  *  cell gets, and a sources column carries no cell (its chips are the row's sources).

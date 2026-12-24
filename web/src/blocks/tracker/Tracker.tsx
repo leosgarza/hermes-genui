@@ -3,6 +3,7 @@
 // one help button (it fills the message box) and Details; Handled shows what it closed, follows or flagged, with
 // Reopen. The choice of view is remembered in this browser.
 import { useContext, useEffect, useState } from "react";
+import { RenderCapabilities } from "../../core/renderCapabilities";
 import { BlockActions } from "../../host/actions";
 import type { Card, Details, Row, TrackerBlock } from "./read";
 
@@ -34,6 +35,7 @@ function More({ d }: { d?: Details }) {
 
 function CardView({ card }: { card: Card }) {
   const { fill } = useContext(BlockActions);
+  const { externalResources, chatActions } = useContext(RenderCapabilities);
   return (
     <article className={`hb-tr-card hb-tr-${card.state}`}>
       <div className="hb-tr-top">
@@ -43,8 +45,12 @@ function CardView({ card }: { card: Card }) {
       {card.stateText && <span className={`hb-tr-pill hb-tr-pill-${card.state}`}>{card.stateText}</span>}
       {(card.link || card.help) && (
         <div className="hb-tr-acts">
-          {card.link && <a className="hb-tr-go" href={card.link.url} target="_blank" rel="noreferrer">{card.link.label} ↗</a>}
-          {card.help && <button type="button" className="hb-tr-help" onClick={() => fill(card.help!)}>{card.help}</button>}
+          {card.link && (externalResources ? (
+            <a className="hb-tr-go" href={card.link.url} target="_blank" rel="noreferrer">{card.link.label} ↗</a>
+          ) : (
+            <span>{card.link.label} (link unavailable)</span>
+          ))}
+          {card.help && <button type="button" className="hb-tr-help" disabled={!chatActions} onClick={chatActions ? () => fill(card.help!) : undefined}>{card.help}</button>}
         </div>
       )}
       <More d={card.details} />
@@ -53,6 +59,7 @@ function CardView({ card }: { card: Card }) {
 }
 
 function RowView({ row, onReopen }: { row: Row; onReopen: (id: string) => void }) {
+  const { trackerManagement } = useContext(RenderCapabilities);
   return (
     <article className={`hb-tr-row hb-tr-${row.kind}`}>
       <div className="hb-tr-top">
@@ -60,7 +67,7 @@ function RowView({ row, onReopen }: { row: Row; onReopen: (id: string) => void }
         <span className="hb-tr-verb">{row.kind === "closed" ? `✓ ${row.verb}` : row.verb}</span>
       </div>
       {row.why && <span className="hb-tr-why">{row.why}</span>}
-      {row.reopen && <button type="button" className="hb-tr-link" onClick={() => onReopen(row.id)}>Reopen</button>}
+      {trackerManagement && row.reopen && <button type="button" className="hb-tr-link" onClick={() => onReopen(row.id)}>Reopen</button>}
       <More d={row.details} />
     </article>
   );
@@ -68,29 +75,42 @@ function RowView({ row, onReopen }: { row: Row; onReopen: (id: string) => void }
 
 export function Tracker({ need, handled }: TrackerBlock) {
   const { rest } = useContext(BlockActions);
-  const [view, setView] = useState<View>(() => (stored(VIEW_KEY) === "done" ? "done" : "need"));
+  const { trackerManagement } = useContext(RenderCapabilities);
+  const [view, setView] = useState<View>(() => (trackerManagement && stored(VIEW_KEY) === "done" ? "done" : "need"));
   const [reopened, setReopened] = useState<string[]>([]);
   const [pulse, setPulse] = useState(false);
-  const rows = handled.filter((r) => !reopened.includes(r.id));
+  const rows = trackerManagement
+    ? handled.filter((r) => !reopened.includes(r.id))
+    : handled;
   useEffect(() => {
+    if (!trackerManagement) return;
     const before = Number(stored(SEEN_KEY));
     store(SEEN_KEY, String(handled.length));
     if (stored(SEEN_KEY) !== null && Number.isFinite(before) && handled.length > before && before > 0) setPulse(true);
-  }, [handled.length]);
-  const choose = (v: View) => { setView(v); store(VIEW_KEY, v); };
+  }, [handled.length, trackerManagement]);
+  const choose = (v: View) => {
+    setView(v);
+    if (trackerManagement) store(VIEW_KEY, v);
+  };
   const reopen = (id: string) => {
+    if (!trackerManagement) return;
     setReopened((ids) => [...ids, id]);
     void rest?.(`/assistant/items/${id}`, { method: "POST", body: { status: "suggested" } });
   };
   const red = need.some((c) => c.state === "overdue");
   return (
     <div className="hb-tr">
+      {!trackerManagement && (
+        <div className="hb-text" role="note">
+          Tracker snapshot. Reopening items is unavailable in this view.
+        </div>
+      )}
       <div className="hb-tr-switch" role="tablist" aria-label="Needs you or handled">
         <button type="button" role="tab" aria-selected={view === "need"} onClick={() => choose("need")}>
           Needs you <span className={`hb-tr-badge${red ? " hb-tr-badge-red" : ""}`}>{need.length}</span>
         </button>
         <button type="button" role="tab" aria-selected={view === "done"} onClick={() => choose("done")}>
-          Handled <span className={`hb-tr-badge hb-tr-badge-green${pulse ? " hb-tr-pulse" : ""}`}>✓ {rows.length}</span>
+          Handled <span className={`hb-tr-badge hb-tr-badge-green${trackerManagement && pulse ? " hb-tr-pulse" : ""}`}>✓ {rows.length}</span>
         </button>
       </div>
       <div className="hb-tr-list" role="tabpanel">

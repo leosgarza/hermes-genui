@@ -1,6 +1,6 @@
 manifest_version: 2
 name: hermes-genui
-version: "0.4.1"
+version: "0.5.0"
 description: >-
   Visual, interactive blocks drawn right inside Hermes Desktop and Webapp replies: charts, tables, timelines, photo
   strips, calculators with live sliders, forms, checklists that remember their ticks, flash cards and step-by-step
@@ -17,9 +17,34 @@ license: MIT
 homepage: https://github.com/sagarmainkar/hermes-genui
 tags: [desktop, generative-ui, charts, dashboards, visualization, photos, markets, recipes, assistant]
 requires_hermes: ">=0.22.5"
-provides_tools: [show_blocks, block_guide, market_history, find_photos, standin_photos, save_recipe, dashboard, board_page, assistant_setup, assistant_items, assistant_open, assistant_inbox, assistant_calendar, assistant_report, assistant_ideas]
+provides_tools: [show_blocks, block_guide, check_render_capability, market_history, find_photos, standin_photos, save_recipe, dashboard, board_page, assistant_setup, assistant_items, assistant_open, assistant_inbox, assistant_calendar, assistant_report, assistant_ideas]
 provides_hooks: [pre_llm_call, post_tool_call, transform_llm_output]
 config_schema:
+  advanced_rendering:
+    type: str
+    default: "off"
+    label: Advanced rendering
+    description: >-
+      Off keeps the widget block away from the model. On (experimental) checks a model's first widget before it draws
+      and answers in text when the check fails. Meant for small interactive cards, best with the most capable models.
+    # Quoted, the default too: YAML 1.1 reads bare off/on as booleans, which the settings form cannot save as
+    # strings, and a default of false matches no choice, so the dropdown showed empty.
+    choices: ["off", "on"]
+  prompt_button:
+    type: bool
+    default: true
+    label: Show ✦ prompt ideas in the message box
+    description: >-
+      A ✦ next to the send button with ready-made board prompts and the prompts you save. Turn it off to remove it
+      from the message box; open a chat again to see the change.
+  temperature_unit:
+    type: str
+    default: "celsius"
+    label: Temperature unit
+    description: >-
+      Celsius or Fahrenheit for the weather on the Today page and its sky band. Read each time the page refreshes,
+      so no restart is needed.
+    choices: ["celsius", "fahrenheit"]
   local_only:
     type: bool
     default: false

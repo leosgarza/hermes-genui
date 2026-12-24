@@ -2,7 +2,8 @@
 GET /blocks/<id>/markdown, plus what the user did to them (a checklist's ticks): GET and PUT /blocks/<id>/state;
 and the Today page and kept dashboards: /dashboard, /pages, and the buttons on the assistant's items. Desktop asks
 the active profile for every board, so a board missing from this profile's store is looked up in the other
-profiles' stores (store.find_root), and its ticks are kept beside it there.
+profiles' stores (store.find_root), and its ticks are kept beside it there. The ✦ button in the message box reads its
+recipes and saved prompts from GET /prompts and saves the list with PUT /prompts/mine.
 
 Hermes imports this file on its own (not as part of the plugin package), so core/store.py is loaded by path
 (it imports nothing from the package).
@@ -15,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 
 def _load_store():
@@ -41,6 +42,8 @@ dashboard_assemble = _load_by_path("hermes_genui_dashboard_assemble", "core", "d
 pages_store = _load_by_path("hermes_genui_pages_store", "core", "pages", "store.py")
 pages_layout = _load_by_path("hermes_genui_pages_layout", "core", "pages", "layout.py")
 pages_refresh = _load_by_path("hermes_genui_pages_refresh", "core", "pages", "refresh.py")
+prompts_store = _load_by_path("hermes_genui_prompts_store", "core", "prompts", "store.py")
+live_feeds = _load_by_path("hermes_genui_live_feeds", "core", "live", "feeds.py")
 router = APIRouter()
 BUTTON_STATUSES = ("done", "dismissed", "pending", "suggested")
 _MODULES: dict = {}
@@ -84,7 +87,7 @@ def get_dashboard():
         return {"title": None, "blocks": [], "live": False}
     sources = dashboard_assemble._sources()
     ctx = sources.Context(now=datetime.now().astimezone(), home=root.parents[2] if len(root.parents) > 2 else root,
-                          blocks_root=root)
+                          blocks_root=root, unit=live_feeds.temperature_unit(_hermes_config()))
     check = _checker()
     return dashboard_assemble.assemble(spec, ctx, (lambda blocks: check(blocks, page=True)) if check else None)
 
@@ -299,6 +302,55 @@ async def get_block(block_id: str, version: str | None = None):
     return _json_ready(answer)
 
 
+def _board_page_error(status: int, message: str) -> JSONResponse:
+    return JSONResponse(
+        {"error": message}, status_code=status,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Referrer-Policy": "no-referrer"},
+    )
+
+
+@router.get("/blocks/{block_id}/page")
+async def get_block_page(block_id: str, request: Request):
+    """Standalone current-board page, confined to Hermes's effective profile."""
+    # Hermes resolves the authenticated profile before dispatch. A hint is
+    # not authority to choose a store here; never call the native fallback.
+    query = request.query_params
+    if "version" in query:
+        return _board_page_error(409, "board version not supported")
+    if any(key not in ("profile", "images") for key in query) or len(query.getlist("profile")) > 1:
+        return _board_page_error(400, "unsupported page query")
+    images = query.getlist("images")
+    if images not in ([], ["1"]):
+        return _board_page_error(400, "unsupported page query")
+
+    snapshot_module = _pkg_module("core.board_page_snapshot")
+    asset_module = _pkg_module("core.board_page_asset")
+    html_module = _pkg_module("core.board_page_html")
+    if snapshot_module is None or asset_module is None or html_module is None:
+        return _board_page_error(503, "board page unavailable")
+
+    try:
+        snapshot = snapshot_module.read_snapshot(block_id, root=store.default_root())
+        asset = asset_module.load_renderer()
+        page = html_module.render_page(snapshot, renderer=asset.renderer, expected_sha256=asset.expected_sha256,
+                                      remote_images=images == ["1"])
+    except snapshot_module.SnapshotNotFound:
+        return _board_page_error(404, "not found")
+    except snapshot_module.SnapshotConflict:
+        return _board_page_error(409, "board snapshot not supported")
+    except (snapshot_module.SnapshotUnavailable, asset_module.AssetUnavailable, html_module.PageUnavailable,
+            OSError, ImportError, AttributeError, NotImplementedError):
+        return _board_page_error(503, "board page unavailable")
+
+    return HTMLResponse(
+        page.html,
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                 "Referrer-Policy": "no-referrer", "X-Hermes-GenUI-Page": "1",
+                 "Content-Security-Policy": page.csp},
+    )
+
+
 @router.get("/blocks/{block_id}/markdown")
 async def get_block_markdown(block_id: str, version: str | None = None):
     """The board as the ONE text writer reads it: exactly what the chat fallback would say about this board
@@ -348,22 +400,25 @@ async def get_state(block_id: str):
 
 # The most a PUT body may be. The state itself is capped at store.STATE_LIMIT (20 KB); this is the request around it.
 BODY_LIMIT = 32 * 1024
+# The saved prompts' list: 50 prompts of 2,000 characters, with room for a client that escapes every character (an
+# emoji escapes to a 12-byte surrogate pair, so the longest list is about 1.2 MB).
+PROMPTS_BODY_LIMIT = 2 * 1024 * 1024
 TOO_BIG = {"error": "state too big"}
 
 
-async def _body(request: Request) -> bytes | None:
-    """The request body, or None when it is (or says it is) over BODY_LIMIT. A stated Content-Length is checked
-    before anything is read; without one, reading stops as soon as the limit is passed.
+async def _body(request: Request, limit: int = BODY_LIMIT) -> bytes | None:
+    """The request body, or None when it is (or says it is) over the limit (BODY_LIMIT unless given). A stated
+    Content-Length is checked before anything is read; without one, reading stops as soon as the limit is passed.
 
     Content-Length 40000 → None (nothing read);  no Content-Length, 40 KB streamed → None after 32 KB;  b'{}' → b'{}'
     """
     stated = request.headers.get("content-length")
-    if stated is not None and (not stated.isdigit() or int(stated) > BODY_LIMIT):
+    if stated is not None and (not stated.isdigit() or int(stated) > limit):
         return None
     body = b""
     async for chunk in request.stream():
         body += chunk
-        if len(body) > BODY_LIMIT:
+        if len(body) > limit:
             return None
     return body
 
@@ -396,3 +451,42 @@ async def put_state(block_id: str, request: Request):
     except store.StateTooBig:
         return JSONResponse(TOO_BIG, status_code=413)
     return {"ok": True}
+
+
+@router.get("/prompts")
+def get_prompts():
+    """The ✦ button's lists and whether it shows: {"templates": [{"id", "title", "glyph", "blocks", "fields", "text"},
+    ...] (the shipped recipes), "mine": ["...", ...] (saved, newest first), "shown": true} ("shown" is the plugin's
+    "Show ✦ prompt ideas" setting in this Hermes's config)."""
+    return {"templates": prompts_store.load_templates(), "mine": prompts_store.load_mine(store.default_root()),
+            "shown": prompts_store.shown(_hermes_config())}
+
+
+def _hermes_config() -> dict:
+    """This Hermes's config.yaml, read-only; {} outside Hermes or when it can't be read (the button then shows)."""
+    try:
+        from hermes_cli.config import load_config_readonly  # only importable inside Hermes
+        return load_config_readonly() or {}
+    except Exception:  # noqa: BLE001 - a config that can't be read must not hide the button or break the list
+        return {}
+
+
+@router.put("/prompts/mine")
+async def put_prompts_mine(request: Request):
+    """Body {"mine": [...]} replaces the saved prompts (last write wins) and answers with the list as saved.
+
+    {"mine": [" Plan my week "]} → 200 {"mine": ["Plan my week"]};  a blank, non-text or over-2,000-character
+    prompt, more than 50, or not JSON → 400 {"error": "prompt 2 is empty"};  body over 1 MB → 413
+    """
+    raw = await _body(request, PROMPTS_BODY_LIMIT)
+    if raw is None:
+        return JSONResponse({"error": "prompts too big"}, status_code=413)
+    try:
+        body = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        body = None
+    mine, error = prompts_store.check_mine(body.get("mine") if isinstance(body, dict) else None)
+    if error:
+        return JSONResponse({"error": error}, status_code=400)
+    prompts_store.save_mine(mine, store.default_root())
+    return {"mine": mine}

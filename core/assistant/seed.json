@@ -120,7 +120,7 @@
   {
    "key": "xfinity-paid",
    "act": 2,
-   "after": 2,
+   "after": 1,
    "from": "Xfinity <online.communications@xfinity.example>",
    "subject": "Payment received",
    "text": "We received your payment of $89.98 for Internet and Mobile. Thank you!"
@@ -128,7 +128,7 @@
   {
    "key": "dol-renewed",
    "act": 2,
-   "after": 4,
+   "after": 1,
    "from": "WA Department of Licensing <no-reply@dol.wa.example>",
    "subject": "Your driver license renewal is complete",
    "text": "Your Washington driver license has been renewed and is valid until November 2034. Your new card arrives by mail."
@@ -136,7 +136,7 @@
   {
    "key": "amazon-delivered",
    "act": 2,
-   "after": 6,
+   "after": 1,
    "from": "Amazon.com <shipment-tracking@amazon.example>",
    "subject": "Delivered: Sony WH-1000XM6 headphones",
    "text": "Your package was delivered to your front porch. Order #113-4471882-9930."
@@ -144,7 +144,7 @@
   {
    "key": "citylight-late",
    "act": 2,
-   "after": 8,
+   "after": 1,
    "from": "Seattle City Light <billing@citylight.example>",
    "subject": "Past due: a $10 late fee was added",
    "text": "Your October bill of $142.36 is past due. A $10 late fee was added; your balance is now $152.36."
@@ -152,10 +152,21 @@
   {
    "key": "xfinity-offer",
    "act": 2,
-   "after": 10,
+   "after": 1,
    "from": "Xfinity <offers@xfinity.example>",
    "subject": "Save $10 a month with autopay",
    "text": "Turn on autopay and paperless billing to save $10 a month on Internet and Mobile."
+  },
+  {
+   "key": "mom-christmas-reply",
+   "act": 2,
+   "after": 1,
+   "sent": true,
+   "in_reply_to": "mom-christmas",
+   "from": "Sam Collins <sam.collins@mail.example>",
+   "to": "Mom <linda.collins@mail.example>",
+   "subject": "Re: Christmas at our place?",
+   "text": "We'd love to come! All four of us will be there on the 24th. I'll bring the pumpkin pie."
   }
  ],
  "events": [
