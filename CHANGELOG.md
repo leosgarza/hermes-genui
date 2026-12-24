@@ -27,7 +27,8 @@ came from contributors. Thank you, all of you (see the end).
 - **"Ask about this point"** (#118) sits in that card and names the records behind the point, so the question reaches
   the chat complete.
 - **Nine more chart kinds** (#106): gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap. They share
-  the hover card, keyboard, details and export of the other charts.
+  the hover card, keyboard, details and export of the other charts. A control chart marks an unusual reading even
+  when it has only a few (#148).
 
 ### Prompt ideas: the ✦ button
 
@@ -136,6 +137,7 @@ came from contributors. Thank you, all of you (see the end).
 - **@ebreen** for boards that follow their own chat.
 - **@dudicslevente** for links and swipes on Desktop.
 - **@Automata-intelligentsia** for Fahrenheit.
+- **@davidcelekli** for finding, and working out, how a control chart should mark an unusual reading.
 
 And thank you to everyone who reported an issue, among them @ruben2000de (#97, #98) and @Akuyumu (#143).
 

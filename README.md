@@ -589,8 +589,9 @@ Built by [Sagar Mainkar](https://github.com/sagarmainkar), with Claude as a pair
 [@pedroberaldo87](https://github.com/pedroberaldo87) (type that follows the chat, and the review behind wrapping tables),
 [@boraunlu](https://github.com/boraunlu) (wrapping tables),
 [@ebreen](https://github.com/ebreen) (boards that follow their own chat),
-[@dudicslevente](https://github.com/dudicslevente) (links and swipes on Desktop) and
-[@Automata-intelligentsia](https://github.com/Automata-intelligentsia) (Fahrenheit).
+[@dudicslevente](https://github.com/dudicslevente) (links and swipes on Desktop),
+[@Automata-intelligentsia](https://github.com/Automata-intelligentsia) (Fahrenheit) and
+[@davidcelekli](https://github.com/davidcelekli) (what a control chart should mark as unusual).
 
 And to the people who built 0.4:
 [@apoapostolov](https://github.com/apoapostolov) (new chart, table, KPI, list, progress, checklist and source fields,
