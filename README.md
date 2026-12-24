@@ -17,9 +17,9 @@
 **real, interactive UI** inside Hermes Desktop and the Hermes Webapp: charts, tables, day-by-day plans, photo strips,
 calculators with live charts, forms, checklists that remember your ticks, and step-by-step explainers.
 
-**New in 0.4:** boards you **keep working on** (ask for a change and the board updates in place), **full screen**
-and **export** to PNG, CSV and Markdown, tappable **follow-up suggestions**, new chart and table kinds, and a lighter
-guide that small and local models handle much better. [See what's new](#-new-in-04).
+**New in 0.5:** tap an **ⓘ** or any **chart point** for the details behind it, **nine more chart kinds**, ready board
+prompts behind a **✦ button**, and boards that take their **colours from your Hermes theme**.
+[See what's new](#-new-in-05).
 
 https://github.com/user-attachments/assets/0db53c5b-6528-486d-88d2-4eebe5acdc85
 
@@ -50,24 +50,22 @@ and a 401(k) what-if. **[▶ Also on YouTube](https://youtu.be/jknqytZrXAw)**
 
 https://github.com/user-attachments/assets/5b274da9-b756-4bb6-be72-9a5427fadc0d
 
-## 🆕 New in 0.4
+## 🆕 New in 0.5
 
-- **Boards you keep working on.** Ask "add Medicines to that checklist" or "put the chart on top", and the board
-  updates in place. Earlier versions stay one click away, and your ticks, answers and slider positions survive changes
-  to the rest of the board.
-- **Full screen and export.** Open any board across the whole window, and save a chart as a PNG, a table as a CSV
-  or the whole board as Markdown.
-- **Follow-up suggestions** you send with one tap, and **tables whose rows you tick** and send to the chat.
-- **More in the blocks:** scatter, waterfall, histogram and range charts; tables with typed columns, search, pages
-  and totals; progress rings and gauges; checklists with states and owners; numbered sources.
-- **A lighter guide for the model.** It reads a short menu and asks for a block's details only when it uses it, so
-  every message carries about half the tokens, and small and local models draw far more reliably (Gemma 4 31B went
-  from 17 to 28 good boards out of 34 on our evals).
-- **Fixes:** boards no longer arrive empty on local llama.cpp models, and a board's buttons can never run a command.
+- **Details behind an ⓘ.** A stop, a row, a card or a chart point can carry its own photos, facts, links and buttons.
+  The board stays short; a tap opens the rest.
+- **Charts you can open.** Tap any bar, point or slice for its full numbers, and ask about it in the chat. Nine more
+  kinds: gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap.
+- **The ✦ button** in the message box: eight ready board prompts with fields to fill in, plus your own saved ones.
+- **Boards that fit in.** Colours follow your Hermes theme, type follows the chat's text size in Hermes Desktop, and
+  long table cells show in full.
+- **The assistant closes a "reply owed" once you've answered**, and Today can show Fahrenheit.
+- **Experimental:** small interactive widgets the model builds itself. Off until you turn on Advanced rendering in
+  Settings → Plugins → hermes-genui.
+- **Fixes:** the plugin loads on Python 3.11, boards draw as soon as they arrive, and a button always sends to its own
+  chat.
 
-0.3 brought [Today](#-today-a-personal-assistant-in-your-own-hermes) and
-[dashboards you keep](#-dashboards-from-your-own-data).
-The full list is in the [changelog](CHANGELOG.md).
+The full list, with thanks to everyone who built it, is in the [changelog](CHANGELOG.md).
 
 ## 🚀 Install
 
@@ -122,7 +120,7 @@ In the Webapp this switch is per browser: see [the note below](#-using-the-webap
 | **Webapp in Safari on a Mac** | ✅ | Not tested yet | The same switch on Hermes v0.23.3 or newer. On older Hermes, use the [workaround](#safari-on-a-mac). |
 | **Webapp in Firefox** | Not tested yet | Not tested yet | Same switch as other browsers. |
 | **Hermes dashboard** (`hermes dashboard`) | ❌ shows a raw `::blocks` line | ❌ | Nothing to switch on: it has no block renderer ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). **Use the Webapp instead**: it runs in any browser, phones included. |
-| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; Android not tested yet) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
+| **The Hermes app** by Nous Research (0.4.1 or newer) | 📝 text and Markdown tables (tested on iPhone; confirmed on Android by a user) | ❌ | Nothing to do: the plugin sees the message came from the app and has the model write text. For boards, open the Webapp in the phone's browser. |
 | **Other phone apps built on the dashboard** (Conduit on iOS, community Android apps) | ❌ shows a raw `::blocks` line | ❌ | Same cause as the dashboard ([#4](https://github.com/sagarmainkar/hermes-genui/issues/4)). Open the Webapp in the phone's browser instead. |
 | **Telegram, the CLI, other apps that use Hermes as a backend** | 📝 text and Markdown tables | ❌ | Nothing to do: the plugin sees the chat can't draw and has the model write text. |
 
@@ -297,7 +295,7 @@ Say *"refresh it every morning at 8"*.
 
 | Family | Blocks |
 |---|---|
-| 📈 **Charts** | line (with gain/loss colouring), columns, horizontal bars, donut, pie, stacked, area, combo, heatmap, scatter, waterfall, histogram, range, all with hover cards and keyboard support |
+| 📈 **Charts** | line (with gain/loss colouring), columns, horizontal bars, donut, pie, stacked, area, combo, heatmap, scatter, waterfall, histogram, range, gauge, bullet, funnel, pareto, radar, control, bubble, box, treemap, all with hover cards, tap-to-open details and keyboard support |
 | 🔢 **Numbers** | KPI cards with trend lines and worked-out changes, single stats, progress toward a goal (bars, rings, gauges), streaks |
 | 📋 **Tables and lists** | sortable tables with mini bars, typed columns, search, pages and totals, rows you tick and send; ranked lists with icons, photos or bars |
 | 🗓️ **Plans and days** | timelines (day by day, timed stops), checklists whose ticks are saved (with states and owners), a day's calendar with the week, Up next cards, a weather strip |
@@ -584,7 +582,17 @@ Each block costs space in the model's guide on every message, so we agree on the
 Built by [Sagar Mainkar](https://github.com/sagarmainkar), with Claude as a pair programmer. Made for the
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) community.
 
-**Thank you** to the people who built 0.4 with us:
+**Thank you** to the people who built 0.5 with us:
+[@leosgarza](https://github.com/leosgarza) (tap cards, nine chart kinds, richer cards and wide boards),
+[@phild4747](https://github.com/phild4747) (board pages for other apps and safe saves),
+[@apoapostolov](https://github.com/apoapostolov) (the widget block and its switch),
+[@pedroberaldo87](https://github.com/pedroberaldo87) (type that follows the chat, and the review behind wrapping tables),
+[@boraunlu](https://github.com/boraunlu) (wrapping tables),
+[@ebreen](https://github.com/ebreen) (boards that follow their own chat),
+[@dudicslevente](https://github.com/dudicslevente) (links and swipes on Desktop) and
+[@Automata-intelligentsia](https://github.com/Automata-intelligentsia) (Fahrenheit).
+
+And to the people who built 0.4:
 [@apoapostolov](https://github.com/apoapostolov) (new chart, table, KPI, list, progress, checklist and source fields,
 image-tool photos, tick-and-send tables and the eval prompts),
 [@leosgarza](https://github.com/leosgarza) (boards you keep working on, placement, full screen, follow-up suggestions
