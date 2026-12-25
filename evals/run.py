@@ -68,6 +68,7 @@ def block_types(blocks: list) -> list[str]:
 
     [{"type": "section", "children": [{"type": "chart"}]}, {"type": "source"}] → ["section", "chart", "source"]
     {"type": "tabs", "tabs": [{"children": [{"type": "table"}]}]} inside a list → ["tabs", "table"]
+    {"type": "story", "slides": [{"title": "A", "children": [{"type": "chart"}]}]} inside a list → ["story", "chart"]
     """
     out: list[str] = []
     for block in blocks:
@@ -76,9 +77,11 @@ def block_types(blocks: list) -> list[str]:
         out.append(str(block.get("type")))
         if isinstance(block.get("children"), list):
             out += block_types(block["children"])
-        for tab in block.get("tabs") or []:
-            if isinstance(tab, dict) and isinstance(tab.get("children"), list):
-                out += block_types(tab["children"])
+        # A tab and a story's slide hold blocks too.
+        parts = (block.get("tabs") or []) + (block.get("slides") or [])
+        for part in parts:
+            if isinstance(part, dict) and isinstance(part.get("children"), list):
+                out += block_types(part["children"])
     return out
 
 

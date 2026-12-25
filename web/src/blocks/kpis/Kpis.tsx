@@ -1,19 +1,27 @@
 // Headline numbers: a kpis row of cards (each at most 200px wide), or one stat card. A card holds its label, the big
 // number, a coloured change line and, when given a trend, a small line of it.
+// On a story's slide a number counts up to its figure when the slide arrives.
 // A tile of the row with details (`info`) has an ⓘ in its top-right corner and opens them on a tap anywhere on it (a
 // tile does nothing else on a tap; the ⓘ is the keyboard way in). The open details sit once after the row, with a
 // notch under the tile. A `stat` is not a tile: its details, if any, are the block's (the corner ⓘ, core/Blocks.tsx).
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
 import { ItemPeek, StripPeeks } from "../../core/info/ItemPeek";
 import { useInfo } from "../../core/info/useInfo";
 import { fmt, partColour, SHORT_FROM } from "../chart/chartData";
 import { formatAmount, formatChange, formatNumber } from "../../lib/format";
+import { useCountingTo } from "../../lib/useCountingTo";
+import { SlideOn } from "../story/onSlide";
 import type { KpiItem } from "./read";
 
-/** A whole number from 1800 to 2100 with no unit reads as a year, so it gets no thousands separator.
- *  {value: 1986} → true;  {value: 1986, unit: "₹"} → false;  {value: 1986.5} → false;  {value: 2500} → false */
+// A label that says its number is a year.
+const SAYS_YEAR = /\b(year|published|written|drafted|born|died|founded|built|opened|completed|since|first edition)\b/i;
+
+/** A whole number from 1800 to 2100 with no unit reads as a year, so it gets no thousands separator; an earlier one
+ *  only when its label says it is a year.
+ *  {value: 1986} → true;  {label: "First drafted", value: 1796} → true;  {label: "Members", value: 1796} → false;  {value: 1986, unit: "₹"} → false;  {value: 1986.5} → false;  {value: 2500} → false */
 function isYear(k: KpiItem): boolean {
-  return typeof k.value === "number" && !k.unit && Number.isInteger(k.value) && k.value >= 1800 && k.value <= 2100;
+  if (typeof k.value !== "number" || k.unit || !Number.isInteger(k.value) || k.value > 2100) return false;
+  return k.value >= 1800 || (k.value >= 1000 && SAYS_YEAR.test(k.label ?? ""));
 }
 
 // A unit that is a currency sign on its own: its amounts shorten with the sign in front ("$4.21B", "₹18.4L").
@@ -53,12 +61,25 @@ export function KpiCard({ item, trendColour, mark, onTap }: {
   const change = formatChange(item.change, item.change_unit);
   const isText = typeof item.value === "string";
   const empty = item.value === null;
-  const valueClass = ["hb-kpi-value", isText ? "hb-kpi-value-text" : "", empty ? "hb-kpi-value-empty" : ""].filter(Boolean).join(" ");
+  // On a story's slide a measured number counts up when the slide arrives (a year is a name, not an amount).
+  const onSlide = useContext(SlideOn);
+  let figure: number | null = null;
+  if (typeof item.value === "number" && !isYear(item)) figure = item.value;
+  const counted = useCountingTo(figure, onSlide === true);
+  let counting: string | null = null;
+  if (counted !== null) counting = kpiValue({ ...item, value: counted });
+  const valueClass = [
+    "hb-kpi-value", isText ? "hb-kpi-value-text" : "", empty ? "hb-kpi-value-empty" : "", counting !== null ? "hb-kpi-value-counting" : "",
+  ].filter(Boolean).join(" ");
   return (
     <div className={mark ? "hb-card hb-kpi hb-kpi-info" : "hb-card hb-kpi"} onClick={onTap}>
       <div className="hb-kpi-label">{item.label}</div>
       <div className={valueClass} title={full !== shown ? full : undefined}>
-        {shown}
+        {counting === null && shown}
+        {/* While it counts, the figure keeps its room unseen (and is what a screen reader is told); the count is
+            written over it, so the tile never changes size. */}
+        {counting !== null && <span className="hb-kpi-settled">{shown}</span>}
+        {counting !== null && <span aria-hidden="true">{counting}</span>}
       </div>
       {change && <div className={changeClass(item)}>{change}</div>}
       {item.trend && <Sparkline values={item.trend} colour={trendColour} />}

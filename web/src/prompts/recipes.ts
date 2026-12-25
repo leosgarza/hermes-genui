@@ -36,6 +36,10 @@ export const BLOCK_NAMES: Record<string, string> = {
   streak: "Streak",
   heatmap: "Heatmap",
   sections: "Sections + charts",
+  story: "Slides to swipe",
+  motion: "Numbers that play",
+  drawing: "Its own drawing",
+  notes: "Notes like a book",
 };
 
 /** A saved prompt's blocks, from its words: "a table of fees" → table. Matched at a word's start ("flow", not

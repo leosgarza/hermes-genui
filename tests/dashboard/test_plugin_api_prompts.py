@@ -26,7 +26,8 @@ def client(tmp_path, monkeypatch):
 
 # The block kinds the list can name and sketch (web/src/prompts/recipes.ts: BLOCK_NAMES).
 KINDS = {"upnext", "calendar", "tabs", "table", "line", "bar", "buttons", "kpis", "callout", "tiles", "weather",
-         "tasks", "checklist", "flow", "flip", "progress", "calculator", "streak", "heatmap", "sections"}
+         "tasks", "checklist", "flow", "flip", "progress", "calculator", "streak", "heatmap", "sections", "story",
+         "motion", "drawing", "notes"}
 
 
 def _recipes() -> list[dict]:
@@ -40,7 +41,7 @@ def test_recipes_ship_and_nothing_is_saved_at_first(client):
     assert body["templates"] == _recipes()
     assert [r["title"] for r in body["templates"]] == [
         "Trip planner", "Stock deep-dive", "Compare & pick", "My week", "Learn a topic", "Loan what-if",
-        "Habit tracker", "Research report",
+        "Habit tracker", "Research report", "Presentation", "Draw it for me", "Notes like a book",
     ]
     trip = body["templates"][0]
     assert trip["text"].startswith(
@@ -51,8 +52,8 @@ def test_recipes_ship_and_nothing_is_saved_at_first(client):
 
 def test_each_recipe_is_whole_and_its_fields_are_its_blanks():
     recipes = _recipes()
-    assert len(recipes) == 8
-    assert len({r["id"] for r in recipes}) == 8
+    assert len(recipes) == 11
+    assert len({r["id"] for r in recipes}) == 11
     for r in recipes:
         assert r["title"].strip() and r["glyph"].strip(), r["id"]
         assert r["blocks"] and set(r["blocks"]) <= KINDS, r["id"]

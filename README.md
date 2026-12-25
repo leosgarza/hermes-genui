@@ -299,7 +299,7 @@ Say *"refresh it every morning at 8"*.
 | 🔢 **Numbers** | KPI cards with trend lines and worked-out changes, single stats, progress toward a goal (bars, rings, gauges), streaks |
 | 📋 **Tables and lists** | sortable tables with mini bars, typed columns, search, pages and totals, rows you tick and send; ranked lists with icons, photos or bars |
 | 🗓️ **Plans and days** | timelines (day by day, timed stops), checklists whose ticks are saved (with states and owners), a day's calendar with the week, Up next cards, a weather strip |
-| 🖼️ **Media** | photo strips with credits, cover tiles, flash cards |
+| 🖼️ **Media** | photo strips with credits, cover tiles, option cards to weigh (a figure, facts and the agent's pick; a row to swipe on a phone), flash cards |
 | 🎛️ **Interactive** | calculators with sliders and live charts, forms that ask before a big answer, buttons that ask the next question |
 | 🧠 **Explainers** | flow diagrams whose boxes show what's inside them as you step through, simulations you play over time (with sliders), and stacks you can turn in 3D |
 | 🧩 **Layout** | columns, grids, tabs, foldable sections, rows, headings, callouts, sources |

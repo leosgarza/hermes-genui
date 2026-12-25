@@ -15,6 +15,11 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
+/* Counting up: the figure keeps its place unseen, and the count is laid over it. Only the figure takes room, so a
+   count that is for a moment wider than its figure never changes the tile's size. */
+.hb-kpi-value-counting { position: relative; }
+.hb-kpi-value-counting > [aria-hidden="true"] { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.hb-kpi-settled { opacity: 0; }
 .hb-kpi-value-text { font-size: calc(15 * var(--hb-px, 1px)); font-weight: 700; }
 /* A value nobody measured: the words in the quiet text colour, so the card doesn't read as a figure. */
 .hb-kpi-value-empty { font-size: calc(15 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); }

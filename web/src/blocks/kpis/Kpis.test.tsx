@@ -1,10 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pinLocale } from "../../lib/locale.testing";
 import { kpiValue, sparkPath } from "./Kpis";
 import { fmt } from "../chart/chartData";
 import { Blocks } from "../../core/Blocks";
 import { readBlocks } from "../../core/readBlocks";
+import { SlideOn } from "../story/onSlide";
 
 afterEach(cleanup);
 
@@ -33,6 +34,8 @@ describe("year-like values", () => {
   it("show a year without a thousands separator", () => {
     expect(kpiValue({ label: "UNESCO listed", value: 1986 })).toBe("1986");
     expect(kpiValue({ label: "Revenue", value: 1986, unit: "₹" })).not.toBe("1986");
+    expect(kpiValue({ label: "First drafted", value: 1796 })).toBe("1796");
+    expect(kpiValue({ label: "Members", value: 1796 })).toBe("1,796");
   });
 });
 
@@ -158,5 +161,40 @@ describe("kpis with an unknown value", () => {
       expect([...container.querySelectorAll(".hb-kpi-value")].map((v) => v.textContent)).toEqual(["no data"]);
       unmount();
     }
+  });
+});
+
+describe("a kpi on a story's slide", () => {
+  const tiles = [{ type: "kpis", items: [{ label: "Cups", value: 1240 }, { label: "Since", value: 2019 }, { label: "Mood", value: "Good" }] }];
+  const onSlide = (on: boolean | null) => <SlideOn.Provider value={on}><Blocks blocks={readBlocks(tiles)} /></SlideOn.Provider>;
+  const values = (container: HTMLElement) => Array.from(container.querySelectorAll(".hb-kpi-value")).map((value) => value.textContent);
+
+  it("counts up to its figure when the slide arrives, the figure keeping its room", () => {
+    vi.useFakeTimers();
+    const { container, rerender } = render(onSlide(false));
+    // Another slide is shown: the figures as they are.
+    expect(values(container)).toEqual(["1,240", "2019", "Good"]);
+    rerender(onSlide(true));
+    act(() => { vi.advanceTimersByTime(200); });
+    const cups = container.querySelector(".hb-kpi-value") as HTMLElement;
+    expect(cups.className).toContain("hb-kpi-value-counting");
+    expect(cups.querySelector(".hb-kpi-settled")?.textContent).toBe("1,240");
+    const counting = Number(cups.querySelector("[aria-hidden]")?.textContent?.replace(",", ""));
+    expect(counting).toBeGreaterThan(0);
+    expect(counting).toBeLessThan(1240);
+    // A year is a name and a word is a word: neither counts.
+    expect(values(container).slice(1)).toEqual(["2019", "Good"]);
+    act(() => { vi.advanceTimersByTime(900); });
+    expect(values(container)).toEqual(["1,240", "2019", "Good"]);
+    expect(container.querySelector(".hb-kpi-value-counting")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("stays as written outside a story", () => {
+    vi.useFakeTimers();
+    const { container } = render(onSlide(null));
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(values(container)).toEqual(["1,240", "2019", "Good"]);
+    vi.useRealTimers();
   });
 });
