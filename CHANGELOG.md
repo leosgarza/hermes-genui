@@ -12,6 +12,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   itself waits for the video. After you start a video the arrow keys and a clicker still turn the slide.
 - **Links are checked before a board is drawn or kept** (the first twelve on it). YouTube or Vimeo is asked whether the video is there and may be played
   on another page. A made-up link is sent back to the model, which is also told what a real one is called.
+- A Vimeo video's cover is sharp on the full screen too.
 - While presenting, a click in the site's player no longer takes the keys along: a clicker still turns the slide.
 - When a site's player does not load, the line under it says so after ten seconds and leads to the video on the site.
 - In Hermes Desktop, YouTube plays through the small page the app keeps for it; an older Desktop opens YouTube instead.

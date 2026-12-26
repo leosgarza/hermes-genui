@@ -16,6 +16,8 @@ from ..core.check import child_lists
 from .photos.safety import HEADERS
 
 ASK = {"youtube": "https://www.youtube.com/oembed", "vimeo": "https://vimeo.com/api/oembed.json"}
+# Vimeo's picture comes as wide as the player that is asked for; asked for none, it is 295 px wide.
+WANTS = {"vimeo": {"width": "1280"}}
 SITE = {"youtube": "YouTube", "vimeo": "Vimeo"}
 TIMEOUT = 4.0
 # More videos than this on one board are not asked about: it would keep the reader waiting.
@@ -54,7 +56,7 @@ def ask(client: httpx.Client, site: str, address: str) -> dict | str | None:
     a timeout, a 429, a 500 → None
     """
     try:
-        answer = client.get(ASK[site], params={"url": address, "format": "json"})
+        answer = client.get(ASK[site], params={"url": address, "format": "json", **WANTS.get(site, {})})
     except httpx.HTTPError:
         return None
     if answer.status_code in (400, 404):
