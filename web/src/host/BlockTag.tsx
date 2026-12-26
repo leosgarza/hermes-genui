@@ -125,6 +125,10 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
   const hostRef = useRef<HTMLDivElement | null>(null);
   const expandRef = useRef<HTMLButtonElement | null>(null);
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  // Whether the dialog is shown in the top layer right now, and where the chat was scrolled to when the board
+  // left it (the board lifted out of flow collapses the chat, which would clamp its scroll).
+  const popShown = useRef(false);
+  const threadScrollSaved = useRef<{ el: HTMLElement; top: number } | null>(null);
   // The tree this live view MOUNTED last: what the next replacement tree is carried against.
   const drawn = useRef<Block[] | null>(null);
   // The chrome's anchor: the tag wraps the board (never inside .hb-blocks) so corners and the menu pair with it.
@@ -269,27 +273,83 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     // actions.rest is left out of the deps on purpose: it is a per-render closure over the same door.
   }, [address, id, validId, role, refresh, viewing]);
 
+  // The chat's scroller is the nearest scrollable ancestor. Its place is taken BEFORE the board lifts out of flow:
+  // after the lift the chat has already shortened and clamped its scroll, too late to remember it.
+  const rememberThreadScroll = () => {
+    if (threadScrollSaved.current) return;
+    let el: HTMLElement | null = hostRef.current?.parentElement ?? null;
+    while (el && el !== document.body) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) break;
+      el = el.parentElement;
+    }
+    if (el && el !== document.body) threadScrollSaved.current = { el, top: el.scrollTop };
+  };
+  const openBoard = () => { rememberThreadScroll(); setExpanded(true); };
+
   const close = () => {
+    const host = hostRef.current;
+    if (host && popShown.current) {
+      popShown.current = false;
+      try { host.hidePopover(); } catch { /* already hidden */ }
+    }
     setExpanded(false);
-    expandRef.current?.focus();  // the dialog hands focus back to the control it opened from
+    // Focus goes back AFTER the popover hides (focusing while the page is still in the top layer loses to the
+    // popover's own focus restoration), and never scrolls the chat to the button; the second ask is for a browser
+    // that finishes its own focus restoration a frame later.
+    expandRef.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => expandRef.current?.focus({ preventScroll: true }));
   };
 
   useEffect(() => {
     if (expanded) closeRef.current?.focus();  // an open dialog owns the keyboard
   }, [expanded]);
 
+  // Back in flow, the chat gets its exact scroll back (next frame, once the board's height is part of it again:
+  // restoring earlier would clamp to the shortened chat).
+  useEffect(() => {
+    if (expanded || !threadScrollSaved.current) return;
+    const saved = threadScrollSaved.current;
+    threadScrollSaved.current = null;
+    const frame = requestAnimationFrame(() => { saved.el.scrollTop = saved.top; });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
+
+  // The top layer: while expanded the ONE host element is shown as a manual popover, which escapes every
+  // containing pane. Hermes Desktop wraps the chat in `contain: layout paint`, which sizes and clips a plain
+  // fixed element to the pane: the sidebar, the tabs and the message box stayed on top of the board. Showing and
+  // hiding is the only move, so the board is never re-created and its state survives. Where the popover API is
+  // missing (an older host, jsdom) the element stays in place with its fixed styling, and every close path works.
+  // Unmounting hides it, so a chat switch leaves no cover behind.
+  useEffect(() => {
+    if (!expanded) return;
+    const host = hostRef.current;
+    if (!host) return;
+    rememberThreadScroll();
+    if (typeof host.showPopover === "function" && !host.matches(":popover-open")) {
+      try { host.showPopover(); popShown.current = true; } catch { popShown.current = false; }
+    }
+    return () => {
+      if (popShown.current) {
+        popShown.current = false;
+        try { host.hidePopover(); } catch { /* already hidden */ }
+      }
+    };
+  }, [expanded]);
+
   useEffect(() => {
     if (!expanded) return;
     const layer = pushLayer();  // the expanded board takes its place on the shared overlay stack
+    // Escape is answered first, in the capture phase, so it never reaches the app behind (where it would also stop
+    // a running reply). One keypress steps down exactly one layer: a photo or a chart's detail opened from inside
+    // this dialog sits above it and has the key first (core/overlays.ts).
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !isTopLayer(layer)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        // A photo or a chart's detail opened from inside this dialog sits above it; the key answers the
-        // topmost layer first (core/overlays.ts).
-        if (!isTopLayer(layer)) return;
-        e.stopImmediatePropagation();  // one keypress steps down exactly one layer, never two
-        close();
-        return;
-      }
       if (e.key !== "Tab" || !hostRef.current) return;
       const items = tabbableIn(hostRef.current);
       if (!items.length) return;
@@ -300,8 +360,10 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
       const next = at === -1 ? (e.shiftKey ? items.length - 1 : 0) : (at + step + items.length) % items.length;
       items[next].focus();
     };
+    window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onKey);
       popLayer(layer);
     };
@@ -330,18 +392,19 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
     <BlockActions.Provider value={{ ...actions, blockId: id }}>
       <div className="hb-tag" ref={tagRef} {...chrome.bind}>
         <button ref={expandRef} type="button" className="hb-expand" aria-label="Expand board" aria-haspopup="dialog"
-          onClick={() => setExpanded(true)}>
+          onClick={openBoard}>
           <IconExpand />
         </button>
         {/* Export lives in the inline view: in full screen its corners would sit under the dialog's backdrop. */}
         {!expanded && chrome.menu}
         <div ref={hostRef} className={expanded ? "hb-board-host hb-board-overlay" : "hb-board-host"}
           {...(expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {})}
+          {...(expanded ? { popover: "manual" as const } : {})}
           onClick={expanded ? (e) => e.target === e.currentTarget && close() : undefined}>
           {expanded && (
-            <button ref={closeRef} type="button" className="hb-overlay-close" aria-label="Close expanded board"
+            <button ref={closeRef} type="button" className="hb-overlay-close hb-board-close" aria-label="Close expanded board"
               onClick={close}>
-              <IconClose />
+              <IconClose /><span className="hb-overlay-close-word">Close</span>
             </button>
           )}
           <Blocks blocks={state.blocks} boardAlign={state.align} boardTextAlign={state.textAlign}

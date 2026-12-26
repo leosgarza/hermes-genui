@@ -18806,6 +18806,8 @@ function BlockTag({ id, streaming, load }) {
   const hostRef = useRef37(null);
   const expandRef = useRef37(null);
   const closeRef = useRef37(null);
+  const popShown = useRef37(false);
+  const threadScrollSaved = useRef37(null);
   const drawn2 = useRef37(null);
   const tagRef = useRef37(null);
   const previousId = useRef37(id);
@@ -18918,23 +18920,78 @@ function BlockTag({ id, streaming, load }) {
       alive = false;
     };
   }, [address, id, validId, role, refresh, viewing]);
+  const rememberThreadScroll = () => {
+    if (threadScrollSaved.current) return;
+    let el = hostRef.current?.parentElement ?? null;
+    while (el && el !== document.body) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) break;
+      el = el.parentElement;
+    }
+    if (el && el !== document.body) threadScrollSaved.current = { el, top: el.scrollTop };
+  };
+  const openBoard = () => {
+    rememberThreadScroll();
+    setExpanded(true);
+  };
   const close = () => {
+    const host2 = hostRef.current;
+    if (host2 && popShown.current) {
+      popShown.current = false;
+      try {
+        host2.hidePopover();
+      } catch {
+      }
+    }
     setExpanded(false);
-    expandRef.current?.focus();
+    expandRef.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => expandRef.current?.focus({ preventScroll: true }));
   };
   useEffect23(() => {
     if (expanded) closeRef.current?.focus();
   }, [expanded]);
   useEffect23(() => {
+    if (expanded || !threadScrollSaved.current) return;
+    const saved = threadScrollSaved.current;
+    threadScrollSaved.current = null;
+    const frame = requestAnimationFrame(() => {
+      saved.el.scrollTop = saved.top;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
+  useEffect23(() => {
+    if (!expanded) return;
+    const host2 = hostRef.current;
+    if (!host2) return;
+    rememberThreadScroll();
+    if (typeof host2.showPopover === "function" && !host2.matches(":popover-open")) {
+      try {
+        host2.showPopover();
+        popShown.current = true;
+      } catch {
+        popShown.current = false;
+      }
+    }
+    return () => {
+      if (popShown.current) {
+        popShown.current = false;
+        try {
+          host2.hidePopover();
+        } catch {
+        }
+      }
+    };
+  }, [expanded]);
+  useEffect23(() => {
     if (!expanded) return;
     const layer = pushLayer();
+    const onEscape = (e) => {
+      if (e.key !== "Escape" || !isTopLayer(layer)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    };
     const onKey = (e) => {
-      if (e.key === "Escape") {
-        if (!isTopLayer(layer)) return;
-        e.stopImmediatePropagation();
-        close();
-        return;
-      }
       if (e.key !== "Tab" || !hostRef.current) return;
       const items = tabbableIn(hostRef.current);
       if (!items.length) return;
@@ -18945,8 +19002,10 @@ function BlockTag({ id, streaming, load }) {
       const next = at2 === -1 ? e.shiftKey ? items.length - 1 : 0 : (at2 + step + items.length) % items.length;
       items[next].focus();
     };
+    window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onKey);
       popLayer(layer);
     };
@@ -18974,7 +19033,7 @@ function BlockTag({ id, streaming, load }) {
           className: "hb-expand",
           "aria-label": "Expand board",
           "aria-haspopup": "dialog",
-          onClick: () => setExpanded(true),
+          onClick: openBoard,
           children: /* @__PURE__ */ jsx93(IconExpand, {})
         }
       ),
@@ -18985,17 +19044,21 @@ function BlockTag({ id, streaming, load }) {
           ref: hostRef,
           className: expanded ? "hb-board-host hb-board-overlay" : "hb-board-host",
           ...expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {},
+          ...expanded ? { popover: "manual" } : {},
           onClick: expanded ? (e) => e.target === e.currentTarget && close() : void 0,
           children: [
-            expanded && /* @__PURE__ */ jsx93(
+            expanded && /* @__PURE__ */ jsxs82(
               "button",
               {
                 ref: closeRef,
                 type: "button",
-                className: "hb-overlay-close",
+                className: "hb-overlay-close hb-board-close",
                 "aria-label": "Close expanded board",
                 onClick: close,
-                children: /* @__PURE__ */ jsx93(IconClose, {})
+                children: [
+                  /* @__PURE__ */ jsx93(IconClose, {}),
+                  /* @__PURE__ */ jsx93("span", { className: "hb-overlay-close-word", children: "Close" })
+                ]
               }
             ),
             /* @__PURE__ */ jsx93(
@@ -20740,6 +20803,15 @@ var blockTag_default = `/* The block tag's own states */
   padding: 32px;
   background: rgba(0, 0, 0, 0.82);
   animation: hb-appear 0.18s ease-out;
+  /* Shown as a popover (host/BlockTag.tsx): put back what the browser's own popover look takes away. */
+  margin: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 0;
+  color: inherit;
 }
 /* The wider container, in the ONE shipped rule: the expanded board box is a single element \u2014 it sheds the
    reading cap and its margin (folded into the panel's own padding) and carries the paper of its own accord.
@@ -20776,6 +20848,23 @@ var blockTag_default = `/* The block tag's own states */
   cursor: pointer;
 }
 .hb-overlay-close:hover { background: rgba(0, 0, 0, 0.65); }
+/* The board's own Close says its word: an icon alone is easy to miss on a full-window view. */
+.hb-overlay-close.hb-board-close {
+  z-index: 5;
+  gap: 6px;
+  width: auto;
+  min-width: 64px;
+  height: 36px;
+  padding: 0 12px;
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.62);
+  font: inherit;
+  font-size: calc(13.5 * var(--hb-px, 1px));
+  font-weight: 650;
+}
+.hb-overlay-close.hb-board-close:hover { background: rgba(0, 0, 0, 0.78); }
+.hb-overlay-close.hb-board-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hb-overlay-close-word { white-space: nowrap; }
 
 .hb-tag:hover .hb-export, .hb-export:focus-visible, .hb-export[aria-expanded="true"] { opacity: 1; }
 .hb-export-menu {

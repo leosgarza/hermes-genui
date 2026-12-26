@@ -26,6 +26,11 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   position. A tab that is gone falls back to the first. A pick saved by an earlier version is a number: it still opens
   that tab, and from then on follows the name. Whether a pick is saved is unchanged. (CONTRIBUTING says tabs start
   fresh from 0.5 but the code still saves them along with sliders and drafts; that was left alone.)
+- **An expanded board covers the whole window**, above the sidebar, the tabs and the message box. Desktop clips a
+  fixed layer to the chat pane, so the board used to cover only the pane. Its Close says "Close", Escape closes the
+  expanded board without the app behind hearing the key (which would also stop a running reply), and the chat is
+  exactly where it was when it closes. A chart's detail opened inside the expanded board still lets Escape reach the
+  app, as it did before.
 
 ### Videos
 
