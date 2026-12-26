@@ -2791,7 +2791,7 @@ var askAbout = (datum, chartTitle, names = [], total = names.length) => {
   return `Tell me more about ${datum}${chartTitle ? ` in "${chartTitle}"` : ""}${total ? ` (${total}): ${summary}` : ""}`;
 };
 function recordNames(blocks) {
-  const find = (items) => {
+  const find2 = (items) => {
     for (const block of items) {
       if (block.type === "table") {
         const table = block;
@@ -2806,13 +2806,13 @@ function recordNames(blocks) {
         return { names, total: names.length };
       }
       if (["row", "section", "grid", "columns"].includes(block.type)) {
-        const nested = find(block.children ?? []);
+        const nested = find2(block.children ?? []);
         if (nested) return nested;
       }
     }
     return void 0;
   };
-  return find(blocks) ?? { names: [], total: 0 };
+  return find2(blocks) ?? { names: [], total: 0 };
 }
 function PointDetail({ detail, onClose }) {
   const live = useContext9(PointInfo);
@@ -7155,7 +7155,8 @@ function kpiValue(k, { full = false } = {}) {
   if (short2 && k.unit && CURRENCY.test(k.unit)) return fmt(k.value, k.unit);
   const money = formatAmount(k.value, k.unit);
   if (money !== null) return money;
-  const plain2 = short2 ? fmt(k.value) : formatNumber(k.value, { digits: Math.abs(k.value) >= 1e3 ? 0 : 1 });
+  const size = Math.abs(k.value);
+  const plain2 = short2 ? fmt(k.value) : formatNumber(k.value, { digits: size >= 1e3 ? 0 : size >= 10 ? 1 : 2 });
   const attached = k.unit === "%" || k.unit?.startsWith("/");
   return attached ? `${plain2}${k.unit}` : k.unit ? `${plain2} ${k.unit}` : plain2;
 }
@@ -8112,18 +8113,18 @@ function evaluateComputed(definitions, base) {
   const values = {};
   const errors = {};
   const visiting = /* @__PURE__ */ new Set();
-  const find = (name) => {
+  const find2 = (name) => {
     if (!Object.hasOwn(definitions, name)) return void 0;
     if (Object.hasOwn(values, name)) return { value: values[name], error: errors[name] };
     if (visiting.has(name)) return fail(UNKNOWN_REFERENCE);
     visiting.add(name);
-    const result = evaluate2(definitions[name], { ...base, computed: values }, find);
+    const result = evaluate2(definitions[name], { ...base, computed: values }, find2);
     visiting.delete(name);
     values[name] = result.value;
     errors[name] = result.error;
     return result;
   };
-  for (const name of Object.keys(definitions)) find(name);
+  for (const name of Object.keys(definitions)) find2(name);
   return { values, errors };
 }
 
@@ -14397,6 +14398,39 @@ function picturesOf(video, poster) {
   return [];
 }
 
+// src/blocks/video/keys.ts
+function keepKeys(frame, takeBack) {
+  let tabbed = false;
+  let timer;
+  const pressed = (event) => {
+    tabbed = event.key === "Tab";
+  };
+  const pointed = () => {
+    tabbed = false;
+  };
+  const left = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (document.activeElement === frame && !tabbed && document.fullscreenElement !== frame) takeBack();
+    });
+  };
+  const filled = () => {
+    if (document.fullscreenElement === frame) frame.focus();
+    else left();
+  };
+  window.addEventListener("keydown", pressed, true);
+  window.addEventListener("pointermove", pointed, true);
+  window.addEventListener("blur", left);
+  document.addEventListener("fullscreenchange", filled);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener("keydown", pressed, true);
+    window.removeEventListener("pointermove", pointed, true);
+    window.removeEventListener("blur", left);
+    document.removeEventListener("fullscreenchange", filled);
+  };
+}
+
 // src/blocks/video/listen.ts
 var QUIET_MS = 1e4;
 var ASK_EVERY_MS = 500;
@@ -14464,6 +14498,9 @@ function Video({ video, title, caption: caption2, name, by, poster, ratio, start
     else if (hadFocus.current) opener.current?.focus({ preventScroll: true });
     hadFocus.current = false;
   }, [player, failed]);
+  useEffect13(() => {
+    if (player && frame.current?.closest(".hb-story-show")) return keepKeys(frame.current, () => stop.current?.focus({ preventScroll: true }));
+  }, [player]);
   useEffect13(() => {
     setQuiet(false);
     if (player && ways === "here" && frame.current) return listenFor(frame.current, setQuiet);
@@ -18360,6 +18397,34 @@ function cornerOf(block, tag) {
   left = maxLeft >= minLeft ? Math.min(Math.max(left, minLeft), maxLeft) : minLeft;
   return { left: Math.max(left, 0), top: Math.max(top, 0) };
 }
+var MARK_END = 42;
+function markShift(mark, tag, moved = 0) {
+  const right = mark.right + moved;
+  const under = right > tag.right - MARK_END && mark.bottom > tag.top && mark.top < tag.top + GLOBAL_BAND - EXPORT_INSET;
+  return under ? Math.round(right - (tag.right - MARK_END)) : 0;
+}
+var MARK_HOLDERS = [
+  ".hb-kpi-info",
+  ".hb-tile-cell",
+  ".hb-photo-info",
+  ".hb-card-head",
+  ".hb-list-open",
+  ".hb-list-split",
+  ".hb-task-has",
+  ".hb-checklist-row-info"
+].join(", ");
+function clearMarks(board, host2) {
+  const tag = host2.getBoundingClientRect();
+  const expanded = board.closest(".hb-board-overlay") !== null;
+  for (const mark of board.querySelectorAll(`:is(${MARK_HOLDERS}) > .hb-info-mark`)) {
+    const holder = mark.parentElement;
+    const moved = parseFloat(holder.style.getPropertyValue("--hb-info-shift")) || 0;
+    const shift = expanded ? 0 : markShift(mark.getBoundingClientRect(), tag, moved);
+    if (shift === moved) continue;
+    if (shift) holder.style.setProperty("--hb-info-shift", `${shift}px`);
+    else holder.style.removeProperty("--hb-info-shift");
+  }
+}
 function useExportChrome(args) {
   const { blocks, stored: stored3, boardId: boardId2, drawnVersion, getBoard, getHost } = args;
   const actions = useContext50(BlockActions);
@@ -18393,6 +18458,7 @@ function useExportChrome(args) {
       setUnresolved(false);
       return;
     }
+    clearMarks(board, host2);
     const out = [];
     const measure = (block, root, kind) => {
       const r = root.getBoundingClientRect();
@@ -20454,7 +20520,7 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
 `;
 
 // src/styles/shared.css
-var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n/* :is(.hb-blocks, .hb-tag) p.x outranks the Desktop rule font-size: inherit on every p, li, blockquote and pre\n   in a reply (0,2,0), so a block keeps its own paragraph size there; .x alone still draws it anywhere else. */\n.hb-block-failed, :is(.hb-blocks, .hb-tag) p.hb-block-failed {\n  margin: 0;\n  font-size: calc(12 * var(--hb-px, 1px));\n  line-height: calc(18 * var(--hb-px, 1px));\n  color: var(--hb-muted);\n}\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  padding: 14px 16px;\n}\n.hb-card-title {\n  font-size: calc(16 * var(--hb-px, 1px));\n  line-height: calc(22 * var(--hb-px, 1px));\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: calc(12 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
+var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n/* :is(.hb-blocks, .hb-tag) p.x outranks the Desktop rule font-size: inherit on every p, li, blockquote and pre\n   in a reply (0,2,0), so a block keeps its own paragraph size there; .x alone still draws it anywhere else. */\n.hb-block-failed, :is(.hb-blocks, .hb-tag) p.hb-block-failed {\n  margin: 0;\n  font-size: calc(12 * var(--hb-px, 1px));\n  line-height: calc(18 * var(--hb-px, 1px));\n  color: var(--hb-muted);\n}\n/* What Hermes Desktop gives the lists, quotes, headings, table heads and links of a reply (a margin, a line at the side,\n   another weight), set back to what a browser gives them. :where() weighs nothing, so every rule of a block goes first;\n   over the host's own rules it is styles/aboveHost.ts that puts it. */\n:where(.hb-blocks, .hb-tag) :where(li) { margin-block: 0; padding-inline-start: 0; }\n:where(.hb-blocks, .hb-tag) :where(blockquote) { padding-inline-start: 0; border-inline-start: 0; }\n:where(.hb-blocks, .hb-tag) :where(h1, h2, h3, h4) { line-height: inherit; color: inherit; }\n:where(.hb-blocks, .hb-tag) :where(th) { font-weight: bold; color: inherit; }\n:where(.hb-blocks, .hb-tag) :where(a) { text-underline-offset: auto; }\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  padding: 14px 16px;\n}\n.hb-card-title {\n  font-size: calc(16 * var(--hb-px, 1px));\n  line-height: calc(22 * var(--hb-px, 1px));\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: calc(12 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
 
 // src/host/blockTag.css
 var blockTag_default = `/* The block tag's own states */
@@ -20758,11 +20824,34 @@ var callout_default = ".hb-callout strong { color: var(--hb-ink); font-weight: 6
 
 // src/blocks/kpis/kpis.css
 var kpis_default = `/* Headline numbers */
-/* Cards keep a readable width (130-200px) instead of stretching across a wide chat. */
+/* Keep the grid for short rows, older engines and surfaces with their own tracks. */
 .hb-kpis {
+  --hb-kpi-gap: 8px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 200px));
-  gap: 8px;
+  gap: var(--hb-kpi-gap);
+}
+/* At 500px three 130px cards fit, but auto-fill counts 200px tracks and leaves one card alone.
+   When a full line won't fit, stack three cards or pair four. Round the shortfall UP to a full
+   line: even a fractional pixel short must switch all the cards together. Round the minimum to
+   whole pixels first so the fit test and the sum of the actual card widths agree at larger fonts. */
+@supports (flex-basis: round(up, 1px - 100%, 1px)) {
+  .hb-kpis:not(:where(.hb-dash *, .hb-story-block *, .hb-notes-figure *)):has(> :is(:nth-child(3), :nth-child(4)):last-child) {
+    display: flex;
+    flex-wrap: wrap;
+    --hb-kpi-min: round(up, 130 * var(--hb-px, 1px), 1px);
+    --hb-kpi-fit: calc(3 * var(--hb-kpi-min) + 2 * var(--hb-kpi-gap));
+    --hb-kpi-fallback: 100%;
+    &:has(> :nth-child(4)) {
+      --hb-kpi-fit: calc(4 * var(--hb-kpi-min) + 3 * var(--hb-kpi-gap));
+      --hb-kpi-fallback: calc((100% - var(--hb-kpi-gap)) / 2);
+    }
+    & > .hb-kpi {
+      --hb-kpi-shortfall: round(up, var(--hb-kpi-fit) - 100%, var(--hb-kpi-fit));
+      flex: 1 1 max(var(--hb-kpi-min), min(var(--hb-kpi-fallback), var(--hb-kpi-shortfall)));
+      max-width: calc(200 * var(--hb-px, 1px));
+    }
+  }
 }
 .hb-kpi { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 12px; }
 .hb-kpi-label { font-size: calc(12 * var(--hb-px, 1px)); font-weight: 500; color: var(--hb-muted); }
@@ -20801,8 +20890,8 @@ var kpis_default = `/* Headline numbers */
 /* A tile with details: a tap anywhere on it opens them, the \u24D8 is in its top-right corner (the label keeps clear of it),
    and the open details take the one place after the row (core/info/ItemPeek.tsx). */
 .hb-kpi-info { position: relative; cursor: pointer; }
-.hb-kpi-info > .hb-kpi-label { padding-inline-end: 22px; }
-.hb-kpi-info > .hb-info-mark { position: absolute; top: 8px; right: 8px; }
+.hb-kpi-info > .hb-kpi-label { padding-inline-end: calc(22px + var(--hb-info-shift, 0px)); }
+.hb-kpi-info > .hb-info-mark { position: absolute; top: 8px; right: calc(8px + var(--hb-info-shift, 0px)); }
 `;
 
 // src/blocks/cards/cards.css
@@ -21001,12 +21090,12 @@ var cards_default = `/* Cards: a compact wall of project cards. One border, one 
 /* A card with details: a tap on its body opens them (its buttons and links keep their own), the \u24D8 ends its head row, and
    the open details take a row of their own right after it, the notch under the \u24D8 (ItemPeek.tsx). */
 .hb-card-open { cursor: pointer; }
-.hb-card-head > .hb-info-mark { margin: -1px -4px -1px 0; }
+.hb-card-head > .hb-info-mark { margin: -1px calc(var(--hb-info-shift, 0px) - 4px) -1px 0; }
 .hb-cards > .hb-info-peek-at > .hb-info-peek { grid-column: 1 / -1; margin-top: 0; }
 `;
 
 // src/blocks/tasks/tasks.css
-var tasks_default = "/* Tasks: work-order / action-item cards. */\n.hb-tasks { margin: 0; padding: 14px 16px 10px; }\n.hb-task-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }\n.hb-task-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 10px; font: inherit; color: inherit; }\nbutton.hb-task-hit { cursor: pointer; }\nbutton.hb-task-hit:hover { background: var(--hb-well); }\n.hb-task-box { flex: none; width: 18px; text-align: center; font-size: calc(13 * var(--hb-px, 1px)); font-weight: 700; line-height: calc(20 * var(--hb-px, 1px)); }\n.hb-task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.hb-task-title { font-size: calc(13.5 * var(--hb-px, 1px)); font-weight: 600; line-height: calc(19 * var(--hb-px, 1px)); }\n.hb-task-done { text-decoration: line-through; color: var(--hb-muted); }\n.hb-task-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-task-owner { color: var(--hb-ink-2); }\n.hb-task-prio { text-transform: uppercase; letter-spacing: 0.03em; font-weight: 700; font-size: calc(10 * var(--hb-px, 1px)); }\n.hb-task-note { font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-ink-2); }\n/* A task with details: the \u24D8 ends its row, level with the title; the open details take a line of their own under it,\n   the notch under the \u24D8. A task without `run` opens them on a tap anywhere. */\n.hb-task-has { display: flex; flex-wrap: wrap; align-items: flex-start; }\n.hb-task-has > .hb-task-hit { flex: 1 1 0; width: auto; min-width: 0; }\n.hb-task-has > .hb-info-mark { margin: 4px 8px 0 0; }\n.hb-task-has > .hb-info-peek { flex: 1 0 100%; margin: 4px 0 8px; }\n.hb-task-open { cursor: pointer; }\n.hb-task-open:hover { background: var(--hb-well); }\n";
+var tasks_default = "/* Tasks: work-order / action-item cards. */\n.hb-tasks { margin: 0; padding: 14px 16px 10px; }\n.hb-task-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }\n.hb-task-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; text-align: left; background: none; border: 0; padding: 6px 8px; border-radius: 10px; font: inherit; color: inherit; }\nbutton.hb-task-hit { cursor: pointer; }\nbutton.hb-task-hit:hover { background: var(--hb-well); }\n.hb-task-box { flex: none; width: 18px; text-align: center; font-size: calc(13 * var(--hb-px, 1px)); font-weight: 700; line-height: calc(20 * var(--hb-px, 1px)); }\n.hb-task-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }\n.hb-task-title { font-size: calc(13.5 * var(--hb-px, 1px)); font-weight: 600; line-height: calc(19 * var(--hb-px, 1px)); }\n.hb-task-done { text-decoration: line-through; color: var(--hb-muted); }\n.hb-task-meta { display: flex; flex-wrap: wrap; gap: 8px; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-task-owner { color: var(--hb-ink-2); }\n.hb-task-prio { text-transform: uppercase; letter-spacing: 0.03em; font-weight: 700; font-size: calc(10 * var(--hb-px, 1px)); }\n.hb-task-note { font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-ink-2); }\n/* A task with details: the \u24D8 ends its row, level with the title; the open details take a line of their own under it,\n   the notch under the \u24D8. A task without `run` opens them on a tap anywhere. */\n.hb-task-has { display: flex; flex-wrap: wrap; align-items: flex-start; }\n.hb-task-has > .hb-task-hit { flex: 1 1 0; width: auto; min-width: 0; }\n.hb-task-has > .hb-info-mark { margin: 4px calc(8px + var(--hb-info-shift, 0px)) 0 0; }\n.hb-task-has > .hb-info-peek { flex: 1 0 100%; margin: 4px 0 8px; }\n.hb-task-open { cursor: pointer; }\n.hb-task-open:hover { background: var(--hb-well); }\n";
 
 // src/blocks/result/result.css
 var result_default = "/* Result: a delivered result card. */\n.hb-result { margin: 0; padding: 14px 16px 12px; border: 1px solid var(--hb-line); border-radius: 14px; background: var(--hb-card); }\n.hb-result-title { font-size: calc(14 * var(--hb-px, 1px)); font-weight: 650; margin-bottom: 6px; }\n/* :is(.hb-blocks, .hb-tag) p.x outranks the Desktop rule font-size: inherit on every p, li, blockquote and pre\n   in a reply (0,2,0), so a block keeps its own paragraph size there; .x alone still draws it anywhere else. */\n.hb-result-body, :is(.hb-blocks, .hb-tag) p.hb-result-body { margin: 0; font-size: calc(13.5 * var(--hb-px, 1px)); line-height: 1.5; color: var(--hb-ink); white-space: pre-wrap; }\n.hb-result-sources { margin: 10px 0 0; padding: 0 0 0 16px; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-result-sources a { color: var(--hb-accent-ink); }\n.hb-result-model { margin-top: 8px; font-size: calc(10.5 * var(--hb-px, 1px)); color: var(--hb-muted); }\n";
@@ -21404,7 +21493,7 @@ var images_default = `/* Photos */
    control keeps the bottom-right). In a sideways strip the open details take the one place after it; in the grid
    they are a row right after the photo's own row (spanning every column, the photo's row filled first), so on a
    phone, where the grid is one column, they open under the photo tapped. */
-.hb-photo-info > .hb-info-mark { position: absolute; top: 8px; right: 8px; z-index: 1; }
+.hb-photo-info > .hb-info-mark { position: absolute; top: 8px; right: calc(8px + var(--hb-info-shift, 0px)); z-index: 1; }
 .hb-photo-info > .hb-info-mark:not([aria-expanded="true"]) { color: #fff; background: rgba(12, 8, 24, 0.42); backdrop-filter: blur(6px); }
 .hb-photos .hb-info-peeks > .hb-info-peek-at > .hb-info-peek { margin-top: 0; }
 .hb-photos-grid .hb-photo-strip:has(> .hb-info-peek-at) { grid-auto-flow: row dense; }
@@ -21436,7 +21525,8 @@ var list_default = `/* List */
 .hb-list-split { display: flex; align-items: center; border-top: 1px solid var(--hb-line); }
 .hb-list > .hb-list-split:first-child, .hb-list-heading + .hb-list-split { border-top: 0; }
 .hb-list-split > .hb-list-row { flex: 1 1 auto; min-width: 0; border-top: 0; padding-inline-end: 10px; }
-.hb-list-split > .hb-info-mark { margin-inline-end: 16px; }
+.hb-list-split > .hb-info-mark { margin-inline-end: calc(16px + var(--hb-info-shift, 0px)); }
+.hb-list-open > .hb-info-mark { margin-inline-end: var(--hb-info-shift, 0px); }
 /* The open details sit under their row, inset like the row's own padding, the notch over the \u24D8. */
 .hb-list > .hb-info-peek { margin: 4px 12px 10px; }
 .hb-list-rank {
@@ -21520,7 +21610,7 @@ var list_default = `/* List */
 var heatmap_default = "/* Heatmap */\n.hb-heatmap { display: flex; flex-direction: column; gap: 8px; }\n.hb-heat-grid { display: grid; gap: 4px; align-items: center; }\n.hb-heat-col {\n  overflow: hidden;\n  text-align: center;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: calc(11 * var(--hb-px, 1px));\n  font-weight: 600;\n  color: var(--hb-muted);\n}\n.hb-heat-row {\n  max-width: 96px;\n  padding-right: 6px;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  font-size: calc(12 * var(--hb-px, 1px));\n  font-weight: 600;\n}\n.hb-heat-cell {\n  display: grid;\n  place-items: center;\n  min-width: 0;\n  height: 32px;\n  margin: 0;\n  padding: 0 2px;\n  overflow: hidden;\n  border: 0;\n  border-radius: 8px;\n  color: var(--hb-ink);\n  font: inherit;\n  font-size: calc(11.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: 1;\n  font-variant-numeric: tabular-nums;\n  cursor: pointer;\n}\n.hb-heat-cell:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 1px; }\n.hb-heat-picked { font-size: calc(12.5 * var(--hb-px, 1px)); color: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-heat-picked b { font-weight: 600; color: var(--hb-ink); }\n";
 
 // src/blocks/flip/flip.css
-var flip_default = "/* Flash cards: a grid of cards, each turning over in 3D on a tap to a softly tinted answer. A card grows with its\n   text: both faces sit in one grid cell, so the longer side sets its height, and the cards in a row share the row's. */\n.hb-flip { display: flex; flex-direction: column; gap: 8px; }\n/* At most --hb-flip-cols columns (set from the card count so the last row isn't a lone card), at least 200px each. */\n.hb-flip-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(max(200px, calc((100% - (var(--hb-flip-cols, 4) - 1) * 10px) / var(--hb-flip-cols, 4))), 1fr));\n  gap: 10px;\n}\n.hb-flip-card {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  min-width: 0;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  perspective: 1000px;\n}\n.hb-flip-inner {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  min-height: 150px;\n  transform-style: preserve-3d;\n  transition: transform 0.5s var(--hb-ease-out);\n}\n/* A photo on any card makes every card at least as tall as a photo card needs, so the rows stay even. */\n.hb-flip-tall .hb-flip-inner { min-height: 220px; }\n.hb-flip-turned { transform: rotateY(180deg); }\n.hb-flip-face {\n  grid-area: 1 / 1;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  overflow: hidden;\n  padding: 12px 14px;\n  border-radius: 12px;\n  border: 1px solid var(--hb-line);\n  backface-visibility: hidden;\n  -webkit-backface-visibility: hidden;\n}\n.hb-flip-front { background: var(--hb-card); }\n.hb-flip-card:hover .hb-flip-front { border-color: var(--hb-line-strong); }\n/* The answer side: a soft wash of the accent over the page colour, text in the normal ink. */\n.hb-flip-back {\n  transform: rotateY(180deg);\n  background: linear-gradient(var(--hb-accent-soft), var(--hb-accent-soft)), var(--hb-surface);\n  border-color: color-mix(in srgb, var(--hb-accent) 30%, transparent);\n}\n.hb-flip-card:focus-visible .hb-flip-face { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-flip-label {\n  font-size: calc(11 * var(--hb-px, 1px));\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-flip-back .hb-flip-label { color: var(--hb-accent-ink); }\n.hb-flip-question, .hb-flip-answer { flex: 1; display: flex; align-items: center; min-height: 0; }\n.hb-flip-question { font-size: calc(14.5 * var(--hb-px, 1px)); line-height: 1.35; font-weight: 600; }\n.hb-flip-answer { font-size: calc(13.5 * var(--hb-px, 1px)); line-height: 1.45; }\n.hb-flip-foot { display: flex; justify-content: space-between; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-flip-back img { display: block; flex: none; width: calc(100% + 28px); height: 96px; margin: -12px -14px 4px; object-fit: cover; }\n@media (prefers-reduced-motion: reduce) {\n  .hb-flip-inner, .hb-flip-turned { transition: none; transform: none; }\n  .hb-flip-face, .hb-flip-back { transform: none; backface-visibility: visible; -webkit-backface-visibility: visible; transition: opacity 0.2s var(--hb-ease-out); }\n  .hb-flip-inner:not(.hb-flip-turned) .hb-flip-back, .hb-flip-turned .hb-flip-front { opacity: 0; }\n}\n";
+var flip_default = "/* Flash cards: a grid of cards, each turning over in 3D on a tap to a softly tinted answer. A card grows with its\n   text: both faces sit in one grid cell, so the longer side sets its height, and the cards in a row share the row's. */\n.hb-flip { display: flex; flex-direction: column; gap: 8px; }\n/* At most --hb-flip-cols columns (set from the card count so the last row isn't a lone card), at least 200px each. */\n.hb-flip-grid {\n  display: grid;\n  grid-template-columns: repeat(auto-fill, minmax(max(200px, calc((100% - (var(--hb-flip-cols, 4) - 1) * 10px) / var(--hb-flip-cols, 4))), 1fr));\n  gap: 10px;\n}\n.hb-flip-card {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  min-width: 0;\n  margin: 0;\n  padding: 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n  perspective: 1000px;\n}\n.hb-flip-inner {\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  min-height: 150px;\n  transform-style: preserve-3d;\n  transition: transform 0.5s var(--hb-ease-out);\n}\n/* A photo on any card makes every card at least as tall as a photo card needs, so the rows stay even. */\n.hb-flip-tall .hb-flip-inner { min-height: 220px; }\n.hb-flip-turned { transform: rotateY(180deg); }\n.hb-flip-face {\n  grid-area: 1 / 1;\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  overflow: hidden;\n  padding: 12px 14px;\n  border-radius: 12px;\n  border: 1px solid var(--hb-line);\n  backface-visibility: hidden;\n  -webkit-backface-visibility: hidden;\n}\n.hb-flip-front { background: var(--hb-card); }\n.hb-flip-card:hover .hb-flip-front { border-color: var(--hb-line-strong); }\n/* The answer side: a soft wash of the accent over the page colour, text in the normal ink. */\n.hb-flip-back {\n  transform: rotateY(180deg);\n  background: linear-gradient(var(--hb-accent-soft), var(--hb-accent-soft)), var(--hb-surface);\n  border-color: color-mix(in srgb, var(--hb-accent) 30%, transparent);\n}\n.hb-flip-card:focus-visible .hb-flip-face { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-flip-label {\n  font-size: calc(11 * var(--hb-px, 1px));\n  font-weight: 600;\n  letter-spacing: 0.06em;\n  text-transform: uppercase;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n}\n.hb-flip-back .hb-flip-label { color: var(--hb-accent-ink); }\n.hb-flip-question, .hb-flip-answer { flex: 1; display: flex; align-items: center; min-height: 0; overflow-wrap: anywhere; }\n.hb-flip-question { font-size: calc(14.5 * var(--hb-px, 1px)); line-height: 1.35; font-weight: 600; }\n.hb-flip-answer { font-size: calc(13.5 * var(--hb-px, 1px)); line-height: 1.45; }\n.hb-flip-foot { display: flex; justify-content: space-between; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-flip-back img { display: block; flex: none; width: calc(100% + 28px); height: 96px; margin: -12px -14px 4px; object-fit: cover; }\n@media (prefers-reduced-motion: reduce) {\n  .hb-flip-inner, .hb-flip-turned { transition: none; transform: none; }\n  .hb-flip-face, .hb-flip-back { transform: none; backface-visibility: visible; -webkit-backface-visibility: visible; transition: opacity 0.2s var(--hb-ease-out); }\n  .hb-flip-inner:not(.hb-flip-turned) .hb-flip-back, .hb-flip-turned .hb-flip-front { opacity: 0; }\n}\n";
 
 // src/blocks/story/story.css
 var story_default = `/* A story (Story.tsx): slides like a presentation's. A slide is a stage measured in units of its own width: --hb-story-u
@@ -21816,6 +21906,12 @@ var story_default = `/* A story (Story.tsx): slides like a presentation's. A sli
 .hb-story-card[data-shape="tall"] .hb-story-block .hb-kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .hb-story-card[data-shape="tall"] .hb-story-block .hb-kpis { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .hb-story-card[data-shape="tall"] .hb-story-block .hb-kpi { padding: 12px; }
+/* Flash cards two to a row on a phone, as on a book's page: one under another, five of them are taller than the slide. */
+.hb-story-card[data-shape="tall"] .hb-story-block .hb-flip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hb-story-card[data-shape="tall"] .hb-story-block .hb-flip-inner { min-height: 104px; }
+.hb-story-card[data-shape="tall"] .hb-story-block .hb-flip-face { padding: 8px 11px; gap: 3px; }
+.hb-story-card[data-shape="tall"] .hb-story-block .hb-flip-question { font-size: calc(13.5 * var(--hb-px, 1px)); line-height: 1.3; }
+.hb-story-card[data-shape="tall"] .hb-story-block .hb-flip-answer { font-size: calc(12.5 * var(--hb-px, 1px)); line-height: 1.35; }
 
 /* A phone held upright: one column, the type a little smaller. */
 .hb-story-card[data-shape="tall"] .hb-story-body { height: calc(100% - 38 * var(--hb-story-u)); padding: calc(26 * var(--hb-story-u)) calc(22 * var(--hb-story-u)) calc(4 * var(--hb-story-u)); }
@@ -22874,6 +22970,14 @@ var notes_default = `/* Notes (Notes.tsx): a study note set like a book, a page 
   /* A sideways swipe that starts on a figure turns the page, as one on the text does. */
   touch-action: pan-y;
 }
+/* A timeline longer than a page runs on to the next one, a stop at a time, as the text does. (Blocks, because a column
+   does not part a flex box in every browser.) */
+.hb-notes-figure[data-kind="timeline"] { max-height: none; overflow: visible; }
+.hb-notes-figure :is(.hb-timeline, .hb-timeline-group) { display: block; }
+.hb-notes-figure .hb-timeline > * + * { margin-top: 14px; }
+/* A day's name stays with its first stop. */
+.hb-notes-figure .hb-timeline-group > .hb-chip { display: flex; width: fit-content; break-after: avoid; }
+.hb-notes-figure .hb-stop { break-inside: avoid; }
 /* A plate: a figure to look at for a while (a picture, a film of numbers), on a page of its own after its chapter's text, in the middle of the page and
    shown whole. */
 .hb-notes-plate {
@@ -22911,6 +23015,8 @@ var notes_default = `/* Notes (Notes.tsx): a study note set like a book, a page 
 .hb-notes-figure .hb-table :is(td, th) { min-width: 0; padding-inline: 8px; font-size: calc(12.5 * var(--hb-px, 1px)); line-height: 1.35; white-space: normal; overflow-wrap: break-word; }
 .hb-notes-figure .hb-table td.hb-num { white-space: nowrap; }
 .hb-notes-figure .hb-table th button { height: auto; min-height: 30px; padding: 5px 0; line-height: 1.25; letter-spacing: 0; text-align: left; white-space: normal; }
+/* Four headline numbers stand two and two, so none is left alone on a line. */
+.hb-notes-figure .hb-kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hb-notes-figure .hb-flip-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
 .hb-notes-figure .hb-flip-inner { min-height: 104px; }
 .hb-notes-figure .hb-flip-face { padding: 9px 11px; gap: 4px; }
@@ -23436,7 +23542,8 @@ var looks_default = `/* The looks of a note (looks.ts): newsprint, a cloth-bound
   color: var(--hb-ink);
 }
 /* Two headline numbers stand side by side on a phone's page too. */
-.hb-notes[data-paper] .hb-notes-figure .hb-kpis { grid-template-columns: repeat(auto-fit, minmax(calc(120 * var(--hb-px, 1px)), 1fr)); gap: 0 calc(16 * var(--hb-px, 1px)); }
+.hb-notes[data-paper] .hb-notes-figure .hb-kpis:not(:has(> :nth-child(4):last-child)) { grid-template-columns: repeat(auto-fit, minmax(calc(120 * var(--hb-px, 1px)), 1fr)); }
+.hb-notes[data-paper] .hb-notes-figure .hb-kpis { gap: 0 calc(16 * var(--hb-px, 1px)); }
 /* The names above a film reach 6px past its card; a page has no card to reach into. */
 .hb-notes[data-paper] .hb-notes-figure .hb-motion-legend { margin-inline: 0; }
 .hb-notes[data-paper] .hb-notes-figure:not([data-kind="image"]) { border-top: 1px solid var(--hb-line-strong); border-bottom: 1px solid var(--hb-line-strong); }
@@ -23667,7 +23774,7 @@ var tiles_default = `/* Tiles: cover cards. Every card keeps the cover shape \u2
 .hb-tile-cell { position: relative; min-width: 0; }
 .hb-tile-cell > .hb-tile { width: 100%; }
 .hb-tile-open { cursor: pointer; }
-.hb-tile-cell > .hb-info-mark { position: absolute; top: 8px; right: 8px; z-index: 1; }
+.hb-tile-cell > .hb-info-mark { position: absolute; top: 8px; right: calc(8px + var(--hb-info-shift, 0px)); z-index: 1; }
 .hb-tile-cell > .hb-info-mark:not([aria-expanded="true"]) { color: #fff; background: rgba(12, 8, 24, 0.42); backdrop-filter: blur(6px); }
 .hb-tiles:has(> .hb-info-peek-at) { grid-auto-flow: row dense; }
 .hb-tiles > .hb-info-peek-at > .hb-info-peek { grid-column: 1 / -1; margin-top: 0; }
@@ -23882,7 +23989,7 @@ var tiles_default = `/* Tiles: cover cards. Every card keeps the cover shape \u2
 `;
 
 // src/blocks/checklist/checklist.css
-var checklist_default = '/* Checklist */\n.hb-checklist { display: flex; flex-direction: column; }\n.hb-checklist-head { display: flex; align-items: baseline; gap: 8px; }\n.hb-checklist-head .hb-card-title { flex: 1; min-width: 0; }\n.hb-checklist-count {\n  margin-left: auto;\n  font-size: calc(12.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-checklist-count-done { color: var(--hb-good); }\n.hb-checklist-track { display: block; height: 6px; margin: 8px 0 4px; overflow: hidden; border-radius: 999px; background: var(--hb-well); }\n.hb-checklist-fill { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--hb-good); transform-origin: left; transition: transform 0.3s var(--hb-ease-out); }\n.hb-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }\n.hb-checklist-compact { display: flex; gap: 4px; margin: 8px 0 4px; }\n.hb-check-seg {\n  flex: 1 1 0; min-width: 8px; height: 18px; padding: 0; border: 1px solid var(--hb-line-strong);\n  border-radius: 5px; background: var(--hb-well); cursor: pointer; transition: background 0.15s, border-color 0.15s;\n}\n.hb-check-seg.hb-check-active { border-color: var(--hb-accent); background: var(--hb-accent-soft); }\n.hb-check-seg.hb-check-blocked { border-color: var(--hb-warn); background: color-mix(in srgb, var(--hb-warn) 22%, transparent); }\n.hb-check-seg.hb-check-skipped { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-seg.hb-check-on { border-color: var(--hb-good); background: var(--hb-good); }\n.hb-check-seg.hb-check-pointer { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-check-seg:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-checklist-group-label { padding: 10px 0 2px; font-size: calc(12 * var(--hb-px, 1px)); font-weight: 700; color: var(--hb-muted); }\n.hb-check {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  margin: 0;\n  padding: 7px 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n/* An item with details: the \u24D8 ends the row, level with the first line; the tick button takes the rest. The open details\n   sit under the row, the notch under the \u24D8. */\n.hb-checklist-row-info { display: flex; align-items: flex-start; }\n.hb-checklist-row-info > .hb-check { flex: 1 1 0; width: auto; min-width: 0; }\n.hb-checklist-row-info > .hb-info-mark { margin: 6px 0 0 8px; }\n.hb-checklist-group > .hb-info-peek, .hb-checklist-plain > .hb-info-peek { margin: 2px 0 8px; }\n.hb-check:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 8px; }\n.hb-check-mark {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 22px;\n  height: 22px;\n  margin-top: 0.5px;\n  border: 2px solid var(--hb-line-strong);\n  border-radius: 999px;\n  color: var(--hb-muted);\n  font-size: calc(11 * var(--hb-px, 1px));\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  transition: background 0.15s, border-color 0.15s;\n}\n/* The state is a shape on the same 22px mark, so no icon has to carry it: a dot for the item being worked on, a bar\n   for one that cannot move, a dashed ring for one dropped on purpose. */\n.hb-check-mark::after { content: ""; display: block; border-radius: 999px; }\n.hb-check-active .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-active .hb-check-mark::after { width: 8px; height: 8px; background: var(--hb-accent); }\n.hb-check-blocked .hb-check-mark { border-color: var(--hb-warn); }\n.hb-check-blocked .hb-check-mark::after { width: 10px; height: 2px; background: var(--hb-warn); }\n.hb-check-skipped .hb-check-mark { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-pointer .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-on .hb-check-mark { border-color: var(--hb-good); background: var(--hb-good); color: var(--hb-surface); }\n.hb-check-text { flex: 1; min-width: 0; font-size: calc(14.5 * var(--hb-px, 1px)); line-height: calc(21 * var(--hb-px, 1px)); transition: color 0.15s; }\n.hb-check-line { display: flex; align-items: baseline; gap: 8px; }\n.hb-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.hb-check-state { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); white-space: nowrap; }\n.hb-check-blocked .hb-check-state { color: var(--hb-warn); }\n.hb-check-owner { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); white-space: nowrap; }\n.hb-check-note { display: block; margin-top: 2px; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(18 * var(--hb-px, 1px)); color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-check-source { display: block; margin-top: 1px; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-check-on .hb-check-text { color: var(--hb-muted); }\n.hb-check-on .hb-check-label { text-decoration: line-through; text-decoration-thickness: 1px; }\n@media (prefers-reduced-motion: reduce) {\n  .hb-checklist-fill, .hb-check-mark, .hb-check-text, .hb-check-seg { transition: none; }\n}\n';
+var checklist_default = '/* Checklist */\n.hb-checklist { display: flex; flex-direction: column; }\n.hb-checklist-head { display: flex; align-items: baseline; gap: 8px; }\n.hb-checklist-head .hb-card-title { flex: 1; min-width: 0; }\n.hb-checklist-count {\n  margin-left: auto;\n  font-size: calc(12.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  color: var(--hb-muted);\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-checklist-count-done { color: var(--hb-good); }\n.hb-checklist-track { display: block; height: 6px; margin: 8px 0 4px; overflow: hidden; border-radius: 999px; background: var(--hb-well); }\n.hb-checklist-fill { display: block; width: 100%; height: 100%; border-radius: 999px; background: var(--hb-good); transform-origin: left; transition: transform 0.3s var(--hb-ease-out); }\n.hb-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }\n.hb-checklist-compact { display: flex; gap: 4px; margin: 8px 0 4px; }\n.hb-check-seg {\n  flex: 1 1 0; min-width: 8px; height: 18px; padding: 0; border: 1px solid var(--hb-line-strong);\n  border-radius: 5px; background: var(--hb-well); cursor: pointer; transition: background 0.15s, border-color 0.15s;\n}\n.hb-check-seg.hb-check-active { border-color: var(--hb-accent); background: var(--hb-accent-soft); }\n.hb-check-seg.hb-check-blocked { border-color: var(--hb-warn); background: color-mix(in srgb, var(--hb-warn) 22%, transparent); }\n.hb-check-seg.hb-check-skipped { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-seg.hb-check-on { border-color: var(--hb-good); background: var(--hb-good); }\n.hb-check-seg.hb-check-pointer { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-check-seg:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-checklist-group-label { padding: 10px 0 2px; font-size: calc(12 * var(--hb-px, 1px)); font-weight: 700; color: var(--hb-muted); }\n.hb-check {\n  display: flex;\n  align-items: flex-start;\n  gap: 12px;\n  width: 100%;\n  margin: 0;\n  padding: 7px 0;\n  border: 0;\n  background: none;\n  color: inherit;\n  font: inherit;\n  text-align: left;\n  cursor: pointer;\n}\n/* An item with details: the \u24D8 ends the row, level with the first line; the tick button takes the rest. The open details\n   sit under the row, the notch under the \u24D8. */\n.hb-checklist-row-info { display: flex; align-items: flex-start; }\n.hb-checklist-row-info > .hb-check { flex: 1 1 0; width: auto; min-width: 0; }\n.hb-checklist-row-info > .hb-info-mark { margin: 6px var(--hb-info-shift, 0px) 0 8px; }\n.hb-checklist-group > .hb-info-peek, .hb-checklist-plain > .hb-info-peek { margin: 2px 0 8px; }\n.hb-check:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; border-radius: 8px; }\n.hb-check-mark {\n  flex: none;\n  display: grid;\n  place-items: center;\n  width: 22px;\n  height: 22px;\n  margin-top: 0.5px;\n  border: 2px solid var(--hb-line-strong);\n  border-radius: 999px;\n  color: var(--hb-muted);\n  font-size: calc(11 * var(--hb-px, 1px));\n  font-weight: 700;\n  font-variant-numeric: tabular-nums;\n  transition: background 0.15s, border-color 0.15s;\n}\n/* The state is a shape on the same 22px mark, so no icon has to carry it: a dot for the item being worked on, a bar\n   for one that cannot move, a dashed ring for one dropped on purpose. */\n.hb-check-mark::after { content: ""; display: block; border-radius: 999px; }\n.hb-check-active .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-active .hb-check-mark::after { width: 8px; height: 8px; background: var(--hb-accent); }\n.hb-check-blocked .hb-check-mark { border-color: var(--hb-warn); }\n.hb-check-blocked .hb-check-mark::after { width: 10px; height: 2px; background: var(--hb-warn); }\n.hb-check-skipped .hb-check-mark { border-style: dashed; border-color: var(--hb-muted); }\n.hb-check-pointer .hb-check-mark { border-color: var(--hb-accent); }\n.hb-check-on .hb-check-mark { border-color: var(--hb-good); background: var(--hb-good); color: var(--hb-surface); }\n.hb-check-text { flex: 1; min-width: 0; font-size: calc(14.5 * var(--hb-px, 1px)); line-height: calc(21 * var(--hb-px, 1px)); transition: color 0.15s; }\n.hb-check-line { display: flex; align-items: baseline; gap: 8px; }\n.hb-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }\n.hb-check-state { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); white-space: nowrap; }\n.hb-check-blocked .hb-check-state { color: var(--hb-warn); }\n.hb-check-owner { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); white-space: nowrap; }\n.hb-check-note { display: block; margin-top: 2px; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(18 * var(--hb-px, 1px)); color: var(--hb-muted); overflow-wrap: anywhere; }\n.hb-check-source { display: block; margin-top: 1px; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); }\n.hb-check-on .hb-check-text { color: var(--hb-muted); }\n.hb-check-on .hb-check-label { text-decoration: line-through; text-decoration-thickness: 1px; }\n@media (prefers-reduced-motion: reduce) {\n  .hb-checklist-fill, .hb-check-mark, .hb-check-text, .hb-check-seg { transition: none; }\n}\n';
 
 // src/blocks/calculator/calculator.css
 var calculator_default = "/* Calculator; a form's slider uses the same .hb-calc-head, .hb-calc-label, .hb-calc-value and .hb-range. */\n.hb-calc { display: flex; flex-direction: column; }\n/* At the top of a reply sliders stop at 720px rather than stretching across a wide board, placed or not; in a\n   layout block they fill their place. */\n.hb-blocks > .hb-calc, .hb-blocks > .hb-place > .hb-calc,\n.hb-blocks > .hb-slot > .hb-calc, .hb-blocks > .hb-slot > .hb-place > .hb-calc { max-width: 720px; }\n.hb-calc-slider { display: block; padding: 8px 0; }\n.hb-calc-head { display: flex; align-items: baseline; gap: 8px; }\n.hb-calc-label { flex: 1; min-width: 0; font-size: calc(13.5 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-ink-2); }\n.hb-calc-value { font-size: calc(15 * var(--hb-px, 1px)); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.hb-range { display: block; width: 100%; margin: 8px 0 0; accent-color: var(--hb-accent); cursor: pointer; }\n.hb-calc-ends { display: flex; justify-content: space-between; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); font-variant-numeric: tabular-nums; }\n.hb-calc-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 8px; }\n/* A calculator's live chart sits in the calculator's card, so it drops its own card look. */\n.hb-calc > .hb-chart { margin-top: 10px; padding: 10px 0 0; border: 0; border-top: 1px solid var(--hb-line); border-radius: 0; background: none; }\n.hb-calc-result { min-width: 0; padding: 10px 14px; border-radius: 14px; background: var(--hb-accent-soft); }\n.hb-calc-result-label { font-size: calc(12 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-accent-ink); }\n.hb-calc-result-value {\n  margin-top: 2px;\n  font-size: calc(20 * var(--hb-px, 1px));\n  line-height: 1.2;\n  font-weight: 800;\n  letter-spacing: -0.02em;\n  font-variant-numeric: tabular-nums;\n  overflow-wrap: anywhere;\n}\n";
@@ -24090,6 +24197,9 @@ var info_default = `/* Details (core/info): the \u24D8 mark an item or a block w
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
+/* --hb-info-shift: the item at the end of a board's first row moves its mark left of the board's own buttons. The host
+   measures it and says how far (host/ExportChrome.tsx MARK_HOLDERS); each block adds it to the mark's own place, so what
+   stands beside the mark makes room. */
 .hb-info-mark::after { content: ""; position: absolute; inset: -9px; border-radius: 999px; }
 .hb-info-mark:hover { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }
 .hb-info-mark:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
@@ -24897,6 +25007,80 @@ body:has(.hb-pr-sheet) .portal-composer-edge { visibility: hidden; }
   box-sizing: border-box; border: 1.5px solid var(--sk2); border-radius: 2px; }
 `;
 
+// src/styles/aboveHost.ts
+var WEIGHT = ":not(#hb-host)";
+var HOLDS_RULES = /^@(media|supports|container|layer)\b/;
+function aboveHost(css) {
+  return rules(withoutComments(css));
+}
+function rules(css) {
+  let out = "";
+  let from = 0;
+  while (from < css.length) {
+    const open = find(css, from, "{;");
+    if (open === -1) return out + css.slice(from);
+    const before = css.slice(from, open).trim();
+    if (css[open] === ";") {
+      out += `${before};`;
+      from = open + 1;
+      continue;
+    }
+    const close = endOfBlock(css, open);
+    const inside2 = css.slice(open + 1, close);
+    if (HOLDS_RULES.test(before)) out += `${before}{${rules(inside2)}}
+`;
+    else if (before.startsWith("@")) out += `${before}{${inside2}}
+`;
+    else out += `${selectors(before).map(weigh).join(",")}{${inside2}}
+`;
+    from = close + 1;
+  }
+  return out;
+}
+function weigh(selector) {
+  const name = /^(\*|[a-z][\w-]*)?/i.exec(selector)[0];
+  return name + WEIGHT + selector.slice(name.length);
+}
+function selectors(list) {
+  const found = [];
+  let from = 0;
+  for (let comma = find(list, 0, ","); comma !== -1; comma = find(list, from, ",")) {
+    found.push(list.slice(from, comma).trim());
+    from = comma + 1;
+  }
+  return [...found, list.slice(from).trim()];
+}
+function find(css, from, marks) {
+  let depth = 0;
+  for (let i = from; i < css.length; i += 1) {
+    const c = css[i];
+    if (c === "\\") i += 1;
+    else if (c === '"' || c === "'") i = endOfQuote(css, i);
+    else if (depth === 0 && marks.includes(c)) return i;
+    else if (c === "(" || c === "[") depth += 1;
+    else if (c === ")" || c === "]") depth -= 1;
+  }
+  return -1;
+}
+function endOfBlock(css, open) {
+  let depth = 0;
+  for (let i = find(css, open, "{}"); i !== -1; i = find(css, i + 1, "{}")) {
+    depth += css[i] === "{" ? 1 : -1;
+    if (depth === 0) return i;
+  }
+  return css.length;
+}
+function endOfQuote(css, open) {
+  for (let i = open + 1; i < css.length; i += 1) {
+    if (css[i] === "\\") i += 1;
+    else if (css[i] === css[open]) return i;
+  }
+  return css.length;
+}
+function withoutComments(css) {
+  return css.replace(/("(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*')|\/\*[^]*?\*\//g, (_, quoted) => quoted ?? " ");
+}
+
 // src/styles/index.ts
 var STYLE_PARTS = [
   tokens_default,
@@ -24951,6 +25135,9 @@ var STYLE_PARTS = [
   prompts_default
 ];
 var styles_default = STYLE_PARTS.join("\n");
+function stylesInHermes() {
+  return STYLE_PARTS.map((part2) => part2 === prompts_default ? part2 : aboveHost(part2)).join("\n");
+}
 
 // src/plugin.tsx
 var ID4 = "hermes-genui";
@@ -24962,7 +25149,7 @@ function injectStyles() {
     el.id = STYLE_ID;
     document.head.appendChild(el);
   }
-  el.textContent = styles_default;
+  el.textContent = stylesInHermes();
 }
 var LINKS_KEY = "__hermesGenuiLinks";
 function openLinksOutside(ctx) {

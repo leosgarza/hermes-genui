@@ -34,6 +34,7 @@ const CURRENCY = /^[$₹€£¥]$/;
  *   {value: 72275, unit: "₹Cr"} → "₹72,275 Cr";  {value: 18.6, unit: "%"} → "18.6%" (in de-DE "18,6%");
  *   {value: 9, unit: "/10"} → "9/10";  {value: 24310.5, unit: "pts"} → "24,311 pts" (in de-DE "24.311 pts")
  *   {value: 4213500000, unit: "$"} → "$4.21B" (full: "$4,213,500,000");  {value: 250000, unit: "pts"} → "250K pts"
+ *   {value: 1.034, unit: "× normal"} → "1.03 × normal" (under 10 the second decimal can be all there is to tell)
  *   {value: null, unit: "₹"} → "no data"
  */
 export function kpiValue(k: KpiItem, { full = false }: { full?: boolean } = {}): string {
@@ -44,7 +45,8 @@ export function kpiValue(k: KpiItem, { full = false }: { full?: boolean } = {}):
   if (short && k.unit && CURRENCY.test(k.unit)) return fmt(k.value, k.unit);
   const money = formatAmount(k.value, k.unit);
   if (money !== null) return money;
-  const plain = short ? fmt(k.value) : formatNumber(k.value, { digits: Math.abs(k.value) >= 1000 ? 0 : 1 });
+  const size = Math.abs(k.value);
+  const plain = short ? fmt(k.value) : formatNumber(k.value, { digits: size >= 1000 ? 0 : size >= 10 ? 1 : 2 });
   const attached = k.unit === "%" || k.unit?.startsWith("/");  // "18.6%", "9/10"; other units after a space
   return attached ? `${plain}${k.unit}` : k.unit ? `${plain} ${k.unit}` : plain;
 }

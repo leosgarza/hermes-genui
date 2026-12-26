@@ -41,6 +41,13 @@ describe("year-like values", () => {
 
 describe("big values", () => {
   afterEach(() => vi.restoreAllMocks());
+  it("keep a second decimal under 10, where one would make different figures look the same", () => {
+    expect(kpiValue({ label: "Near side", value: 1.034, unit: "× centre" })).toBe("1.03 × centre");
+    expect(kpiValue({ label: "Far side", value: 0.968, unit: "× centre" })).toBe("0.97 × centre");
+    expect(kpiValue({ label: "Centre", value: 1, unit: "× centre" })).toBe("1 × centre");
+    expect(kpiValue({ label: "Margin", value: 18.64, unit: "%" })).toBe("18.6%");
+  });
+
   it("shorten from 100,000 up, keeping every digit in the title", () => {
     pinLocale("en-US");
     const { container } = render(<Blocks blocks={readBlocks([{ type: "kpis", items: [

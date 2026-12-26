@@ -51,6 +51,7 @@ import quote from "../blocks/quote/quote.css";
 import info from "../core/info/info.css";
 import dashboard from "../live/dashboard.css";
 import prompts from "../prompts/prompts.css";
+import { aboveHost } from "./aboveHost";
 
 export const STYLE_PARTS = [
   tokens, shared, blockTag, atoms, source, callout, kpis, cards, tasks, result, suggestions, timeline, layout, chart,
@@ -60,3 +61,9 @@ export const STYLE_PARTS = [
 ];
 
 export default STYLE_PARTS.join("\n");
+
+/** The stylesheet in Hermes's own window: a board's rules go before the app's rules for a reply. The ✦ button is one of
+ *  the message box's buttons, whose height and place the app sets, so its rules keep the weight they are written with. */
+export function stylesInHermes(): string {
+  return STYLE_PARTS.map((part) => (part === prompts ? part : aboveHost(part))).join("\n");
+}

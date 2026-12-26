@@ -42,7 +42,7 @@ def sites(monkeypatch):
             return httpx.Response(500)
         if "vimeo" in address:
             return httpx.Response(200, json={"title": "Player", "author_name": "Vimeo", "width": 480, "height": 270,
-                                             "thumbnail_url": "https://i.vimeocdn.com/video/1.jpg"})
+                                             "thumbnail_url": f"https://i.vimeocdn.com/video/1.jpg?w={request.url.params.get('width')}"})
         return httpx.Response(200, json=BUNNY)
 
     monkeypatch.setattr(videos, "new_client", lambda: httpx.Client(transport=httpx.MockTransport(answer)))
@@ -123,7 +123,8 @@ def test_a_real_video_is_stored_with_what_the_site_calls_it(sites):
 
 def test_vimeo_gives_its_picture_and_youtube_does_not(sites):
     blocks, _, _ = videos.look_up([clip("https://vimeo.com/76979871"), clip(f"https://youtu.be/{REAL}")])
-    assert blocks[0]["poster"] == "https://i.vimeocdn.com/video/1.jpg"
+    # Asked for no width, Vimeo gives a picture of 295 px, which a slide on the full screen makes a blur.
+    assert blocks[0]["poster"] == "https://i.vimeocdn.com/video/1.jpg?w=1280"
     assert "poster" not in blocks[1]
 
 

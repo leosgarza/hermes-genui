@@ -12,11 +12,32 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   itself waits for the video. After you start a video the arrow keys and a clicker still turn the slide.
 - **Links are checked before a board is drawn or kept** (the first twelve on it). YouTube or Vimeo is asked whether the video is there and may be played
   on another page. A made-up link is sent back to the model, which is also told what a real one is called.
+- A Vimeo video's cover is sharp on the full screen too.
+- While presenting, a click in the site's player no longer takes the keys along: a clicker still turns the slide.
 - When a site's player does not load, the line under it says so after ten seconds and leads to the video on the site.
 - In Hermes Desktop, YouTube plays through the small page the app keeps for it; an older Desktop opens YouTube instead.
   Standalone board pages play no videos and say so. In plain text a video is a link.
 - With it come two repairs seen in Hermes itself: on the full screen a clicker's Page Down and the space bar move the
   slides (Hermes took both for the chat), and the title of a Paper story and of a note's cover stands in the middle.
+
+### Hermes Desktop's new look
+
+- **Blocks keep their own look in a reply.** The app's new styles for headings, lists, tables and links outweighed ours:
+  a slide's title was as small as the chat's text, a briefing's greeting dark on blue, card titles and tags moved. Every
+  rule of the plugin now goes before the app's (`web/src/styles/aboveHost.ts`).
+
+### Figures
+
+- A figure under 10 keeps a second decimal (1.03, not 1), so figures that differ look different.
+- Three or four headline numbers stand in complete rows, so none is left alone on a line
+  ([#156](https://github.com/sagarmainkar/hermes-genui/pull/156), by Nikolay Bobrovskiy). In a book, four stand two and two.
+- The ⓘ of the last item in a board's first row stands left of the Expand and Export buttons, not under them.
+
+### Books and slides on a small page
+
+- In a book, a timeline longer than a page runs on to the next page; it used to scroll inside one.
+- On a phone's slide, flash cards stand two to a row.
+- Asked for a green, blue or plum cloth book, the model now knows those covers.
 
 ### Presentations
 

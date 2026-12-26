@@ -31,7 +31,7 @@
 .hb-tile-cell { position: relative; min-width: 0; }
 .hb-tile-cell > .hb-tile { width: 100%; }
 .hb-tile-open { cursor: pointer; }
-.hb-tile-cell > .hb-info-mark { position: absolute; top: 8px; right: 8px; z-index: 1; }
+.hb-tile-cell > .hb-info-mark { position: absolute; top: 8px; right: calc(8px + var(--hb-info-shift, 0px)); z-index: 1; }
 .hb-tile-cell > .hb-info-mark:not([aria-expanded="true"]) { color: #fff; background: rgba(12, 8, 24, 0.42); backdrop-filter: blur(6px); }
 .hb-tiles:has(> .hb-info-peek-at) { grid-auto-flow: row dense; }
 .hb-tiles > .hb-info-peek-at > .hb-info-peek { grid-column: 1 / -1; margin-top: 0; }
