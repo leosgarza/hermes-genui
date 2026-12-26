@@ -16,6 +16,12 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - Not there yet: ticks and form answers are not saved in a phone app, and videos don't play. A board made for Desktop
   is still a raw line when that chat is opened on the phone later.
 
+### Boards open and stay put
+
+- **A board that has been updated many times opens at once.** A saved answer that no current block claims used to send
+  the board looking for the version that held it, asking for every old version one by one, so the page stayed blank for
+  seconds. It now asks only for the versions the store still keeps.
+
 ### Videos
 
 - **New block: `video`.** A YouTube or Vimeo video, or an .mp4 or .webm file, plays where it stands: in the reply, on a

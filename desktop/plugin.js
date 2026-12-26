@@ -18752,6 +18752,22 @@ function committedVersion(data, said, viewing) {
   return envelope ? 1 : null;
 }
 var NO_BLOCKS = [];
+function keptVersions(rest, id) {
+  let asked2 = null;
+  return () => {
+    asked2 ??= Promise.resolve().then(() => rest(`/blocks/${id}/versions`)).then((answer) => {
+      const list = answer && typeof answer === "object" && Array.isArray(answer.versions) ? answer.versions : null;
+      if (list === null) return null;
+      const kept = /* @__PURE__ */ new Set();
+      for (const row of list) {
+        const v = row?.version;
+        if (typeof v === "number" && Number.isInteger(v)) kept.add(v);
+      }
+      return kept;
+    }, () => null);
+    return asked2;
+  };
+}
 function BlockTag({ id, streaming, load }) {
   const validId = typeof id === "string" && ID_PATTERN.test(id);
   const actions = useContext51(BlockActions);
@@ -18843,10 +18859,13 @@ function BlockTag({ id, streaming, load }) {
         };
         if (headless && actions.rest !== void 0) {
           const rest = actions.rest;
+          const kept = keptVersions(rest, id);
           void migrateArchived(
             rest,
             id,
             async (v) => {
+              const known = await kept();
+              if (known !== null && !known.has(v)) return null;
               const answer = await rest(`/blocks/${id}?version=${v}`);
               const read = readBlocksNoted(answer).blocks;
               return read.length > 0 ? read : null;

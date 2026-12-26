@@ -38,7 +38,7 @@ import { LivePointer, LiveRow } from "../core/LivingBoards";
 import { readBlocksNoted, type BoardLink, type FollowUp } from "../core/readBlocks";
 import type { Align } from "../core/fields";
 import type { Block } from "../registry";
-import { BlockActions } from "./actions";
+import { BlockActions, type Rest } from "./actions";
 import { useExportChrome } from "./ExportChrome";
 import { isTopLayer, popLayer, pushLayer } from "../core/overlays";
 
@@ -75,6 +75,34 @@ const NO_BLOCKS: Block[] = [];
 type State = { kind: "loading" } | { kind: "drawn"; blocks: Block[]; stored: unknown;
   version: number | null; align?: Align; textAlign?: Align; followUps?: FollowUp[] }
   | { kind: "failed" };
+
+/**
+ * The versions the door can still serve for an address, asked once per walk and only when the walk first needs an
+ * archived version. The store keeps just its newest archived versions (core/store.py HISTORY_MAX), and
+ * GET /blocks/{id}/versions lists exactly the versions ?version=N answers. A failed or unrecognised answer is null,
+ * and the walk then asks every version as it always did.
+ *   {versions: [{version: 9, current: true}, {version: 8}, {version: 7}]} → Set {9, 8, 7}
+ *   a rejected ask, or {error: "…"} → null
+ */
+function keptVersions(rest: Rest, id: string): () => Promise<Set<number> | null> {
+  let asked: Promise<Set<number> | null> | null = null;
+  return () => {
+    asked ??= Promise.resolve()
+      .then(() => rest(`/blocks/${id}/versions`))
+      .then((answer) => {
+        const list = answer && typeof answer === "object" && Array.isArray((answer as { versions?: unknown }).versions)
+          ? (answer as { versions: unknown[] }).versions : null;
+        if (list === null) return null;
+        const kept = new Set<number>();
+        for (const row of list) {
+          const v = (row as { version?: unknown } | null)?.version;
+          if (typeof v === "number" && Number.isInteger(v)) kept.add(v);
+        }
+        return kept;
+      }, () => null);
+    return asked;
+  };
+}
 
 /**
  * load fetches the stored JSON for an id (in the app: the plugin's REST route).
@@ -206,9 +234,15 @@ export function BlockTag({ id, streaming, load }: { id: string | undefined; stre
           };
           if (headless && actions.rest !== undefined) {
             const rest = actions.rest;
+            const kept = keptVersions(rest, id);
             void migrateArchived(
               rest, id,
               async (v) => {
+                // A version the store no longer keeps cannot be read (its ask is a certain 404): answer that
+                // here. On a board updated every few minutes, asking each one in turn left the page blank for
+                // seconds before the first paint.
+                const known = await kept();
+                if (known !== null && !known.has(v)) return null;
                 const answer = await rest(`/blocks/${id}?version=${v}`);
                 const read = readBlocksNoted(answer).blocks;
                 return read.length > 0 ? (read as unknown[]) : null;
