@@ -561,6 +561,15 @@ Error generating stack: `+r.message+`
   padding: 32px;
   background: rgba(0, 0, 0, 0.82);
   animation: hb-appear 0.18s ease-out;
+  /* Shown as a popover (host/BlockTag.tsx): put back what the browser's own popover look takes away. */
+  margin: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 0;
+  color: inherit;
 }
 /* The wider container, in the ONE shipped rule: the expanded board box is a single element \u2014 it sheds the
    reading cap and its margin (folded into the panel's own padding) and carries the paper of its own accord.
@@ -597,6 +606,23 @@ Error generating stack: `+r.message+`
   cursor: pointer;
 }
 .hb-overlay-close:hover { background: rgba(0, 0, 0, 0.65); }
+/* The board's own Close says its word: an icon alone is easy to miss on a full-window view. */
+.hb-overlay-close.hb-board-close {
+  z-index: 5;
+  gap: 6px;
+  width: auto;
+  min-width: 64px;
+  height: 36px;
+  padding: 0 12px;
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.62);
+  font: inherit;
+  font-size: calc(13.5 * var(--hb-px, 1px));
+  font-weight: 650;
+}
+.hb-overlay-close.hb-board-close:hover { background: rgba(0, 0, 0, 0.78); }
+.hb-overlay-close.hb-board-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hb-overlay-close-word { white-space: nowrap; }
 
 .hb-tag:hover .hb-export, .hb-export:focus-visible, .hb-export[aria-expanded="true"] { opacity: 1; }
 .hb-export-menu {
