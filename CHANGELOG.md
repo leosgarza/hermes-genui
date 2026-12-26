@@ -4,10 +4,220 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
-### Boards in wide spaces
+### Videos
 
-- A board on its own page or in a wide pane can fill that space and resize with it. Boards in chat keep their
-  reading width. Hosts opt in with `data-hb-fill`; individual block size limits are unchanged.
+- **New block: `video`.** A YouTube or Vimeo video, or an .mp4 or .webm file, plays where it stands: in the reply, on a
+  slide (full screen too) and in a note. It shows a cover with a play button; the player loads only when it is pressed.
+- **It stops when you leave it**: the slide changes, the page turns, or "Stop" is pressed. A presentation that plays by
+  itself waits for the video. After you start a video the arrow keys and a clicker still turn the slide.
+- **Links are checked before a board is drawn or kept** (the first twelve on it). YouTube or Vimeo is asked whether the video is there and may be played
+  on another page. A made-up link is sent back to the model, which is also told what a real one is called.
+- When a site's player does not load, the line under it says so after ten seconds and leads to the video on the site.
+- In Hermes Desktop, YouTube plays through the small page the app keeps for it; an older Desktop opens YouTube instead.
+  Standalone board pages play no videos and say so. In plain text a video is a link.
+- With it come two repairs seen in Hermes itself: on the full screen a clicker's Page Down and the space bar move the
+  slides (Hermes took both for the chat), and the title of a Paper story and of a note's cover stands in the middle.
+
+### Presentations
+
+- **A story is laid out like a presentation.** Each slide takes the layout its content asks for: a title slide, a
+  section break, one big number, points, a comparison, or a chart, table, drawing or film beside or under its words.
+  Type and pictures are sized from the slide, so they fill a card, a phone or a projector alike.
+- **The opening slide is made from the story's title** and a line under it (`by`: who, when).
+- **Four themes**: `plain`, `ink` (dark), `paper` (a serif on cream) and `signal` (solid blue openings). The model picks
+  one for the talk; a "Theme" button changes it, and the board remembers.
+- **`points`**: up to six short lines, shown one per press when presenting, and all at once in the reply.
+- **"Present" fills the whole screen**, not only the window, where the browser allows it. A clicker's keys work (Page
+  Up and Down, Space, Enter, Home, End); a tap goes on, and one on the left third goes back.
+- Slides arrive in steps: the title, its words, then the picture, and a chart draws itself in.
+- **The model picks what each slide shows by itself.** The guide says which block fits what a slide says, and a request
+  for a "presentation", "deck" or "ppt" now brings slides. A .pptx, PowerPoint or Keynote file is still made as a file.
+- A story holds up to twelve slides.
+- Presenting, the bars and the pointer go away after a moment and only the slide is left; moving the mouse brings them
+  back. A chart opened over a slide, or a hidden page, holds "Play".
+- A block's details (its ⓘ) open over the slide while presenting.
+- A clicker's keys go on working after a press on an empty corner of the screen.
+- Blocks fit a slide: long timelines take two columns, a flow runs across, a calculator stands beside its chart, and a
+  block's own title is a quiet label. What still does not fit a phone scrolls, with a fade at its foot.
+- A drawing takes the new text colour when the colour round it changes (a slide's theme, a dark slide before a light
+  one). Its lines could stay white on a light slide.
+- A timeline's time may be 14 characters ("First quarter").
+- More than four flash cards stand in rows under a slide's words, and a timeline of more than twelve stops takes three
+  columns, so both fit the screen.
+
+### Fixes
+
+- **A table's `bar` column drew every bar the same length.** Each is now its share of the column's scale (`max`, or the largest value).
+- **The big number over a bar chart of named things** (people, costs, cities) was the last bar's, with no name. It is now
+  the tallest bar's, with its name beside it. Months, quarters, years,
+  weekdays and times of day still show the latest.
+- **With Advanced rendering off, asking for a widget beside other blocks** answered only that the setting is off, and the
+  model took all drawing to be off. The other blocks' fields now come too.
+- **Drawings show on standalone board pages.** The page's own rules refused every one, so only a note stood there.
+- `layers`: the guide says the bottom layer comes first; the Earth came out upside down.
+- A timeline's time that is a long word ("Afternoon") stays on one line.
+- A picture on a note's cover must come from `find_photos` or `image_generate`, as every other picture must.
+- A headline tile shows a year before 1800 as a year when its label says so ("First drafted 1796").
+
+### Books that show as much as they tell
+
+- Tables wrap, flash cards stand two to a row and a flow is set closer in a book, so a page doesn't hide part of them.
+- Chapter titles written with their own number don't show it twice, and a mark written as code (`&ldquo;`) is the mark.
+- **A note's chapter holds up to three figures** (it was one), set between its paragraphs. The guide asks for one in
+  most chapters and says which block shows what: a race for a ranking over time, bubbles for several measures, a
+  timeline for dates.
+- **A `motion` in a note gets a page of its own**, as a photo does, and plays when the reader turns to it.
+- **Figures look printed.** In a newspaper, a cloth book or a magazine they lie on the paper between rules, with the
+  look's title face and inks, by day and by night. A plain note keeps its cards.
+- On a wide card a magazine's chapter band reaches the top of its own page (another chapter's colour showed there).
+
+### Looks for a note
+
+- **`notes` can be printed as a newspaper, a cloth-bound book (four colours), a magazine or plain.** The words are the
+  same in each. A "Look" button under the note changes it at once, in the same chapter, and the board remembers it.
+- A new note starts as a newspaper, or in the look the reader picked last. A note drawn before this stays plain until
+  its reader changes it. Asked for one ("book notes as a newspaper"), the model names it in `look`.
+- Asking `block_guide` for "newspaper", "magazine" or "cloth" brings the note's own guide, so a model that takes a look
+  for a block still finds its way.
+- A drawing on a note's cover is as wide as the page (it had shrunk to a dot).
+- A host can bring a reader back to their page: `Notes` takes `startPage` and tells each page turned to with `onPage`.
+- The sound of a turned page can be heard on a phone: it was far too faint, and it stayed silent for good once the app
+  had been in the background.
+
+### The note is a book
+
+- **`notes` opens on a cover**: the title, a line under it (`by`) and one picture (`cover`: an image or a drawing).
+- Each section starts on a page of its own. A figure that is a picture (`image`) gets a whole page after its
+  chapter's text; a drawing, a chart or a table stays in the text.
+- A turned page makes a short, quiet rustle.
+
+### Numbers that play, and drawings
+
+- **New block: `motion`.** Several items measured at several points in time, played like a film, with a play button
+  and a slider for the time (arrow keys step a frame). The model gives the items and one frame of numbers per point
+  in time; the plugin draws it and moves it between frames.
+  - `kind: "race"`: bars that grow and change places as one overtakes another.
+  - `kind: "bubbles"`: bubbles on two axes that move and grow (a third number is the bubble's size; the x axis may
+    be a log one). A tap on a bubble follows it: the others step back, its path is drawn and its numbers are written.
+  - It plays once when it first comes into view, and inside a story when its slide arrives. With less motion asked
+    for it does not start itself and steps frame to frame.
+- **New block: `drawing`.** The model's own SVG, which may move (SMIL or CSS animation), for a picture no other
+  block draws. It is shown as an image, so a browser runs no script in it and loads nothing for it; before that the
+  plugin refuses scripts, event handlers, `<image>`, `<foreignObject>` and anything that points outside the drawing,
+  and the page cleans it once more. Lines and words in `currentColor` take the page's text colour in light and dark.
+  The page beside the chat allows no such image, so there a drawing shows its caption and a plain note.
+- Both can sit on a story's slide.
+- **Present a story full screen.** "Present" under a story opens it over the whole screen, on the slide it was on:
+  larger type, swipe or the arrow keys, and "Play" moves it on by itself (each slide stays long enough to read, a
+  film long enough to play; the thin line on top fills as the time runs). Escape or the cross closes it and the card
+  goes to the slide it was left on. The count and "Present" now show under a story on a phone too.
+- A slide of words only is a title slide: its title large in the middle, a short rule, its words under it (it was a
+  grey panel with the title on it).
+- Two more starters under the ✦ button: "Presentation" (a story with charts, a race that plays and a drawing) and
+  "Draw it for me".
+- An ask to draw a picture ("draw me how a lever works") is reminded to use the drawing block; without it a recipe's
+  boxes and arrows were drawn instead.
+- The charts that play take a finger: a tap on a stacked bar (anywhere in its column) writes that bar's numbers on
+  a card; a tap on a donut's slice picks it, and the ring's middle reads its value and name; a tap on a line
+  chart's plot puts the film at that time. The names above a film, its play button and its slider are larger to
+  the touch. A film the reader has touched no longer starts over by itself a moment after it comes into view.
+- A new block, `notes`: study notes set like a book, a page at a time. The cover holds the title, an opening
+  paragraph with a large first letter and the contents (a tap turns to a section). Then numbered sections of prose
+  in a serif face, a rule to remember in a quiet box, and one figure a section (another block: a drawing, a chart,
+  a table) inside the text. The text flows from page to page by itself, and a page turns as paper does: its corner
+  lifts and the sheet folds over along a crease, its back to the reader, following the finger that swipes it, or by
+  itself for the arrows and the arrow keys. A page is one column in a narrow card; where there is room the card
+  opens as two pages, and the right-hand one folds over onto the left, the next page on its back. The fold is flat
+  geometry, so every browser draws the same turn. With reduced motion a page changes at once.
+  Its prose takes `**bold**` and `*italic*`. A ✦ starter, "Notes like a book", and a reminder when a message asks
+  for study notes (never for notes of a call or a meeting). The menu's cap goes from 3550 to 3650 characters for
+  its one line.
+- `motion` has two more kinds: `donut` (the slices change with each item's share; the time and the total stand in
+  the middle) and `stack` (one stacked bar per frame, built up through time, so the parts and the total both show).
+- On a story's slide, a kpi's number counts up to its figure when the slide arrives. While a story plays, the rows
+  of a list on the slide arrive one at a time, as points do in a presentation.
+- `motion` has a third kind, `lines`: a line chart that plays. Each line draws itself through time with the same play
+  button and slider, a dot at its head, and its value of the moment beside its name; a tap on a name brings its line
+  forward. One line is enough, values may go below zero, and a missing reading leaves a gap, never a line across it.
+- Full screen, Escape closes what lies on top first (a chart's detail, a photo), not the presentation under it; a
+  checklist or form used on the full screen shows the same on the card afterwards; a key a block on a slide used
+  itself (a chart stepping to its next bar) no longer also changes the slide.
+- Fixes from review: a drawing written without `xmlns` now shows (the page adds it); a story's slides are checked
+  even beside a stray `children` list; a story can no longer sit inside a story through a row; the arrow keys stay
+  with a field on a slide; a viewBox must be four numbers with a width and a height.
+- The menu the model reads on every message grew by two lines (to about 3530 characters).
+
+### A story to swipe
+
+- **New block: `story`.** Three to eight slides, one idea each, swiped left and right (arrow keys and two arrows
+  with a mouse). A thin line on top shows where you are; a tap on a piece of it goes there.
+- **A slide can hold other blocks.** `children`: one or two blocks (a chart, photos, a table, kpis, a timeline, a
+  quote ...) under the slide's title and words, as on a presentation slide. A story that holds blocks is given more
+  room (up to 720px). Anything but another story or tabs.
+- **Transitions, as in a presentation.** `transition: "fade"` or `"zoom"`: the slides stay in place and one gives
+  way to the next as you swipe (the old one is gone before the next comes). Left out, slides move sideways.
+- **Each slide has one picture that moves when the slide arrives**, and plays again when you come back to it. The
+  model only picks the kind and gives its numbers or words; the plugin draws and moves it:
+  - `figure`: one number that counts up, with what it measures.
+  - `bars`: two to six bars that grow one after another, one of them marked.
+  - `line`: a trend that draws itself, with a marked point that lands as the line reaches it.
+  - `flow`: three to five stops that light one after another as a dot travels along them.
+  - `photo`: a photo that drifts closer, very slowly (only URLs a tool returned, as for every photo).
+  - `icon`: one large line icon that draws itself.
+  - no kind: the slide's title, large.
+- The last slide may carry a button that sends a message. With less motion asked for, every picture shows its last
+  frame at once. In apps that can't draw, a story reads as a numbered list with each picture in words.
+- The story's root carries `data-at`, the slide it rests on, so a host can follow it (to make a sound as it settles).
+- The menu every message carries grows by one line (95 characters); its cap in the tests moves from 3,250 to 3,350.
+
+### Options to weigh, and details as a sheet on a phone
+
+- **Option cards.** A `tiles` item can now say what an option is worth weighing by: `value` (the one figure to
+  compare by, up to 14 characters, drawn large), `value_label` under it, up to three `facts` (`{label, value}`), a
+  `badge` ("Cheapest"), and `pick: true` on the one the agent recommends. A block with any of these draws every tile
+  as an option card. Plain cover tiles are unchanged. These fields never get a board refused: a blank is no field,
+  and the first three whole facts and the first pick are the ones kept.
+- **Tap a card to look inside.** An option card with `info` opens its details on a tap anywhere on it, and its
+  `ask` / `run` becomes the details' main button (left out when the details already hold a button that sends or
+  reads the same). A card without `info` sends or fills on a tap, as tiles do.
+- **A row to swipe.** On a phone, two or more option cards sit in one row that swipes sideways and snaps card by
+  card, with dots under it. On a wider window they are a grid.
+- **Details open as a sheet on a phone.** In a window up to 640px wide, every block's details (any ⓘ, and an option
+  card) rise from the bottom as a sheet over the chat: drag it down, tap outside, ✕ or Esc closes it. Wider windows
+  keep the panel beside the ⓘ. Hosts whose board sits in a frame as tall as the board (a board page) keep details
+  in place: they set the `detailSheet: false` render capability.
+- **Changed:** a short `value` on a tile (14 characters or fewer) is now its figure. Until now any `value` was read
+  as subtitle words, so a board that gave tiles a short `value` redraws as option cards. A longer `value` still
+  reads as the subtitle.
+- The plain-text version says each option's badge, figure and facts on its line.
+
+## 0.5.0 — details behind every item, and many more charts
+
+A board stays a clean summary, and everything else waits one tap away. Most of the chart work and many of the fixes
+came from contributors. Thank you, all of you (see the end).
+
+### Details behind an ⓘ
+
+- **Tap ⓘ for more.** A list row, timeline stop, table row, card, tile, task, checklist item, up-next item, calendar
+  event, KPI or photo can carry `info`: a few blocks (photos, a line, a facts table, a chart, links, buttons) behind
+  a small ⓘ. A block can carry them in its corner too. On a wide board they open in a panel beside the ⓘ; on a phone,
+  or where the panel won't fit, they open in place under the item. Esc closes them, a photo opened from them first.
+- **Details on chart points** (`point_info`): up to 12 points of a chart, or every tile of a 12-sector treemap, can
+  open their own chart and facts. The hover card says "Tap for details" where a point has them; on a chart with
+  details for some points, the others offer "Ask about this point".
+- **New blocks for details:** `calendar_add` (an Add to calendar button with a real .ics file), `person` and `quote`.
+- The plain-text version lists each item's details on an indented line under it.
+
+### Charts you can open
+
+- **Tap any bar, point, slice or row** (#81) and a card opens for exactly that one: its label, every series's full
+  value, its share or place where that means something, and the source. From the keyboard: arrows to pick, Enter to
+  open, Esc to close.
+- **"Ask about this point"** (#118) sits in that card and names the records behind the point, so the question reaches
+  the chat complete.
+- **Nine more chart kinds** (#106): gauge, bullet, funnel, pareto, radar, control, bubble, box and treemap. They share
+  the hover card, keyboard, details and export of the other charts. A control chart marks an unusual reading even
+  when it has only a few (#148).
 
 ### Prompt ideas: the ✦ button
 
@@ -23,17 +233,14 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   prompt fills them in. Your own prompts get the same view: the first line is the title, the blocks they mention are
   sketched. **Save a copy** puts a recipe, with your values, in My prompts to change it.
 
-### Details behind an ⓘ
+### Colours and cards
 
-- **Tap ⓘ for more.** A list row, timeline stop, table row, card, tile, task, checklist item, up-next item, calendar
-  event, KPI or photo can carry `info`: a few blocks (photos, a line, a facts table, a chart, links, buttons) behind
-  a small ⓘ. A block can carry them in its corner too. On a wide board they open in a panel beside the ⓘ; on a phone,
-  or where the panel won't fit, they open in place under the item. Esc closes them, a photo opened from them first.
-- **Details on chart points** (`point_info`): up to 12 points of a chart, or every tile of a 12-sector treemap, can
-  open their own chart and facts. The hover card says "Tap for details" where a point has them; on a chart with
-  details for some points, the others offer "Ask about this point".
-- **New blocks for details:** `calendar_add` (an Add to calendar button with a real .ics file), `person` and `quote`.
-- The plain-text version lists each item's details on an indented line under it.
+- **Boards take their colours from your Hermes theme** (#97), built in or installed: accent, text, lines, cards, and
+  good and bad. Chart series keep their own set of eight, chosen so neighbouring lines stay easy to tell apart.
+- **cards** can do more (#88): a card across the full row, up to three tags, a small ring, a "stale" mark, a second
+  action, a tiny trend line beside a number, three columns, and named shelves. A donut can carry your words in its
+  centre and keep one slice lit.
+- Cards keep their styles to themselves and no longer spill out of a narrow space (#111).
 
 ### Type inside a reply
 
@@ -47,12 +254,15 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   reply's paragraph size and spacing, and a plain table opened in a table row's details drew a little smaller.
 - **Long table cells show in full** (#143). A cell used to stop at 120 characters, often mid-word and with no sign that
   text was missing. It now keeps up to 500 characters and wraps; anything longer is cut between words and ends in "…".
+- **Long sentences and links wrap in a structured table** (#135) instead of pushing it far past the chat.
 
 ### On a phone
 
 - A ranked list with bars keeps its names readable: in a narrow list the bars step aside.
 - A structured table wider than the chat scrolls sideways inside its card instead of losing its last columns.
 - A table whose headers are all blank draws no empty header row.
+- A table's pinned column stays solid while the rest slides under it, and a tap on a chart's column opens its details
+  (#120).
 
 ### Personal assistant
 
@@ -62,6 +272,63 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   too: in its second act your reply to Mom goes out, and her "reply owed" closes.
 - **The sample mailbox's second act arrives all at once.** Its mail used to trickle in over 12 seconds, so the check
   you run straight after missed the late fee, the promo and your reply to Mom until the next check, half an hour on.
+
+### Fahrenheit on the Today page
+
+- **Temperature unit** is a plugin setting, `temperature_unit` (`celsius`, the default, or `fahrenheit`), in Settings →
+  Plugins → hermes-genui or `plugins.entries.hermes-genui.settings.temperature_unit` in `config.yaml`. The Today
+  page's weather and its sky band follow it on the next refresh; each unit is cached apart, so a switch never shows
+  the old unit's numbers.
+
+### Boards in wide spaces
+
+- A board on its own page or in a wide pane can fill that space and resize with it. Boards in chat keep their
+  reading width. Hosts opt in with `data-hb-fill`; individual block size limits are unchanged.
+
+### Boards in other apps
+
+- **A board as a page of its own** (#132). An app built on Hermes can fetch a stored board as one self-contained page
+  and show it: the same drawing, details and controls, nothing loaded from elsewhere, photos hidden unless the app asks
+  for them. The page answers only a signed-in client, for its own profile.
+
+### Experimental: small interactive widgets
+
+- **Advanced rendering** (#67, #68) lets the model build a small card of its own from inputs, sums, conditions and
+  repeats, such as a tip splitter. It is **off** unless you turn it on in Settings → Plugins → hermes-genui. A model's
+  first widget is checked before it draws; if the check fails, you get text.
+
+### Fixes
+
+- **The plugin loads on Python 3.11** (#147), the oldest Python Hermes runs on. One line needed 3.12, so boards didn't
+  draw there.
+- **A board draws as soon as its tag arrives** (#112), not when the whole reply is finished.
+- **A button sends to the chat that shows its board** (#98). With two chats side by side, a tap could land in the other
+  one. If that chat isn't open, nothing is sent and the board says so.
+- **Links in a board open in Hermes Desktop**, and a swipe that starts over a sideways strip scrolls the chat (#109).
+- **A board asks for its data from the chat it belongs to** (#127), so on a Hermes that supports it, a chat from another
+  machine or profile keeps its boards. Hermes Desktop's side of this (hermes-agent#166457) isn't merged yet.
+- **Two saves at the same moment can't mix** (#119): each writes its own temporary file first.
+- A donut's centre and highlight are said once in the text version (#108).
+
+### Known issues
+
+- A model can still write a made-up board tag instead of drawing (see 0.4.0). The written answer arrives; the board
+  doesn't.
+
+### Thanks
+
+- **@leosgarza** for the tap cards, the nine chart kinds, the card additions, "Ask about this point", boards that draw
+  as they arrive, and boards that fill a wide space.
+- **@phild4747** for board pages in other apps, cards that behave in narrow spaces, and safe saves.
+- **@apoapostolov** for the widget block and its switch.
+- **@pedroberaldo87** for type that follows the chat's text size, and for the report and review behind wrapping tables.
+- **@boraunlu** for wrapping tables.
+- **@ebreen** for boards that follow their own chat.
+- **@dudicslevente** for links and swipes on Desktop.
+- **@Automata-intelligentsia** for Fahrenheit.
+- **@davidcelekli** for finding, and working out, how a control chart should mark an unusual reading.
+
+And thank you to everyone who reported an issue, among them @ruben2000de (#97, #98) and @Akuyumu (#143).
 
 ## 0.4.1 — readable answers in the Hermes app
 

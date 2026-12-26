@@ -49,7 +49,7 @@ describe("recipes", () => {
   });
 
   it("names every block the shipped recipes use", () => {
-    expect(shipped).toHaveLength(8);
+    expect(shipped).toHaveLength(11);
     for (const r of shipped) {
       expect(r.blocks.every((b) => b in BLOCK_NAMES)).toBe(true);
       expect(toRecipe(r, 0)).toEqual(r);

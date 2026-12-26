@@ -81,4 +81,7 @@ describe("niceTicks", () => {
   it("opens out a single value", () => {
     expect(niceTicks(5, 5)).toEqual([4, 5, 6]);
   });
+  it("treats ends a rounding error apart as one value (it looped until the page ran out of memory)", () => {
+    expect(niceTicks(0.3, 0.1 + 0.2).length).toBeLessThan(6);
+  });
 });

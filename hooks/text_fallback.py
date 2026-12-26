@@ -19,6 +19,8 @@ from ..blocks.common import fmt_num, is_number, safe_text
 from ..blocks.info_text import info_line
 from ..blocks.layout import CONTAINERS, LAYOUT_TYPES
 from ..blocks.steps import text_steps
+from ..blocks.notes import text_notes
+from ..blocks.story import text_story
 from ..core.check import child_lists
 from ..core import drawn, store, surface
 
@@ -52,6 +54,10 @@ def _render(block: object, depth: int, labels: dict) -> list[str]:
         return render(block, depth, lambda children, deeper: _pieces(_phone_order(children), deeper, labels))
     if kind == "steps":
         text = text_steps(block, labels.get(block.get("for")))
+    elif kind == "story":  # its slides can hold blocks, which this walk turns to text
+        text = text_story(block, lambda children: _pieces(children, depth + 1, labels))
+    elif kind == "notes":  # a section can hold a figure, which this walk turns to text
+        text = text_notes(block, lambda children: _pieces(children, depth + 1, labels))
     else:
         renderer = RENDERERS.get(kind)
         text = renderer(block) if renderer else ""

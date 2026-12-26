@@ -35,9 +35,9 @@ def test_read_fields_takes_top_level_lines_only():
 
 def test_name_version_and_homepage_come_from_plugin_yaml():
     assert manifest.NAME == top_level("name") == "hermes-genui"
-    assert manifest.VERSION == top_level("version").strip('"') == "0.4.0"
+    assert manifest.VERSION == top_level("version").strip('"') == "0.5.0"
     assert manifest.HOMEPAGE == top_level("homepage") == "https://github.com/sagarmainkar/hermes-genui"
-    assert manifest.USER_AGENT == "hermes-genui/0.4.0 (+https://github.com/sagarmainkar/hermes-genui)"
+    assert manifest.USER_AGENT == "hermes-genui/0.5.0 (+https://github.com/sagarmainkar/hermes-genui)"
 
 
 def test_the_toolset_follows_the_name():
@@ -89,11 +89,14 @@ def test_the_photo_keys_are_optional_secrets_in_the_settings_form():
             assert f"    default: {'true' if key == 'prompt_button' else 'false'}\n" in body
             continue
         if "    type: str\n" in body:
-            assert key == "advanced_rendering", key  # a behaviour setting with two choices, not a key
-            # Both quoted: bare off/on are YAML booleans, and a default of false matches no choice, so the
-            # settings form shows an empty dropdown.
-            assert '    default: "off"\n' in body
-            assert '    choices: ["off", "on"]\n' in body
+            # Behaviour settings with two choices, not keys. All quoted: bare off/on are YAML booleans, and a
+            # default of false matches no choice, so the settings form shows an empty dropdown.
+            choices = {"advanced_rendering": ('"off"', '["off", "on"]'),
+                       "temperature_unit": ('"celsius"', '["celsius", "fahrenheit"]')}
+            assert key in choices, key
+            default, options = choices[key]
+            assert f"    default: {default}\n" in body
+            assert f"    choices: {options}\n" in body
             assert "env:" not in body
             continue
         assert "    type: secret\n" in body, key

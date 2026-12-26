@@ -477,6 +477,66 @@ def test_flip_cards():
     )
 
 
+def test_story_slides():
+    assert render(EXAMPLES["story"]) == (
+        "**Rooftop solar: is it worth it?**\n"
+        "Family budget · 2026\n"
+        "1. **A roof that pays its own bill** (20,000 ₹ saved a year)\n"
+        "2. **Paid back in year 6**\n"
+        "**Chart** (₹): Saved 0 → 160,000\n"
+        "3. **Why now**\n"
+        "   - Panels cost half of 2015\n"
+        "   - The subsidy ends in March\n"
+        "   - Bills rise 6% a year\n"
+        "4. **Three quotes, one weekend** Next: Plan my roof"
+    )
+
+
+def test_notes_read_as_a_title_an_opening_and_numbered_sections():
+    notes = {"type": "notes", "title": "First principles", "intro": "Most people copy.",
+             "sections": [{"title": "Copying", "text": "It is fast.", "rule": "Check the reasons."},
+                          {"title": "Reasoning", "text": "Start from facts.",
+                           "children": [{"type": "callout", "text": "Facts first."}]}]}
+    text = render(notes)
+    assert text.startswith("**First principles**\n\nMost people copy.\n\n"
+                           "**1. Copying**\nIt is fast.\nRemember: Check the reasons.\n\n"
+                           "**2. Reasoning**\nStart from facts.")
+    assert "Facts first." in text
+    assert render(EXAMPLES["notes"]).startswith("**How compound interest works**")
+
+
+def test_motion_says_where_each_item_started_and_ended():
+    race = {"type": "motion", "kind": "race", "title": "Cups sold by shop", "unit": "cups", "items": ["North", "South"],
+            "frames": [{"label": "Jan", "values": [120, None]}, {"label": "Feb", "values": [130, 150]},
+                       {"label": "Mar", "values": [125, 190]}]}
+    assert render(race) == "**Cups sold by shop** (Jan → Mar)\n- North: 120 → 125 cups\n- South: 150 → 190 cups"
+    # Lines read the same way, and may go below zero.
+    lines = {"type": "motion", "kind": "lines", "title": "Shimla", "unit": "°C", "items": ["Night"],
+             "frames": [{"label": "Jan", "values": [-2.5]}, {"label": "Feb", "values": [None]},
+                        {"label": "Mar", "values": [9]}]}
+    assert render(lines) == "**Shimla** (Jan → Mar)\n- Night: -2.5 → 9 °C"
+    for kind in ("donut", "stack"):
+        assert render({**race, "kind": kind}) == render(race)
+    assert render(EXAMPLES["motion"]) == (
+        "**Three shops, three years** (2023 → 2025)\n"
+        "- North: Price 120 → 140 ₹, Rating 3.9 → 4.3\n"
+        "- South: Price 90 → 110 ₹, Rating 4.2 → 4.5\n"
+        "- East: Price 150 → 160 ₹, Rating 3.5 → 4.2"
+    )
+
+
+def test_drawing_is_its_title_and_caption():
+    assert render(EXAMPLES["drawing"]) == (
+        "**Day and night** — The Earth turns once a day: the side that faces the Sun has day.")
+    assert render({"type": "drawing", "svg": "<svg/>"}) == ""
+
+
+def test_story_leaves_out_what_it_cannot_say():
+    board = {"type": "story", "slides": [{"text": "no title"}, "junk", {"title": "A photo", "kind": "photo",
+             "image": "https://a/x.jpg", "caption": "[Fushimi](javascript:x)"}, {"title": "Words only"}]}
+    assert render(board) == "1. **A photo** (\\[Fushimi\\](javascript:x))\n2. **Words only**"
+
+
 def test_checklist():
     assert render(EXAMPLES["checklist"]) == "**Packing**\n- [ ] Jacket\n- [ ] ID card (in progress)"
 
@@ -518,10 +578,52 @@ def test_tiles():
     assert render(tiles) == "- Arashiyama: Bamboo\n- Gion"
 
 
+def test_option_tiles_say_their_figure_badge_and_facts():
+    tiles = {"type": "tiles", "items": [
+        {"title": "Lonavala", "subtitle": "Lakes and forts", "value": "2 h", "value_label": "by road",
+         "badge": "My pick", "pick": True, "run": "a",
+         "facts": [{"label": "Stay", "value": "Cottage"}, {"label": "Cost", "value": 9000}]},
+        {"title": "Matheran", "value": 4.6, "pick": False},
+        {"title": "Kashid", "facts": [{"label": "Drive", "value": "4 h"}, {"label": "No value"}, "x"]},
+        {"title": "Alibaug", "badge": "Closest"}]}
+    assert render(tiles) == (
+        "- Lonavala (My pick): 2 h by road · Lakes and forts · Stay: Cottage · Cost: 9,000\n"
+        "- Matheran: 4.6\n"
+        "- Kashid: Drive: 4 h\n"
+        "- Alibaug (Closest)"
+    )
+
+
+def test_option_tiles_read_as_the_app_reads_them():
+    """The text version repairs what the app repairs: a blank is no field, a fact may be a pair or use name / text,
+    the first three whole facts and the first pick count, and a long value is words, not a figure."""
+    tiles = {"type": "tiles", "items": [
+        {"title": "Lonavala", "pick": True, "badge": "", "value": "",
+         "facts": [{"label": "No value"}, ["Drive", "2 h"], {"name": "Stay", "value": "Cottage"},
+                   {"label": "Cost", "text": "₹9,000"}, {"label": "Fifth", "value": "left out"}]},
+        {"title": "Matheran", "pick": True, "value": "A calm hill station with no cars", "value_label": "never said"},
+        {"title": "Kashid", "value": "exactly 14 ch.", "badge": ["not words"]},
+    ]}
+    assert render(tiles) == (
+        "- Lonavala (recommended): Drive: 2 h · Stay: Cottage · Cost: ₹9,000\n"
+        "- Matheran\n"
+        "- Kashid: exactly 14 ch."
+    )
+
+
 def test_form_lists_fields_and_asks_for_a_message():
     assert render(EXAMPLES["form"]) == (
         "**Weekend**\n- Where: Hills (Hills / Beach)\n- Budget: 12 k\n(answer in a message)"
     )
+
+
+def test_notes_keep_paragraphs_apart_and_escape_the_opening_once():
+    notes = {"type": "notes", "title": "T", "intro": "See [x](y)", "sections": [
+        {"title": "One", "text": "First para.\n\nSecond\npara."}, {"title": "Two", "body": "Only."}]}
+    text = render(notes)
+    assert "See \\[x\\](y)" in text and "\\\\[" not in text
+    assert "First para.\n\nSecond para." in text
+    assert "**2. Two**\nOnly." in text
 
 
 def test_form_shows_group_headings_and_option_notes():
