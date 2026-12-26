@@ -232,6 +232,19 @@ expect = "motion"
 from = "seed"
 
 [[prompt]]
+id = "video-in-reply"
+text = "Put this video here so I can watch it with you, and tell me what to look for: https://www.youtube.com/watch?v=mpRJhhbKLFc"
+expect = "video"
+from = "seed"
+
+[[prompt]]
+id = "story-with-a-video"
+text = "Make five slides on why there are two tides a day, for a school class. Use this video on one of them: https://www.youtube.com/watch?v=mpRJhhbKLFc"
+expect = "story"
+also = ["video"]
+from = "seed"
+
+[[prompt]]
 id = "drawing-seasons"
 text = "Draw me a simple animated picture that shows why we have seasons: the tilted Earth going round the Sun."
 expect = "drawing"

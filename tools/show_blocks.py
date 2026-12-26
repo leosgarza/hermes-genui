@@ -13,6 +13,7 @@ from ..core.guide import GUIDE
 from ..core.check import (HOLDERS, IMAGE_URL_FIELDS, MAX_NESTING, check_blocks, child_lists, guess_kinds,
                           too_deep, too_many_details)
 from ..core.info import info_lists
+from . import videos
 
 __all__ = ["SHOW_BLOCKS_SCHEMA", "child_lists", "paste_instruction", "resolve_includes", "show_blocks",
            "tag_for", "unknown_photos"]
@@ -293,6 +294,17 @@ LIVING_MENU = ("\n\nBoards live: the id in a board's tag is its address, so a bo
                "in place (target) or connected to (links) instead of redrawn. See target and links.")
 
 
+def _what_plays(on_video: list[str]) -> str:
+    """What the board's video links really lead to, so the model can take back one it did not mean; "" without any.
+
+    ['"Big Buck Bunny" by Blender'] → 'The video on this board is "Big Buck Bunny" by Blender. ...'
+    """
+    if not on_video:
+        return ""
+    opening = "The video on this board is" if len(on_video) == 1 else "The videos on this board are"
+    return f"{opening} {'; '.join(on_video)}. If that is not what you meant, draw the board again without it.\n"
+
+
 def _gate(blocks: list, **kwargs) -> str | None:
     """The refusal a widget in this board gets under the Advanced rendering setting, or None to go on drawing.
 
@@ -339,6 +351,9 @@ def show_blocks(params: dict, **kwargs) -> str:
         problems = [p for p in (too_deep(blocks), too_many_details(blocks)) if p]
     if problems:
         return _not_drawn(problems)
+    blocks, problems, on_video = videos.look_up(blocks)
+    if problems:
+        return _not_drawn(problems)
     blocks = with_looks(blocks, look_of(store.last_note_look()) or FIRST_LOOK)
     # The board's own placement words ride beside its blocks; said or not, a block can override either one.
     word, text_word = align_word(params.get("align")), align_word(params.get("text_align"))
@@ -363,10 +378,10 @@ def show_blocks(params: dict, **kwargs) -> str:
         block_id = store.update(target, board)
         version = store.version_of(store.load(block_id, store.find_root(block_id)))
         drawn.note(str(kwargs.get("session_id") or ""), block_id)
-        return UPDATED.format(addr=block_id, version=version) + paste_instruction(block_id)
+        return UPDATED.format(addr=block_id, version=version) + _what_plays(on_video) + paste_instruction(block_id)
     block_id = store.save(board)
     drawn.note(str(kwargs.get("session_id") or ""), block_id)  # so a reply that loses the tag gets it back
-    return paste_instruction(block_id)
+    return _what_plays(on_video) + paste_instruction(block_id)
 
 
 # Each item is an object of the block's own fields, which the plugin checks itself. "additionalProperties: true"

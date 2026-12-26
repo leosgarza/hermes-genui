@@ -4,6 +4,19 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+### Videos
+
+- **New block: `video`.** A YouTube or Vimeo video, or an .mp4 or .webm file, plays where it stands: in the reply, on a
+  slide (full screen too) and in a note. It shows a cover with a play button; the player loads only when it is pressed.
+- **It stops when you leave it**: the slide changes, the page turns, or "Stop" is pressed. A presentation that plays by
+  itself waits for the video. After you start a video the arrow keys and a clicker still turn the slide.
+- **Links are checked before a board is drawn or kept** (the first twelve on it). YouTube or Vimeo is asked whether the video is there and may be played
+  on another page. A made-up link is sent back to the model, which is also told what a real one is called.
+- In Hermes Desktop, YouTube plays through the small page the app keeps for it; an older Desktop opens YouTube instead.
+  Standalone board pages play no videos and say so. In plain text a video is a link.
+- With it come two repairs seen in Hermes itself: on the full screen a clicker's Page Down and the space bar move the
+  slides (Hermes took both for the chat), and the title of a Paper story and of a note's cover stands in the middle.
+
 ### Presentations
 
 - **A story is laid out like a presentation.** Each slide takes the layout its content asks for: a title slide, a

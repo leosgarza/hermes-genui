@@ -126,6 +126,8 @@
   break-inside: avoid;
   break-after: column;
 }
+/* Its lines stand as the cover does: Hermes sets every paragraph of a reply to the left. */
+.hb-notes .hb-notes-front > p { text-align: inherit; }
 /* As wide as the page, for a drawing: it has no width of its own, and shrank to a dot. */
 .hb-notes-front-picture { width: 100%; min-width: 0; max-width: 100%; }
 /* The cover's picture is shown whole, at most two fifths of the page tall: with a title of four lines and the line

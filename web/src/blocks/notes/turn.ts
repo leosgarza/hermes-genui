@@ -67,6 +67,9 @@ function copyOf(book: HTMLElement, into: HTMLElement, page: number, size: { widt
   pane.style.width = `${size.width}px`;
   pane.style.height = `${size.height}px`;
   for (const child of Array.from(book.children)) pane.appendChild(child.cloneNode(true));
+  // A copied player would load and play a second time. Its place is kept (giveKept counts the elements); the video's
+  // cover, which lies under it, is what the page shows as it turns.
+  for (const player of pane.querySelectorAll("iframe, video")) player.replaceWith(document.createElement("span"));
   leaf.appendChild(pane);
   into.appendChild(leaf);
   pane.scrollLeft = page * size.width;

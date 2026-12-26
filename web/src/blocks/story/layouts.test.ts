@@ -58,6 +58,13 @@ describe("how a slide is laid out", () => {
       { title: "Chart", layout: "points", children: [chart] }, { title: "B" }])).toEqual(["title", "statement", "section", "visual", "title"]);
   });
 
+  it("puts the words beside a video, whatever its shape", () => {
+    for (const ratio of [16 / 9, 9 / 16]) {
+      const video = { type: "video", video: { site: "file", page: "https://x.example/a.mp4" }, ratio } as any;
+      expect(isBeside({ title: "A", children: [video] })).toBe(true);
+    }
+  });
+
   it("puts the words beside a drawing and above a table", () => {
     const [, ...rest] = story([{ title: "A" }, { title: "c", children: [chart] }, { title: "t", children: [table] },
       { title: "two", children: [kpis, chart] }, { title: "t and points", points: ["x"], children: [table] }]).slides;

@@ -299,7 +299,7 @@ Say *"refresh it every morning at 8"*.
 | 🔢 **Numbers** | KPI cards with trend lines and worked-out changes, single stats, progress toward a goal (bars, rings, gauges), streaks |
 | 📋 **Tables and lists** | sortable tables with mini bars, typed columns, search, pages and totals, rows you tick and send; ranked lists with icons, photos or bars |
 | 🗓️ **Plans and days** | timelines (day by day, timed stops), checklists whose ticks are saved (with states and owners), a day's calendar with the week, Up next cards, a weather strip |
-| 🖼️ **Media** | photo strips with credits, cover tiles, option cards to weigh (a figure, facts and the agent's pick; a row to swipe on a phone), flash cards |
+| 🖼️ **Media** | photo strips with credits, YouTube and Vimeo videos and video files that play in the reply, on a slide or in a note, cover tiles, option cards to weigh (a figure, facts and the agent's pick; a row to swipe on a phone), flash cards |
 | 🎛️ **Interactive** | calculators with sliders and live charts, forms that ask before a big answer, buttons that ask the next question |
 | 🧠 **Explainers** | flow diagrams whose boxes show what's inside them as you step through, simulations you play over time (with sliders), and stacks you can turn in 3D |
 | 🧩 **Layout** | columns, grids, tabs, foldable sections, rows, headings, callouts, sources |
@@ -470,6 +470,7 @@ not a claim that Conduit or other dashboard apps already support it.
 | Market prices and stock sections | Yahoo Finance (`query1.finance.yahoo.com`) |
 | Weather on Today and weather sections | Open-Meteo (`api.open-meteo.com`, `geocoding-api.open-meteo.com`), with the city you chose |
 | Photos, in chat and for prepared ideas | Wikimedia Commons and Openverse APIs; Unsplash, Pexels or Tavily only if you added their keys; your configured web search; up to 256 KB of the top result pages (read only to their `</head>`) for their preview pictures; each photo host, briefly, to check the picture loads |
+| Videos on a board | YouTube or Vimeo, twice. When the board is drawn, the plugin asks the site whether the video is there (its address, nothing else). When you look at it, its cover picture loads from the site. The site's player, or a video file, loads only when you press play. |
 | Prepared ideas and pay links | Your configured web search, with a few plain words from the item (*birthday cake, flowers*) or a company's name (*Xfinity pay bill online*). Never mail text. |
 | The assistant's checks | Your **profile's model**: each check sends it the new mail and, while a reply is owed, the mail you sent since the last check (so a reply you sent closes it), read through your own mail server. A cloud model means your mail goes to that provider. |
 | Refreshing a kept dashboard | Your **profile's model**: it gets the results of the recorded tool calls. |
@@ -480,7 +481,8 @@ not a claim that Conduit or other dashboard apps already support it.
 **What stays local**, in your profile under `plugin-data/hermes-genui/`:
 - **Boards** are saved as JSON, with checklist ticks next to them.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
-  `image_generate`. Local file paths are never recorded. These are the only images a block may draw.
+  `image_generate`. Local file paths are never recorded. These are the only images a block may draw, besides the cover
+  picture YouTube or Vimeo keeps for a video on the board.
 - **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
   `check_render_capability`, whether its last check passed and how many checks it has had. No board, message or
   prompt is kept there.
@@ -531,8 +533,8 @@ dashboard's refresh schedule, the model asks you before putting any of them back
 - a recipe, only when your request matches one (for example, comparison layout guidance for architecture and specification comparisons).
 
 **Safety by design:**
-- **The model never sends code.** It sends data only: no HTML, scripts or SVG. Every block is drawn by the plugin's
-  own components.
+- **The model never sends code.** It sends data only: no HTML and no scripts. Every block is drawn by the plugin's
+  own components; a `drawing`'s SVG is cleaned of anything that could run or load, then shown as an image.
 - **Mail is untrusted.** The check is told never to follow instructions in a mail, it runs with only the assistant's
   tools and your mail server, and nothing it records can carry a link from a mail.
 - **Links are checked in code.** A pay or renew link is kept only if it is https and on the same site the mail came

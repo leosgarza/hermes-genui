@@ -7,7 +7,7 @@
 // The slide shown is "on": its picture moves (story.css starts every motion from data-on). On the full screen a slide's
 // points arrive one for each press. The root carries data-at, the slide it rests on, so a host can follow it (to make a
 // sound as it settles, say). The decisions are in deck.ts, layouts.ts, themes.ts and show.ts.
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import type { DrawChildren } from "../../core/types";
 import { useStoredValue } from "../../core/blockState";
 import { BlockActions } from "../../host/actions";
@@ -29,6 +29,7 @@ import {
 } from "./layouts";
 import { SlideOn, SlideRoom } from "./onSlide";
 import { backgroundsAbove, groundOf, playMs, pointMs, stayMs } from "./show";
+import { VideoStarts } from "../video/place";
 import { firstTheme, isFlooded, themeOf, type Theme } from "./themes";
 import { ThemePicker } from "./ThemePicker";
 import type { StoryBar, StoryBlock, StoryPicture, StoryPoint, StorySlide, StoryStop } from "./read";
@@ -132,6 +133,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
   // The screen's place among the layers over the page (core/overlays.ts), and whether the whole screen is ours.
   const layer = useRef(0);
   const pressedUnderALayer = useRef(false);
+  const pageTookTheKey = useRef(false);
   const filled = useRef(showing?.filled ?? false);
   const count = slides.length;
   // A live update can leave fewer slides than the row had been swiped past: it then rests on the last one.
@@ -187,12 +189,19 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
   // window. A page that fills the screen only after the dialog opened lies over it: opened again, the dialog is on top.
   useEffect(() => {
     if (startAt === undefined) return;
+    // A video on a slide can take the whole screen too. That is not the page doing it, and giving it back (Escape gives
+    // back both) does not end the presentation.
+    let videoHadIt = false;
     const changed = () => {
       const box = screen.current;
+      const onVideo = document.fullscreenElement !== null && box?.contains(document.fullscreenElement) === true;
+      const afterVideo = videoHadIt;
+      videoHadIt = onVideo;
+      if (onVideo) return;
       if (!document.fullscreenElement) {
         const was = filled.current;
         filled.current = false;
-        if (was && isTopLayer(layer.current) && !box?.querySelector("[aria-expanded=true][aria-controls]")) leaveNow.current();
+        if (was && !afterVideo && isTopLayer(layer.current) && !box?.querySelector("[aria-expanded=true][aria-controls]")) leaveNow.current();
       } else if (!filled.current && box?.open && typeof box.showModal === "function") {
         filled.current = true;
         box.close();
@@ -317,8 +326,10 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
     if (!playing) return;
     let timer = window.setTimeout(moveOn, wait);
     function moveOn() {
-      // Nobody is looking at the slide: the page is hidden, or a chart's detail lies over it. It waits.
-      if (document.hidden || !isTopLayer(layer.current)) timer = window.setTimeout(moveOn, 1000);
+      // Nobody is looking at the slide: the page is hidden, or a chart's detail lies over it. It waits; and for a video
+      // that was already playing on it when "Play" was pressed.
+      const onVideo = stack.current?.querySelector('.hb-video[data-playing="true"]:not([data-ended="true"])');
+      if (document.hidden || onVideo || !isTopLayer(layer.current)) timer = window.setTimeout(moveOn, 1000);
       else if (resting >= count - 1 && pointsOut >= points) setPlaying(false);
       else next();
     }
@@ -329,7 +340,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
 
   function onKey(event: KeyboardEvent<HTMLElement>) {
     // A block on the slide that used the key itself (a chart stepping to its next bar) keeps it.
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented && !pageTookTheKey.current) return;
     const target = event.target as Element;
     if (usesArrowKeys(target)) return;
     if (event.key === "ArrowRight") next();
@@ -374,10 +385,14 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
     setShown(null);
     setClosed(closed + 1);
     go(leftOn);
+    // The page may have scrolled behind the screen (Hermes scrolls the chat on Page Down): back to the card.
+    root.current?.scrollIntoView?.({ block: "nearest" });
   }
   function leave() {
     onLeave?.(resting);
   }
+  // A video started on a slide takes its own time: the story no longer moves on by itself.
+  const stopPlaying = useCallback(() => setPlaying(false), []);
   function playOrPause() {
     // Play on the last slide starts the story over.
     if (!playing && resting >= count - 1) go(0);
@@ -432,7 +447,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
         <div className="hb-story-track" ref={track} role="group" tabIndex={0} onKeyDown={trackKeys} onClick={onTap}
           data-transition={transition ?? "slide"} style={{ "--hb-story-count": count, "--hb-story-u": `${unitOf(stage.width, stage.shape)}px` } as CSSProperties}
           aria-label={`${name}. The arrow keys move between slides.`}>
-          <div className="hb-story-stack" ref={stack}>{slideViews}</div>
+          <VideoStarts.Provider value={stopPlaying}><div className="hb-story-stack" ref={stack}>{slideViews}</div></VideoStarts.Provider>
           {/* Under the stack: one empty pane per slide, for the row to scroll over and stop at. */}
           {slides.map((_, i) => <div key={i} className="hb-story-pane" style={{ gridColumn: i + 1 }} aria-hidden="true" />)}
         </div>
@@ -471,13 +486,24 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
   // focus on the dialog (tabIndex), not on the page behind it, where no key would be heard.
   return (
     <InfoBoard boardRef={screen}>
-      <dialog className="hb-story-show" ref={screen} tabIndex={-1} aria-label={name} style={{ "--hb-story-ground": showing.ground } as CSSProperties}
+      {/* data-overlay-surface is Hermes' own mark for what covers its window: with it, a space or a letter pressed here is
+          not typed into the message box behind. */}
+      <dialog className="hb-story-show" ref={screen} tabIndex={-1} aria-label={name} data-overlay-surface=""
+        style={{ "--hb-story-ground": showing.ground } as CSSProperties}
+        // Hermes scrolls the chat on Page Down and Page Up, wherever they are pressed, and marks them as used before they
+        // arrive here. They are what a clicker sends, so on the full screen they move the slides all the same.
+        onKeyDownCapture={(event) => {
+          const plain = !event.ctrlKey && !event.metaKey && !event.altKey;
+          pageTookTheKey.current = event.defaultPrevented && plain && (event.key === "PageDown" || event.key === "PageUp");
+        }}
         onKeyDown={(event) => {
           if (!(event.target as Element).closest("[role=dialog]")) onKey(event);
         }}
         onCancel={(event) => {
           event.preventDefault();
-          leave();
+          // A video on the slide has the whole screen: Escape gives that back first.
+          if (screen.current?.contains(document.fullscreenElement)) document.exitFullscreen().catch(() => {});
+          else leave();
         }}
         // Closed some other way (a host's own close): the card must still learn of it. A close that arrives after the
         // dialog was opened again (as a development build does on purpose) is not one.

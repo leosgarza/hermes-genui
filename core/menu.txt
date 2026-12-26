@@ -18,18 +18,19 @@ Plans and time
 - timeline: a day-by-day plan of timed stops (itineraries, schedules).
 - calendar: one day: its events and the week.
 - upnext: upcoming events, bills, deliveries as cards.
-- weather: weather now, atop a day or trip.
+- weather: now, atop a day or trip.
 - checklist: items to tick, saved (packing, to-dos).
 Explain
 - flow: 4-8 stages joined by arrows; branching: a mermaid block in the reply.
-- steps: Back/Next walkthrough that lights a flow's nodes. Always after a flow.
-- layers: a stack of levels in 3D (network, model, atmosphere).
+- steps: Back/Next walkthrough lighting a flow's nodes; always after one.
+- layers: a stack of levels in 3D (network, atmosphere).
 - flip: flash cards to revise.
 - story: a presentation: 4-12 slides, each showing a different block, or points. When asked for slides, a deck, a pitch or a recap.
 - motion: numbers at 4+ dates, played: lines, bar race, bubbles, donut, stack. In slides and notes, use it for change over time.
-- drawing: your own SVG, may move, for a scene or diagram no block draws. Never for numbers: chart them.
+- drawing: your own SVG, may move, for a scene or diagram no block draws. Never for numbers.
 - notes: study notes or a story as a book, newspaper or magazine: chapters, figures. Only when asked.
-- images: real photos with captions (a place, a thing).
+- images: real photos with captions.
+- video: a YouTube, Vimeo or MP4 link you were given or found.
 Interactive
 - calculator: sliders with live results and chart (EMI, SIP). Never do this maths in text.
 - simulate: a formula played over time as dots or a line.

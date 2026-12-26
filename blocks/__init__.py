@@ -32,6 +32,7 @@ from .cards import check_cards, text_cards
 from .calendar import check_calendar, text_calendar
 from .calendar_add import check_calendar_add, text_calendar_add
 from .callout import check_callout, text_callout
+from .video import check_video, text_video
 from .upnext import check_upnext, text_upnext
 from .weather import check_weather, text_weather
 from .chart import check_chart, text_chart
@@ -86,6 +87,7 @@ TYPES = {
     "story": (check_story, text_story),
     "motion": (check_motion, text_motion),
     "drawing": (check_drawing, text_drawing),
+    "video": (check_video, text_video),
     "notes": (check_notes, text_notes),
     "actions": (check_actions, text_actions),
     "tiles": (check_tiles, text_tiles),

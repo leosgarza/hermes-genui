@@ -78,7 +78,7 @@ export function layoutOf(slide: StorySlide, index: number, count: number): Layou
 }
 
 /** What reads best tall, with the words beside it. A table, a timeline or a row of tiles wants the slide's width. */
-const BESIDE_THE_WORDS = new Set(["chart", "motion", "drawing", "images", "heatmap", "layers", "flip", "calculator"]);
+const BESIDE_THE_WORDS = new Set(["chart", "motion", "drawing", "video", "images", "heatmap", "layers", "flip", "calculator"]);
 
 /** Whether a slide's words stand beside what it shows (true) or above it (false).
  *    one chart → true;  a table → false;  a chart and tiles → false;  a photo → true;  a flow of stops → false

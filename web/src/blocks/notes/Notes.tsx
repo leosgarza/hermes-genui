@@ -23,6 +23,7 @@ import { LookPicker } from "./LookPicker";
 import { familyOf, halvesOf, LEAD_MAX, lookOf, piecesOf, titleSize, type Look } from "./looks";
 import { Prose } from "./Prose";
 import type { Block } from "../../registry";
+import { BookPage } from "../video/place";
 import type { NotesBlock, NotesSection } from "./read";
 import { pageSizeOf, startTurn, type Turn } from "./turn";
 
@@ -71,7 +72,7 @@ function columnsOfChapters(book: HTMLElement): number[] {
  *    a swipe that starts on a film's slider → true (the slider moves)
  *    a swipe that starts on a paragraph, or on a table that fits → false (the page turns) */
 function movesSideways(from: Element | null, book: HTMLElement): boolean {
-  if (from?.closest("input, select, textarea")) return true;
+  if (from?.closest("input, select, textarea, video")) return true;
   let el = from;
   while (el && el !== book) {
     const scrolls = /(auto|scroll)/.test(getComputedStyle(el).overflowX);
@@ -139,6 +140,9 @@ export function Notes({ title, intro, by, cover, look: written, sections, draw, 
   function restOn(page: number) {
     now.current.shown = page;
     setAt(page);
+    // A video playing on the page left stops (BookPage); its Stop button had the keys, and the book takes them.
+    const playing = document.activeElement?.closest('.hb-video[data-playing="true"]');
+    if (playing && book.current?.contains(playing)) book.current.focus({ preventScroll: true });
     if (wanted.current === null) onPage?.(page);
   }
 
@@ -465,7 +469,9 @@ export function Notes({ title, intro, by, cover, look: written, sections, draw, 
               ))}
             </ol>
           </header>
-          {sections.map((section, i) => <Section key={i} section={section} number={i + 1} draw={draw} />)}
+          <BookPage.Provider value={shown}>
+            {sections.map((section, i) => <Section key={i} section={section} number={i + 1} draw={draw} />)}
+          </BookPage.Provider>
         </div>
         {/* Room for every page: the flowing text alone does not stretch the book to the end of its last one. */}
         <div className="hb-notes-room" style={{ width: `${pages * 100}%` }} aria-hidden="true" />

@@ -199,6 +199,24 @@ describe("Notes", () => {
     expect(countOf(container)).toBe("2 of 3");
   });
 
+  it("never copies a playing video onto the turning page, and stops it once the page is turned", () => {
+    vi.useFakeTimers();
+    layOut(false);
+    const { container } = draw({ ...notes, sections: [
+      { ...notes.sections[0], children: [{ type: "video", url: "https://x.example/tide.mp4" }] }, notes.sections[1]] });
+    fireEvent.click(container.querySelector(".hb-video-cover")!);
+    expect(container.querySelectorAll("video").length).toBe(1);
+    fireEvent.keyDown(bookOf(container), { key: "ArrowRight" });
+    // The copy shows the video's cover; the one player is the book's own.
+    expect(container.querySelector(".hb-notes-leaf .hb-video-cover")).not.toBeNull();
+    expect(container.querySelectorAll("video").length).toBe(1);
+    expect(container.querySelector(".hb-notes-leaves video")).toBeNull();
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(container.querySelector("video")).toBeNull();
+    // Stop had the keys. The book has them now, not a play button on the page that was left.
+    expect(document.activeElement).toBe(bookOf(container));
+  });
+
   it("turns two pages for two quick presses, and leaves no leaf behind", () => {
     vi.useFakeTimers();
     layOut(false);

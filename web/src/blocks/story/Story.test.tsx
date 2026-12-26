@@ -413,6 +413,30 @@ describe("Story, presented full screen: with other things on the page", () => {
     expect(full.querySelector(".hb-story-showing")?.getAttribute("data-at")).toBe("1");
   });
 
+  it("moves on Page Down when the page used the key first, as Hermes does to scroll the chat", () => {
+    const { container } = draw();
+    fireEvent.click(screen.getByRole("button", { name: "Present" }));
+    const full = screenOf(container)!;
+    const at = () => full.querySelector(".hb-story-showing")?.getAttribute("data-at");
+    // Hermes listens on the window, before anything on the page.
+    const scrollsTheChat = (event: KeyboardEvent) => event.preventDefault();
+    window.addEventListener("keydown", scrollsTheChat, true);
+    try {
+      fireEvent.keyDown(full, { key: "PageDown" });
+      expect(at()).toBe("1");
+      fireEvent.keyDown(full, { key: "PageUp" });
+      expect(at()).toBe("0");
+      // With Control it is Hermes' next chat, and any other key it used is its own.
+      fireEvent.keyDown(full, { key: "PageDown", ctrlKey: true });
+      fireEvent.keyDown(full, { key: "ArrowRight" });
+      expect(at()).toBe("0");
+    } finally {
+      window.removeEventListener("keydown", scrollsTheChat, true);
+    }
+    // Hermes' mark for what covers its window keeps a space and letters out of the message box behind.
+    expect(full.matches("[data-overlay-surface]")).toBe(true);
+  });
+
   it("draws the card's slides afresh when the full screen is left, so their blocks show what was done there", () => {
     const { container } = draw();
     const before = slides(container)[0];
