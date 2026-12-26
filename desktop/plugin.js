@@ -2791,7 +2791,7 @@ var askAbout = (datum, chartTitle, names = [], total = names.length) => {
   return `Tell me more about ${datum}${chartTitle ? ` in "${chartTitle}"` : ""}${total ? ` (${total}): ${summary}` : ""}`;
 };
 function recordNames(blocks) {
-  const find = (items) => {
+  const find2 = (items) => {
     for (const block of items) {
       if (block.type === "table") {
         const table = block;
@@ -2806,13 +2806,13 @@ function recordNames(blocks) {
         return { names, total: names.length };
       }
       if (["row", "section", "grid", "columns"].includes(block.type)) {
-        const nested = find(block.children ?? []);
+        const nested = find2(block.children ?? []);
         if (nested) return nested;
       }
     }
     return void 0;
   };
-  return find(blocks) ?? { names: [], total: 0 };
+  return find2(blocks) ?? { names: [], total: 0 };
 }
 function PointDetail({ detail, onClose }) {
   const live = useContext9(PointInfo);
@@ -7155,7 +7155,8 @@ function kpiValue(k, { full = false } = {}) {
   if (short2 && k.unit && CURRENCY.test(k.unit)) return fmt(k.value, k.unit);
   const money = formatAmount(k.value, k.unit);
   if (money !== null) return money;
-  const plain2 = short2 ? fmt(k.value) : formatNumber(k.value, { digits: Math.abs(k.value) >= 1e3 ? 0 : 1 });
+  const size = Math.abs(k.value);
+  const plain2 = short2 ? fmt(k.value) : formatNumber(k.value, { digits: size >= 1e3 ? 0 : size >= 10 ? 1 : 2 });
   const attached = k.unit === "%" || k.unit?.startsWith("/");
   return attached ? `${plain2}${k.unit}` : k.unit ? `${plain2} ${k.unit}` : plain2;
 }
@@ -8112,18 +8113,18 @@ function evaluateComputed(definitions, base) {
   const values = {};
   const errors = {};
   const visiting = /* @__PURE__ */ new Set();
-  const find = (name) => {
+  const find2 = (name) => {
     if (!Object.hasOwn(definitions, name)) return void 0;
     if (Object.hasOwn(values, name)) return { value: values[name], error: errors[name] };
     if (visiting.has(name)) return fail(UNKNOWN_REFERENCE);
     visiting.add(name);
-    const result = evaluate2(definitions[name], { ...base, computed: values }, find);
+    const result = evaluate2(definitions[name], { ...base, computed: values }, find2);
     visiting.delete(name);
     values[name] = result.value;
     errors[name] = result.error;
     return result;
   };
-  for (const name of Object.keys(definitions)) find(name);
+  for (const name of Object.keys(definitions)) find2(name);
   return { values, errors };
 }
 
@@ -14397,6 +14398,39 @@ function picturesOf(video, poster) {
   return [];
 }
 
+// src/blocks/video/keys.ts
+function keepKeys(frame, takeBack) {
+  let tabbed = false;
+  let timer;
+  const pressed = (event) => {
+    tabbed = event.key === "Tab";
+  };
+  const pointed = () => {
+    tabbed = false;
+  };
+  const left = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (document.activeElement === frame && !tabbed && document.fullscreenElement !== frame) takeBack();
+    });
+  };
+  const filled = () => {
+    if (document.fullscreenElement === frame) frame.focus();
+    else left();
+  };
+  window.addEventListener("keydown", pressed, true);
+  window.addEventListener("pointermove", pointed, true);
+  window.addEventListener("blur", left);
+  document.addEventListener("fullscreenchange", filled);
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener("keydown", pressed, true);
+    window.removeEventListener("pointermove", pointed, true);
+    window.removeEventListener("blur", left);
+    document.removeEventListener("fullscreenchange", filled);
+  };
+}
+
 // src/blocks/video/listen.ts
 var QUIET_MS = 1e4;
 var ASK_EVERY_MS = 500;
@@ -14464,6 +14498,9 @@ function Video({ video, title, caption: caption2, name, by, poster, ratio, start
     else if (hadFocus.current) opener.current?.focus({ preventScroll: true });
     hadFocus.current = false;
   }, [player, failed]);
+  useEffect13(() => {
+    if (player && frame.current?.closest(".hb-story-show")) return keepKeys(frame.current, () => stop.current?.focus({ preventScroll: true }));
+  }, [player]);
   useEffect13(() => {
     setQuiet(false);
     if (player && ways === "here" && frame.current) return listenFor(frame.current, setQuiet);
@@ -20454,7 +20491,7 @@ var tokens_default = `/* Hermes GenUI: every class starts with hb- so nothing le
 `;
 
 // src/styles/shared.css
-var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n/* :is(.hb-blocks, .hb-tag) p.x outranks the Desktop rule font-size: inherit on every p, li, blockquote and pre\n   in a reply (0,2,0), so a block keeps its own paragraph size there; .x alone still draws it anywhere else. */\n.hb-block-failed, :is(.hb-blocks, .hb-tag) p.hb-block-failed {\n  margin: 0;\n  font-size: calc(12 * var(--hb-px, 1px));\n  line-height: calc(18 * var(--hb-px, 1px));\n  color: var(--hb-muted);\n}\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  padding: 14px 16px;\n}\n.hb-card-title {\n  font-size: calc(16 * var(--hb-px, 1px));\n  line-height: calc(22 * var(--hb-px, 1px));\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: calc(12 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
+var shared_default = "/* Pieces several blocks share: cards, chips, pill buttons and the motion they use. */\n/* A block that threw while drawing: a quiet one-line note in its place (core/Blocks.tsx). */\n/* :is(.hb-blocks, .hb-tag) p.x outranks the Desktop rule font-size: inherit on every p, li, blockquote and pre\n   in a reply (0,2,0), so a block keeps its own paragraph size there; .x alone still draws it anywhere else. */\n.hb-block-failed, :is(.hb-blocks, .hb-tag) p.hb-block-failed {\n  margin: 0;\n  font-size: calc(12 * var(--hb-px, 1px));\n  line-height: calc(18 * var(--hb-px, 1px));\n  color: var(--hb-muted);\n}\n/* What Hermes Desktop gives the lists, quotes, headings, table heads and links of a reply (a margin, a line at the side,\n   another weight), set back to what a browser gives them. :where() weighs nothing, so every rule of a block goes first;\n   over the host's own rules it is styles/aboveHost.ts that puts it. */\n:where(.hb-blocks, .hb-tag) :where(li) { margin-block: 0; padding-inline-start: 0; }\n:where(.hb-blocks, .hb-tag) :where(blockquote) { padding-inline-start: 0; border-inline-start: 0; }\n:where(.hb-blocks, .hb-tag) :where(h1, h2, h3, h4) { line-height: inherit; color: inherit; }\n:where(.hb-blocks, .hb-tag) :where(th) { font-weight: bold; color: inherit; }\n:where(.hb-blocks, .hb-tag) :where(a) { text-underline-offset: auto; }\n/* Cards */\n.hb-card {\n  background: var(--hb-card);\n  border: 1px solid var(--hb-line);\n  border-radius: 16px;\n  padding: 14px 16px;\n}\n.hb-card-title {\n  font-size: calc(16 * var(--hb-px, 1px));\n  line-height: calc(22 * var(--hb-px, 1px));\n  font-weight: 700;\n  letter-spacing: -0.01em;\n}\n/* Chips */\n.hb-chip {\n  display: inline-flex;\n  align-items: center;\n  align-self: flex-start;\n  gap: 4px;\n  padding: 2px 9px;\n  border-radius: 999px;\n  font-size: calc(12 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n  white-space: nowrap;\n}\n.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }\n.hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }\n.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }\n.hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }\n/* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */\n.hb-pill {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n  min-height: 36px;\n  max-width: 100%;\n  padding: 7px 14px;\n  border: 0;\n  border-radius: 999px;\n  background: var(--hb-accent-soft);\n  color: var(--hb-accent-ink);\n  font: inherit;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  line-height: calc(18 * var(--hb-px, 1px));\n  text-align: left;\n  text-decoration: none;\n  cursor: pointer;\n  transition: background 0.15s ease, transform 0.1s var(--hb-ease-out);\n}\n.hb-pill svg { flex: none; }\n.hb-pill:hover { background: color-mix(in srgb, var(--hb-accent) 22%, transparent); }\n.hb-pill:active { transform: scale(0.97); }\n.hb-pill:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-pill-solid { background: var(--hb-accent); color: var(--hb-on-accent); }\n.hb-pill-solid:hover { background: color-mix(in srgb, var(--hb-accent) 86%, #000); }\n.hb-pill:disabled { opacity: 0.45; cursor: default; transform: none; }\n.hb-pill-solid:disabled:hover { background: var(--hb-accent); }\n/* Motion: a panel appearing (section, tabs, photo overlay) and a bar growing (bar, progress). */\n.hb-appear { animation: hb-appear 0.22s var(--hb-ease-out); }\n@keyframes hb-appear { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }\n@keyframes hb-grow { from { transform: scaleX(0); } }\n@media (prefers-reduced-motion: reduce) {\n  .hb-pill { transition: none; }\n  .hb-appear { animation: none; }\n}\n";
 
 // src/host/blockTag.css
 var blockTag_default = `/* The block tag's own states */
@@ -24897,6 +24934,80 @@ body:has(.hb-pr-sheet) .portal-composer-edge { visibility: hidden; }
   box-sizing: border-box; border: 1.5px solid var(--sk2); border-radius: 2px; }
 `;
 
+// src/styles/aboveHost.ts
+var WEIGHT = ":not(#hb-host)";
+var HOLDS_RULES = /^@(media|supports|container|layer)\b/;
+function aboveHost(css) {
+  return rules(withoutComments(css));
+}
+function rules(css) {
+  let out = "";
+  let from = 0;
+  while (from < css.length) {
+    const open = find(css, from, "{;");
+    if (open === -1) return out + css.slice(from);
+    const before = css.slice(from, open).trim();
+    if (css[open] === ";") {
+      out += `${before};`;
+      from = open + 1;
+      continue;
+    }
+    const close = endOfBlock(css, open);
+    const inside2 = css.slice(open + 1, close);
+    if (HOLDS_RULES.test(before)) out += `${before}{${rules(inside2)}}
+`;
+    else if (before.startsWith("@")) out += `${before}{${inside2}}
+`;
+    else out += `${selectors(before).map(weigh).join(",")}{${inside2}}
+`;
+    from = close + 1;
+  }
+  return out;
+}
+function weigh(selector) {
+  const name = /^(\*|[a-z][\w-]*)?/i.exec(selector)[0];
+  return name + WEIGHT + selector.slice(name.length);
+}
+function selectors(list) {
+  const found = [];
+  let from = 0;
+  for (let comma = find(list, 0, ","); comma !== -1; comma = find(list, from, ",")) {
+    found.push(list.slice(from, comma).trim());
+    from = comma + 1;
+  }
+  return [...found, list.slice(from).trim()];
+}
+function find(css, from, marks) {
+  let depth = 0;
+  for (let i = from; i < css.length; i += 1) {
+    const c = css[i];
+    if (c === "\\") i += 1;
+    else if (c === '"' || c === "'") i = endOfQuote(css, i);
+    else if (depth === 0 && marks.includes(c)) return i;
+    else if (c === "(" || c === "[") depth += 1;
+    else if (c === ")" || c === "]") depth -= 1;
+  }
+  return -1;
+}
+function endOfBlock(css, open) {
+  let depth = 0;
+  for (let i = find(css, open, "{}"); i !== -1; i = find(css, i + 1, "{}")) {
+    depth += css[i] === "{" ? 1 : -1;
+    if (depth === 0) return i;
+  }
+  return css.length;
+}
+function endOfQuote(css, open) {
+  for (let i = open + 1; i < css.length; i += 1) {
+    if (css[i] === "\\") i += 1;
+    else if (css[i] === css[open]) return i;
+  }
+  return css.length;
+}
+function withoutComments(css) {
+  return css.replace(/("(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*')|\/\*[^]*?\*\//g, (_, quoted) => quoted ?? " ");
+}
+
 // src/styles/index.ts
 var STYLE_PARTS = [
   tokens_default,
@@ -24951,6 +25062,9 @@ var STYLE_PARTS = [
   prompts_default
 ];
 var styles_default = STYLE_PARTS.join("\n");
+function stylesInHermes() {
+  return STYLE_PARTS.map((part2) => part2 === prompts_default ? part2 : aboveHost(part2)).join("\n");
+}
 
 // src/plugin.tsx
 var ID4 = "hermes-genui";
@@ -24962,7 +25076,7 @@ function injectStyles() {
     el.id = STYLE_ID;
     document.head.appendChild(el);
   }
-  el.textContent = styles_default;
+  el.textContent = stylesInHermes();
 }
 var LINKS_KEY = "__hermesGenuiLinks";
 function openLinksOutside(ctx) {

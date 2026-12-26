@@ -8,6 +8,7 @@ import { useContext, useEffect, useRef, useState, type CSSProperties } from "rea
 import { RenderCapabilities, useRemoteImages } from "../../core/renderCapabilities";
 import { SlideOn } from "../story/onSlide";
 import { picturesOf, playerAt, SITE_NAMES, type VideoLink } from "./link";
+import { keepKeys } from "./keys";
 import { listenFor } from "./listen";
 import { BookPage, VideoStarts } from "./place";
 import type { VideoBlock } from "./read";
@@ -74,6 +75,12 @@ export function Video({ video, title, caption, name, by, poster, ratio, start }:
     else if (hadFocus.current) opener.current?.focus({ preventScroll: true });
     hadFocus.current = false;
   }, [player, failed]);
+
+  // While presenting, a click in the site's player must not take the keys along: pressed in there, a clicker's Page Down
+  // never reaches the slides. A player that has the whole screen keeps them, and so does one reached with Tab.
+  useEffect(() => {
+    if (player && frame.current?.closest(".hb-story-show")) return keepKeys(frame.current, () => stop.current?.focus({ preventScroll: true }));
+  }, [player]);
 
   // (The small page of Hermes Desktop passes nothing on from the player in it, so there nothing is heard.)
   useEffect(() => {
