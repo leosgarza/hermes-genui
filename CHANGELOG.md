@@ -4,6 +4,12 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+### Control charts
+
+- **A control chart's lower limit no longer drops below zero** when every reading is a count or minutes (zero or more): it stops at 0,
+  and the axis stops there too. A reading below zero keeps the calculated limit, and the upper limit is unchanged. The text
+  line in chat names the same outside points as the drawing.
+
 ### Boards in phone apps
 
 - **The Hermes app and Conduit's phone app show boards in the chat** (#4). Each board comes as one self-contained page

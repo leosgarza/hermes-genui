@@ -176,14 +176,17 @@ export type ControlLayout = {
 /** The SPC chart: readings in time order, the centre line and the 3-sigma limits (written at the right edge), x labels
  *  along the bottom, and each reading beyond a limit marked. The limits are the usual ones for single readings, the
  *  mean +/- 2.66 x the average change from one reading to the next: a spike would widen limits taken from the spread of
- *  all the readings, and with 10 or fewer it could never pass them. _control_line in blocks/chart.py says the same. */
+ *  all the readings, and with 10 or fewer it could never pass them. _control_line in blocks/chart.py says the same.
+ *  Counts and minutes cannot be negative: when every reading is >= 0 the lower limit floors at 0, so the axis never
+ *  draws a meaningless negative band; a negative reading keeps the calculated limit. */
 export function controlLayout(spec: ChartSpec, W: number): ControlLayout {
   const data = spec.series[0]?.data ?? [];
   const values = numbers(data);
   const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
   const changes = values.slice(1).map((v, i) => Math.abs(v - values[i]));
   const reach = changes.length ? (2.66 * changes.reduce((a, b) => a + b, 0)) / changes.length : 0;
-  const ucl = mean + reach, lcl = mean - reach;
+  const ucl = mean + reach, rawLcl = mean - reach;
+  const lcl = values.length > 0 && values.every((v) => v >= 0) && rawLcl < 0 ? 0 : rawLcl;
   const unit = unitOf(spec);
   const ticks = niceTicks(Math.min(lcl, ...values), Math.max(ucl, ...values), 4);
   const lo = ticks[0], hi = ticks[ticks.length - 1];

@@ -90,11 +90,33 @@ describe("control", () => {
   });
   const of = (data: (number | null)[]) =>
     controlLayout(spec({ kind: "control", x: data.map((_, i) => `W${i + 1}`), series: [{ data }] }), 560);
-  it("marks a spike among a few readings (#148)", () => {
+  it("marks a spike among a few readings (#148), floored at zero like the drawing", () => {
     const few = of([20, 21, 19, 20, 22, 20, 21, 90]);
     expect(few.points.filter((p) => p.out).map((p) => p.i)).toEqual([7]);
     expect(few.ucl).toBeCloseTo(58.8, 1);                 // mean 29.125 + 2.66 x the average change, 78 / 7
-    expect(few.lcl).toBeCloseTo(-0.5, 1);
+    expect(few.lcl).toBe(0);                              // the raw limit is -0.5; readings that cannot be negative floor it
+  });
+  it("floors the lower limit at zero when no reading is negative, and keeps it when one is", () => {
+    const floored = of([20, 21, 19, 20, 22, 20, 21, 90]);
+    expect(floored.lcl).toBe(0);
+    expect(floored.limitLabels.map((l) => l.text)).toContain("LCL 0");
+    const withNegative = of([-20, 21, 19, 20, 22, 20, 21, 90]);
+    expect(withNegative.lcl).toBeLessThan(0);
+    const alreadyPositive = of([100, 101, 99, 100, 100]);
+    expect(alreadyPositive.lcl).toBeGreaterThan(0);
+  });
+  it("leaves the axis alone for every edge shape: all-zero, one reading, unknown readings", () => {
+    const zeros = of([0, 0, 0]);
+    expect(zeros.lcl).toBe(0);
+    expect(zeros.outside).toBe(0);
+    expect(zeros.limitLabels.map((l) => l.text)).toContain("LCL 0");
+    const one = of([5]);
+    expect(one.lcl).toBe(5);
+    expect(one.outside).toBe(0);
+    const gaps = of([20, 21, null, 19]);
+    expect(gaps.points.map((p) => p.i)).toEqual([0, 1, 3]);
+    expect(gaps.outside).toBe(0);
+    expect(gaps.lcl).toBeGreaterThanOrEqual(0);           // non-negative readings never draw below zero
   });
   it("measures the change across a gap", () => {
     const gaps = of([20, 21, null, 19, 20, 22, null, 20, 21, 90]);

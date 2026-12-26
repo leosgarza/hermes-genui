@@ -125,6 +125,68 @@ def test_a_control_text_agrees_with_the_drawing_on_the_limit_itself():
     assert "n 5, within the limits" in text
 
 
+def test_a_control_line_names_the_same_points_when_the_raw_lower_limit_is_below_zero():
+    # The drawing floors the lower limit at 0 when every reading is >= 0 (counts and minutes cannot be
+    # negative) and keeps the calculated limit when a reading is negative. The text only names points
+    # outside the limits, and for non-negative readings that set is the same either way, so the text
+    # needs no floor to agree with the drawing; pin both halves of that agreement here.
+    _control_line = chart_mod._control_line
+
+    def line(data):
+        block = chart("control", title="T", x=[chr(97 + i) for i in range(len(data))], series=[{"data": data}])
+        return _control_line(block, block["series"][0])
+
+    # Non-negative, with a raw lower limit below zero: the spike still reads the same.
+    assert "n 8, 1 outside the limits (h)" in line([20, 21, 19, 20, 22, 20, 21, 90])
+    # A negative reading keeps the calculated limit: the low reading is named.
+    low = line([-30, 20, 21, 19, 20, 22, 20, 21])
+    assert "outside the limits (a)" in low
+
+
+def test_the_control_text_and_the_drawing_name_the_same_outside_points():
+    # The text version never draws, so it keeps the raw limit; the drawing floors it at 0 for
+    # non-negative readings. A reading of 0 or more is never under a limit of 0 or lower, so the floor
+    # changes no point and the two name the same ones; pin that for the shapes a board can carry.
+    _control_line = chart_mod._control_line
+
+    def line(data):
+        block = chart("control", title="T", x=[chr(97 + i) for i in range(len(data))], series=[{"data": data}])
+        return _control_line(block, block["series"][0])
+
+    def outside(data):
+        vals = [v for v in data if v is not None]
+        mean = sum(vals) / len(vals) if vals else 0
+        changes = [abs(b - a) for a, b in zip(vals, vals[1:])]
+        reach = 2.66 * sum(changes) / len(changes) if changes else 0
+        raw_lcl = mean - reach
+        lcl = 0 if vals and all(v >= 0 for v in vals) and raw_lcl < 0 else raw_lcl
+        return [
+            chr(97 + i)
+            for i, v in enumerate(data)
+            if v is not None and reach > 0 and (v > mean + reach or v < lcl)
+        ]
+
+    for data in (
+        [20, 21, 19, 20, 22, 20, 21, 90],   # non-negative, raw lower limit below zero
+        [100, 101, 99, 100, 100],          # limit already above zero
+        [-20, 21, 19, 20, 22, 20, 21, 90],  # a negative reading keeps the calculated limit
+        [-30, 20, 21, 19, 20, 22, 20, 21],  # a low negative reading is itself outside
+        [0, 0, 0],                          # all zero
+        [0.1, 0.1, 0.1],                    # all the same
+        [5],                                # one reading
+        [20, 21, None, 19, 20, None, 90],   # unknown readings among known ones
+    ):
+        text_out = outside(data)
+        text_line = line(data)
+        if text_out:
+            assert f"{len(text_out)} outside the limits ({text_out[0]})" in text_line, data
+        else:
+            assert "within the limits" in text_line, data
+    # Empty and all-unknown sets draw and say nothing rather than break.
+    assert line([]) == ""
+    assert line([None, None]) == ""
+
+
 def test_a_bubble_takes_two_series_names_and_a_non_numeric_x():
     good = chart(
         "bubble",

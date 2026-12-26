@@ -3390,7 +3390,8 @@ function controlLayout(spec, W) {
   const mean = values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0;
   const changes = values.slice(1).map((v, i) => Math.abs(v - values[i]));
   const reach = changes.length ? 2.66 * changes.reduce((a, b) => a + b, 0) / changes.length : 0;
-  const ucl = mean + reach, lcl = mean - reach;
+  const ucl = mean + reach, rawLcl = mean - reach;
+  const lcl = values.length > 0 && values.every((v) => v >= 0) && rawLcl < 0 ? 0 : rawLcl;
   const unit = unitOf2(spec);
   const ticks = niceTicks(Math.min(lcl, ...values), Math.max(ucl, ...values), 4);
   const lo = ticks[0], hi = ticks[ticks.length - 1];
