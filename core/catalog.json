@@ -688,7 +688,7 @@
    "kind": "notes",
    "for": "Study notes, or a story, set as a book, newspaper or magazine: an opening, chapters of prose, rules to remember, figures.",
    "use_when": "Asked for notes or a study guide, or to teach like a book. Not for a quick answer.",
-   "fields": "title ≤80. by, cover (optional): a line under the title, ONE image or drawing. look: only if asked: newspaper, cloth, magazine, plain. intro ≤4 sentences. sections 2-8: [{title ≤70, text: 1-3 paragraphs (blank line between); **bold** a term where defined. rule: one sentence to remember, on most. children: 1-3 blocks that SHOW its point, in most}]. Ranking over time: motion race; several measures: motion bubbles; trend: chart, motion lines; key numbers: kpis; dates: timeline; how it works: drawing, flow, a found video. One motion a section. Real numbers only; with none, a drawing.",
+   "fields": "title ≤80. by, cover (optional): a byline, ONE image or drawing. look: only if asked: newspaper, magazine, plain, cloth, cloth-green/-blue/-plum. intro ≤4 sentences. sections 2-8: [{title ≤70, text: 1-3 paragraphs (blank line between); **bold** a term where defined. rule: one sentence to remember, on most. children: 1-3 blocks that SHOW its point, in most}]. Ranking over time: motion race; several measures: motion bubbles; trend: chart, motion lines; key numbers: kpis; dates: timeline; how it works: drawing, flow, a found video. One motion a section. Real numbers only; else a drawing.",
    "example": {
     "type": "notes",
     "title": "How compound interest works",

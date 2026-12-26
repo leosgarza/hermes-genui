@@ -29,6 +29,15 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 ### Figures
 
 - A figure under 10 keeps a second decimal (1.03, not 1), so figures that differ look different.
+- Three or four headline numbers stand in complete rows, so none is left alone on a line
+  ([#156](https://github.com/sagarmainkar/hermes-genui/pull/156), by Nikolay Bobrovskiy). In a book, four stand two and two.
+- The ⓘ of the last item in a board's first row stands left of the Expand and Export buttons, not under them.
+
+### Books and slides on a small page
+
+- In a book, a timeline longer than a page runs on to the next page; it used to scroll inside one.
+- On a phone's slide, flash cards stand two to a row.
+- Asked for a green, blue or plum cloth book, the model now knows those covers.
 
 ### Presentations
 

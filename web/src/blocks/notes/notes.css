@@ -313,6 +313,14 @@
   /* A sideways swipe that starts on a figure turns the page, as one on the text does. */
   touch-action: pan-y;
 }
+/* A timeline longer than a page runs on to the next one, a stop at a time, as the text does. (Blocks, because a column
+   does not part a flex box in every browser.) */
+.hb-notes-figure[data-kind="timeline"] { max-height: none; overflow: visible; }
+.hb-notes-figure :is(.hb-timeline, .hb-timeline-group) { display: block; }
+.hb-notes-figure .hb-timeline > * + * { margin-top: 14px; }
+/* A day's name stays with its first stop. */
+.hb-notes-figure .hb-timeline-group > .hb-chip { display: flex; width: fit-content; break-after: avoid; }
+.hb-notes-figure .hb-stop { break-inside: avoid; }
 /* A plate: a figure to look at for a while (a picture, a film of numbers), on a page of its own after its chapter's text, in the middle of the page and
    shown whole. */
 .hb-notes-plate {
@@ -350,6 +358,8 @@
 .hb-notes-figure .hb-table :is(td, th) { min-width: 0; padding-inline: 8px; font-size: calc(12.5 * var(--hb-px, 1px)); line-height: 1.35; white-space: normal; overflow-wrap: break-word; }
 .hb-notes-figure .hb-table td.hb-num { white-space: nowrap; }
 .hb-notes-figure .hb-table th button { height: auto; min-height: 30px; padding: 5px 0; line-height: 1.25; letter-spacing: 0; text-align: left; white-space: normal; }
+/* Four headline numbers stand two and two, so none is left alone on a line. */
+.hb-notes-figure .hb-kpis:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hb-notes-figure .hb-flip-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
 .hb-notes-figure .hb-flip-inner { min-height: 104px; }
 .hb-notes-figure .hb-flip-face { padding: 9px 11px; gap: 4px; }

@@ -443,7 +443,8 @@
   color: var(--hb-ink);
 }
 /* Two headline numbers stand side by side on a phone's page too. */
-.hb-notes[data-paper] .hb-notes-figure .hb-kpis { grid-template-columns: repeat(auto-fit, minmax(calc(120 * var(--hb-px, 1px)), 1fr)); gap: 0 calc(16 * var(--hb-px, 1px)); }
+.hb-notes[data-paper] .hb-notes-figure .hb-kpis:not(:has(> :nth-child(4):last-child)) { grid-template-columns: repeat(auto-fit, minmax(calc(120 * var(--hb-px, 1px)), 1fr)); }
+.hb-notes[data-paper] .hb-notes-figure .hb-kpis { gap: 0 calc(16 * var(--hb-px, 1px)); }
 /* The names above a film reach 6px past its card; a page has no card to reach into. */
 .hb-notes[data-paper] .hb-notes-figure .hb-motion-legend { margin-inline: 0; }
 .hb-notes[data-paper] .hb-notes-figure:not([data-kind="image"]) { border-top: 1px solid var(--hb-line-strong); border-bottom: 1px solid var(--hb-line-strong); }

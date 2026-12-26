@@ -29,6 +29,9 @@
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease;
 }
+/* --hb-info-shift: the item at the end of a board's first row moves its mark left of the board's own buttons. The host
+   measures it and says how far (host/ExportChrome.tsx MARK_HOLDERS); each block adds it to the mark's own place, so what
+   stands beside the mark makes room. */
 .hb-info-mark::after { content: ""; position: absolute; inset: -9px; border-radius: 999px; }
 .hb-info-mark:hover { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }
 .hb-info-mark:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }
