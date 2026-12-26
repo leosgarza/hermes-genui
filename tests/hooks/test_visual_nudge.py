@@ -1,5 +1,4 @@
 import importlib
-from pathlib import Path
 
 import pytest
 
@@ -242,10 +241,3 @@ def test_the_phone_reminder_states_the_two_rules():
     for gone in ("say each fact once", "no closing recap", "text only, with no picture",
                  "only for a trend", "shape only", "phone-picture-recipe", "recipes/"):
         assert gone not in reminder, gone
-
-
-def test_the_recipe_says_decision_first_each_fact_once_and_a_picture_only_for_a_trend():
-    recipe = (Path(nudge.__file__ or "").resolve().parent.parent / "recipes" / "phone-picture-recipe.md") \
-        .read_text(encoding="utf-8")
-    for rule in ("Decision first", "Say each fact once", "only for a trend", "shape only"):
-        assert rule in recipe, rule
