@@ -446,6 +446,7 @@ not a claim that Conduit or other dashboard apps already support it.
 - The page embeds the renderer, styles and data; no runtime Node installation or CDN is needed.
   Local controls work without a host bridge. Photos are hidden by default. A compatible host can explicitly
   request `?images=1` to permit HTTPS image loads only (other or repeated `images` values return 400).
+  A `drawing` is part of the page itself (a `data:` image), so it always shows and loads nothing.
   The page still disallows direct navigation, downloads and other external resources.
   A compatible host may enable chat and saved-state operations through narrowly scoped `window.hermes` methods.
   Confirmed sends and drafts are reported as such; uncertain delivery is not automatically retried.

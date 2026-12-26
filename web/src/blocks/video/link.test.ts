@@ -37,7 +37,7 @@ describe("the player's address", () => {
   const youtube = videoAt(page) as VideoLink;
   it("is YouTube's own, for a page with a web address", () => {
     expect(playerAt(youtube, 30, { origin: "https://chat.example" })).toBe(
-      `https://www.youtube-nocookie.com/embed/${ID}?rel=0&start=30&autoplay=1&playsinline=1&origin=https%3A%2F%2Fchat.example`);
+      `https://www.youtube-nocookie.com/embed/${ID}?rel=0&start=30&autoplay=1&playsinline=1&enablejsapi=1&origin=https%3A%2F%2Fchat.example`);
   });
   it("is the app's small page for it in Hermes Desktop", () => {
     expect(playerAt(youtube, 30, { host: "http://127.0.0.1:5123" })).toBe(`http://127.0.0.1:5123/youtube/${ID}?rel=0&start=30`);

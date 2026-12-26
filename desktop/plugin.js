@@ -14387,6 +14387,7 @@ function playerAt(video, start, at2) {
   if (at2.host) return `${at2.host}/youtube/${video.id}?${asked2}`;
   asked2.set("autoplay", "1");
   asked2.set("playsinline", "1");
+  asked2.set("enablejsapi", "1");
   if (at2.origin) asked2.set("origin", at2.origin);
   return `https://www.youtube-nocookie.com/embed/${video.id}?${asked2}`;
 }
@@ -14394,6 +14395,27 @@ function picturesOf(video, poster) {
   if (video.site === "youtube") return ["maxresdefault", "hqdefault"].map((size) => `https://i.ytimg.com/vi/${video.id}/${size}.jpg`);
   if (video.site === "vimeo" && poster) return [poster];
   return [];
+}
+
+// src/blocks/video/listen.ts
+var QUIET_MS = 1e4;
+var ASK_EVERY_MS = 500;
+var ASK_YOUTUBE = JSON.stringify({ event: "listening", id: 1, channel: "widget" });
+function listenFor(frame, tell) {
+  const asking = setInterval(() => frame.contentWindow?.postMessage(ASK_YOUTUBE, "*"), ASK_EVERY_MS);
+  const waiting = setTimeout(() => tell(true), QUIET_MS);
+  function end() {
+    clearInterval(asking);
+    clearTimeout(waiting);
+    window.removeEventListener("message", hear);
+  }
+  function hear(event) {
+    if (event.source === null || event.source !== frame.contentWindow) return;
+    end();
+    tell(false);
+  }
+  window.addEventListener("message", hear);
+  return end;
 }
 
 // src/blocks/video/Video.tsx
@@ -14414,6 +14436,8 @@ function Video({ video, title, caption: caption2, name, by, poster, ratio, start
   const [player, setPlayer] = useState33(null);
   const [failed, setFailed] = useState33(false);
   const [ended, setEnded] = useState33(false);
+  const [quiet, setQuiet] = useState33(false);
+  const frame = useRef23(null);
   const stop = useRef23(null);
   const figure = useRef23(null);
   const opener = useRef23(null);
@@ -14440,6 +14464,10 @@ function Video({ video, title, caption: caption2, name, by, poster, ratio, start
     else if (hadFocus.current) opener.current?.focus({ preventScroll: true });
     hadFocus.current = false;
   }, [player, failed]);
+  useEffect13(() => {
+    setQuiet(false);
+    if (player && ways === "here" && frame.current) return listenFor(frame.current, setQuiet);
+  }, [player, ways]);
   function play2() {
     starts?.();
     setFailed(false);
@@ -14493,6 +14521,7 @@ function Video({ video, title, caption: caption2, name, by, poster, ratio, start
   }
   let from = by ? `${site} \xB7 ${by}` : site;
   if (video.site === "file") from = new URL(video.page).hostname;
+  else if (quiet) from = `Not loading? Open it on ${site}`;
   return /* @__PURE__ */ jsxs59("figure", { className: "hb-video", ref: figure, "data-playing": player !== null, "data-ended": player !== null && ended, style: { "--hb-video-ratio": ratio }, children: [
     title && /* @__PURE__ */ jsx68("div", { className: "hb-card-title", children: title }),
     /* @__PURE__ */ jsxs59("div", { className: "hb-video-stage", children: [
@@ -14515,6 +14544,7 @@ function Video({ video, title, caption: caption2, name, by, poster, ratio, start
         "iframe",
         {
           className: "hb-video-player",
+          ref: frame,
           src: player,
           title: said,
           allow: ALLOWED,

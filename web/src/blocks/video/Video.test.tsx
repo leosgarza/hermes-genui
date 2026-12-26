@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Blocks } from "../../core/Blocks";
 import { readBlocks, readBlocksNoted } from "../../core/readBlocks";
 import { RenderCapabilities } from "../../core/renderCapabilities";
@@ -108,6 +108,57 @@ describe("a video", () => {
     await act(async () => { fireEvent.click(play()); });
     expect(player()).toBeNull();
     expect(screen.getByRole("link", { name: "Watch The tide on YouTube" })).toBeTruthy();
+  });
+
+  describe("whose player may not load", () => {
+    const early = 9_000, late = 2_000;
+    const hint = () => screen.queryByRole("link", { name: /Not loading\? Open it on/ });
+    const say = (from: Window | null, data = "{}") => act(() => { window.dispatchEvent(new MessageEvent("message", { source: from, data })); });
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it.each([["YouTube", url], ["Vimeo", "https://vimeo.com/22439234"]])("leads to %s when the player says nothing", (site, address) => {
+      draw({ ...clip, url: address });
+      fireEvent.click(play());
+      wait(early);
+      expect(hint()).toBeNull();
+      wait(late);
+      expect(hint()?.textContent).toContain(site);
+      // The player stays: it may only be slow. Once it speaks, the line under it is as it was.
+      expect(player()).not.toBeNull();
+      say((player() as HTMLIFrameElement).contentWindow);
+      expect(hint()).toBeNull();
+      expect(screen.getByRole("link", { name: new RegExp(`${site} · TED-Ed`) })).toBeTruthy();
+    });
+
+    it("says nothing of a player that spoke, and does not take another frame's word for it", () => {
+      draw(clip);
+      fireEvent.click(play());
+      say(window);
+      wait(early + late);
+      expect(hint()).not.toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+      expect(hint()).toBeNull();
+      fireEvent.click(play());
+      say((player() as HTMLIFrameElement).contentWindow);
+      wait(early + late);
+      expect(hint()).toBeNull();
+    });
+
+    it("asks YouTube's player to speak", () => {
+      draw(clip);
+      fireEvent.click(play());
+      const frame = player() as HTMLIFrameElement;
+      expect(new URL(frame.src).searchParams.get("enablejsapi")).toBe("1");
+      const asked = vi.spyOn(frame.contentWindow!, "postMessage");
+      wait(early);
+      expect(asked).toHaveBeenCalledWith(expect.stringContaining('"listening"'), "*");
+      const times = asked.mock.calls.length;
+      say(frame.contentWindow);
+      wait(early);
+      expect(asked.mock.calls.length).toBe(times);
+    });
   });
 
   it("tries a new poster after an old one failed", () => {

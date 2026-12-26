@@ -109,7 +109,13 @@ def look_up(blocks: list, kept: frozenset = frozenset()) -> tuple[list, list[str
     asked = list(waiting)[:MOST_ASKED]
     if not asked:
         return blocks, [], []
-    with new_client() as client, ThreadPoolExecutor(max_workers=len(asked)) as pool:
+    try:
+        client = new_client()
+    except (httpx.InvalidURL, ValueError, ImportError):
+        # httpx reads the machine's proxy settings here and raises over one it can't use (NO_PROXY=[::1], a SOCKS proxy
+        # without its package). No site can be asked, which is the same as none answering.
+        return blocks, [], []
+    with client, ThreadPoolExecutor(max_workers=len(asked)) as pool:
         answers = list(pool.map(lambda one: ask(client, *one), asked))
     problems, said = [], []
     for one, answer in zip(asked, answers, strict=True):

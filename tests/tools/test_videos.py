@@ -15,6 +15,7 @@ video = importlib.import_module("hermes_genui.blocks.video")
 check = importlib.import_module("hermes_genui.core.check")
 store = importlib.import_module("hermes_genui.core.store")
 show = importlib.import_module("hermes_genui.tools.show_blocks")
+REAL_CLIENT = videos.new_client  # conftest.py puts one that reaches nothing in its place for every test
 
 REAL, MADE_UP, KEPT_HOME = "aqz-KE-bpKQ", "AAAAAAAAAAA", "BBBBBBBBBBB"
 BUNNY = {"title": "Big Buck\nBunny", "author_name": "Blender", "width": 200, "height": 113,
@@ -196,3 +197,19 @@ def test_show_blocks_tells_the_model_what_its_link_leads_to(sites, store_dir):
     tag = answer.splitlines()[-1]
     assert tag.startswith('::blocks{id="')
     assert json.loads(json.dumps(store.load(tag[13:-2])))[0]["name"] == "Big Buck Bunny"
+
+
+@pytest.mark.parametrize(("name", "value"), [("NO_PROXY", "localhost,[::1]"), ("NO_PROXY", "fd00::/8"),
+                                             ("HTTPS_PROXY", "junk://proxy")])
+def test_proxy_settings_that_cannot_be_read_stop_nothing(monkeypatch, name, value):
+    """httpx reads the machine's proxy settings as a client is made, and raises over one it can't read. That is a site
+    that does not answer: the board is drawn as it was written."""
+    for each in ("NO_PROXY", "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY"):
+        monkeypatch.delenv(each, raising=False)
+        monkeypatch.delenv(each.lower(), raising=False)
+    monkeypatch.setenv(name, value)
+    monkeypatch.setattr(videos, "new_client", REAL_CLIENT)
+    with pytest.raises((httpx.InvalidURL, ValueError)):
+        videos.new_client()
+    written = [clip(f"https://youtu.be/{REAL}", title="The tide")]
+    assert videos.look_up(written) == (written, [], [])

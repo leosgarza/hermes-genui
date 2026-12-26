@@ -68,6 +68,7 @@ export function videoAt(written: unknown): VideoLink | null {
  *  is this page's; `host` is, in Hermes Desktop (whose page is a file), the small local page the app keeps to hold
  *  YouTube's player (electron/embed-host.ts there), which takes the video's id and where to start.
  *    (a YouTube video, {origin: "https://chat.example"}) → "https://www.youtube-nocookie.com/embed/<id>?autoplay=1&...&origin=..."
+ *      (enablejsapi: it answers when it is asked whether it is there, listen.ts)
  *    (the same, {host: "http://127.0.0.1:5123"}) → "http://127.0.0.1:5123/youtube/<id>?rel=0"
  *    (a Vimeo video, {}) → "https://player.vimeo.com/video/<id>?autoplay=1&dnt=1" */
 export function playerAt(video: VideoLink, start: number | undefined, at: { origin?: string; host?: string }): string {
@@ -82,6 +83,7 @@ export function playerAt(video: VideoLink, start: number | undefined, at: { orig
   if (at.host) return `${at.host}/youtube/${video.id}?${asked}`;
   asked.set("autoplay", "1");
   asked.set("playsinline", "1");
+  asked.set("enablejsapi", "1");
   if (at.origin) asked.set("origin", at.origin);
   return `https://www.youtube-nocookie.com/embed/${video.id}?${asked}`;
 }

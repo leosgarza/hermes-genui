@@ -3,11 +3,12 @@
 // when it is no longer looked at: its slide is left, its page is turned, "Stop" is pressed. The cover stays under the
 // player, so a page that turns (a copy, notes/turn.ts) and a printed one show the picture.
 // Where it can't play (a page that takes nothing from outside, an app that gives YouTube no page to play in) the cover
-// leads to the video, or says so.
+// leads to the video, or says so. Under a site's player that seems not to load, the line leads there too (listen.ts).
 import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import { RenderCapabilities, useRemoteImages } from "../../core/renderCapabilities";
 import { SlideOn } from "../story/onSlide";
 import { picturesOf, playerAt, SITE_NAMES, type VideoLink } from "./link";
+import { listenFor } from "./listen";
 import { BookPage, VideoStarts } from "./place";
 import type { VideoBlock } from "./read";
 
@@ -37,6 +38,9 @@ export function Video({ video, title, caption, name, by, poster, ratio, start }:
   const [failed, setFailed] = useState(false);
   // A file has played to its end: a story that plays by itself waits for it no longer. (The sites' players don't say.)
   const [ended, setEnded] = useState(false);
+  // The site's player has said nothing since it was put here: it has most likely not loaded.
+  const [quiet, setQuiet] = useState(false);
+  const frame = useRef<HTMLIFrameElement | null>(null);
   const stop = useRef<HTMLButtonElement | null>(null);
   const figure = useRef<HTMLElement | null>(null);
   // What starts the video, or leads to it: the play button, or the link where it can't play.
@@ -70,6 +74,12 @@ export function Video({ video, title, caption, name, by, poster, ratio, start }:
     else if (hadFocus.current) opener.current?.focus({ preventScroll: true });
     hadFocus.current = false;
   }, [player, failed]);
+
+  // (The small page of Hermes Desktop passes nothing on from the player in it, so there nothing is heard.)
+  useEffect(() => {
+    setQuiet(false);
+    if (player && ways === "here" && frame.current) return listenFor(frame.current, setQuiet);
+  }, [player, ways]);
 
   function play() {
     starts?.();
@@ -106,6 +116,7 @@ export function Video({ video, title, caption, name, by, poster, ratio, start }:
   }
   let from = by ? `${site} · ${by}` : site;
   if (video.site === "file") from = new URL(video.page).hostname;
+  else if (quiet) from = `Not loading? Open it on ${site}`;
   return (
     <figure className="hb-video" ref={figure} data-playing={player !== null} data-ended={player !== null && ended} style={{ "--hb-video-ratio": ratio } as CSSProperties}>
       {title && <div className="hb-card-title">{title}</div>}
@@ -116,7 +127,7 @@ export function Video({ video, title, caption, name, by, poster, ratio, start }:
             onPlay={() => setEnded(false)} onEnded={() => setEnded(true)} />
         )}
         {player && video.site !== "file" && (
-          <iframe className="hb-video-player" src={player} title={said} allow={ALLOWED} sandbox={MAY} allowFullScreen
+          <iframe className="hb-video-player" ref={frame} src={player} title={said} allow={ALLOWED} sandbox={MAY} allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin" />
         )}
       </div>
