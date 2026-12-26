@@ -22,6 +22,9 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   stay on the tab you were reading, found by its name and not by its position. Tabs with the same name are told apart
   by their order. A tab that is gone falls back to the first. A pick saved by an earlier version is a number: it still
   opens that tab, and from then on follows the name.
+- **A board that has been updated many times opens at once.** A saved answer that no current block claims used to send
+  the board looking for the version that held it, asking for every old version one by one, so the page stayed blank for
+  seconds. It now asks only for the versions the store still keeps.
 
 ### Videos
 
