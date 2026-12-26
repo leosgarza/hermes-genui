@@ -22,10 +22,9 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   the board looking for the version that held it, asking for every old version one by one, so the page stayed blank for
   seconds. It now asks only for the versions the store still keeps.
 - **Tabs keep your place by the tab's name.** When a board refreshes, or its tabs are reordered or one is removed, you
-  stay on the tab you were reading, found by its name (and which of two same-named tabs it is) and not by its
-  position. A tab that is gone falls back to the first. A pick saved by an earlier version is a number: it still opens
-  that tab, and from then on follows the name. Whether a pick is saved is unchanged. (CONTRIBUTING says tabs start
-  fresh from 0.5 but the code still saves them along with sliders and drafts; that was left alone.)
+  stay on the tab you were reading, found by its name and not by its position. Tabs with the same name are told apart
+  by their order. A tab that is gone falls back to the first. A pick saved by an earlier version is a number: it still
+  opens that tab, and from then on follows the name.
 - **An expanded board covers the whole window**, above the sidebar, the tabs and the message box. Desktop clips a
   fixed layer to the chat pane, so the board used to cover only the pane. Its Close says "Close", Escape closes the
   expanded board without the app behind hearing the key (which would also stop a running reply), and the chat is

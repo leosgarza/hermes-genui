@@ -1,7 +1,7 @@
-// Tabs keep the reader's place while the board is open. When an open board refreshes, or its tabs are reordered or
-// one is removed, the reader stays on the tab they were reading, found by its name and not by its position. The
-// place is kept only while the board is open: it is never sent to the board's saved state, and a board opened
-// again starts on its first tab (CONTRIBUTING: tabs, sliders and filters start fresh when the board is opened again).
+// Tabs keep the reader's place by the tab's name. When a board refreshes, or its tabs are reordered or one is
+// removed, the reader stays on the tab they were reading, found by its name and not by its position. The pick is
+// saved with the board's other answers, as before, so a board opened again opens on that tab. Same-named tabs are
+// told apart by their order, so swapping two of them swaps what the reader sees.
 // The door is a small fake over the real route shapes (GET /blocks/{id}, GET/PUT /blocks/{id}/state).
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -169,10 +169,10 @@ describe("a board opened again", () => {
     expect(selected()).toEqual(["Risks"]);
   });
 
-  it("opens on the saved tab, by name, in a fresh page; a changed bar still finds it", async () => {
+  it("opens on the saved tab, by name, in a fresh page, wherever that tab stands", async () => {
     const id = "ab000008";
     const d: Door = { boards: new Map(), state: new Map(), puts: [] };
-    const b = board(1, OVERVIEW, RISKS, VERDICT);
+    const b = board(1, VERDICT, OVERVIEW, RISKS);
     d.boards.set(id, b);
     d.state.set(id, { [tabsKey(b)]: '["Risks",0]' });
     mountTag(id, d);
@@ -201,7 +201,7 @@ describe("a number an earlier version saved", () => {
     d.state.set(id, { [tabsKey(b)]: 1 });
     mountTag(id, d);
     await waitFor(() => expect(selected()).toEqual(["Risks"]));
-    await refreshTo(d, id, board(2, VERDICT, RISKS, OVERVIEW), 2);
+    await refreshTo(d, id, board(2, OVERVIEW, VERDICT, RISKS), 2);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(selected()).toEqual(["Risks"]);
     expect(d.puts).toEqual([]);   // reading an old number saves nothing by itself
