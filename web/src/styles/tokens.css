@@ -15,7 +15,10 @@
 .hb-blocks {
   --hb-ink: var(--foreground, #1f2328);
   --hb-ink-2: var(--ui-text-secondary, color-mix(in srgb, var(--hb-ink) 80%, transparent));
-  --hb-muted: var(--ui-text-tertiary, color-mix(in srgb, var(--hb-ink) 55%, transparent));
+  /* 65%, not 55%: at 55% the fallback small text (captions, headers, subtitles) reads only ~3.7:1
+     on a light page. At 65% it clears 4.5:1 in light and dark, on the page and on a card
+     (measured in real Chrome across the standalone defaults and two host themes). */
+  --hb-muted: var(--ui-text-tertiary, color-mix(in srgb, var(--hb-ink) 65%, transparent));
   --hb-line: var(--ui-stroke-tertiary, color-mix(in srgb, var(--hb-ink) 10%, transparent));
   --hb-card: var(--ui-bg-card, color-mix(in srgb, var(--hb-ink) 3%, transparent));
   --hb-well: var(--ui-bg-quaternary, color-mix(in srgb, var(--hb-ink) 6%, transparent));

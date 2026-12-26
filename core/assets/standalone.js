@@ -136,7 +136,10 @@ Error generating stack: `+r.message+`
 .hb-blocks {
   --hb-ink: var(--foreground, #1f2328);
   --hb-ink-2: var(--ui-text-secondary, color-mix(in srgb, var(--hb-ink) 80%, transparent));
-  --hb-muted: var(--ui-text-tertiary, color-mix(in srgb, var(--hb-ink) 55%, transparent));
+  /* 65%, not 55%: at 55% the fallback small text (captions, headers, subtitles) reads only ~3.7:1
+     on a light page. At 65% it clears 4.5:1 in light and dark, on the page and on a card
+     (measured in real Chrome across the standalone defaults and two host themes). */
+  --hb-muted: var(--ui-text-tertiary, color-mix(in srgb, var(--hb-ink) 65%, transparent));
   --hb-line: var(--ui-stroke-tertiary, color-mix(in srgb, var(--hb-ink) 10%, transparent));
   --hb-card: var(--ui-bg-card, color-mix(in srgb, var(--hb-ink) 3%, transparent));
   --hb-well: var(--ui-bg-quaternary, color-mix(in srgb, var(--hb-ink) 6%, transparent));
@@ -350,9 +353,13 @@ Error generating stack: `+r.message+`
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }
+/* The soft and warn chips' text (and the warn-coloured text of table falls, KPI falls, a derived source kind, a widget
+   note and a blocked checklist state) is the accent, or the warn colour, mixed toward the ink WHERE IT IS DRAWN. Not a
+   token worked out once on the board: a story sets its own accent, ink and warn (ink is dark on a light page), and would
+   inherit a finished colour made for the page. --hb-accent-ink alone (links, pills) reads only ~4.0-4.4:1 on the tint. */
+.hb-chip-soft { background: var(--hb-accent-soft); color: color-mix(in srgb, var(--hb-accent) 55%, var(--hb-ink)); }
 .hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }
-.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }
+.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }
 /* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */
 .hb-pill {
@@ -730,7 +737,7 @@ Error generating stack: `+r.message+`
 }
 .hb-source-kind-web { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }
 .hb-source-kind-tool { color: var(--hb-good); }
-.hb-source-kind-derived { color: var(--hb-warn); }
+.hb-source-kind-derived { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-source-accessed { color: var(--hb-muted); }
 .hb-source-note { flex-basis: 100%; padding-left: 16px; color: var(--hb-ink-2); }
 `;var D2=`.hb-callout strong { color: var(--hb-ink); font-weight: 650; }
@@ -801,10 +808,10 @@ Error generating stack: `+r.message+`
 .hb-kpi-value-empty { font-size: calc(15 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); }
 .hb-kpi-change { font-size: calc(12 * var(--hb-px, 1px)); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hb-kpi-up { color: var(--hb-good); }
-.hb-kpi-down { color: var(--hb-warn); }
+.hb-kpi-down { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-kpi-flat { color: var(--hb-muted); }
 /* A card where a fall is the good news (invert_tone): the two directions keep their class and swap their tone. */
-.hb-kpi-change.hb-kpi-invert.hb-kpi-up { color: var(--hb-warn); }
+.hb-kpi-change.hb-kpi-invert.hb-kpi-up { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-kpi-change.hb-kpi-invert.hb-kpi-down { color: var(--hb-good); }
 .hb-kpi-spark { display: block; width: 100%; height: 28px; margin-top: 6px; overflow: visible; }
 .hb-kpi-spark path {
@@ -1643,7 +1650,7 @@ button.hb-task-hit:hover { background: var(--hb-well); }
 .hb-table th .hb-chip { margin-left: 4px; }
 /* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */
 .hb-table td.hb-up { color: var(--hb-good); }
-.hb-table td.hb-down { color: var(--hb-warn); }
+.hb-table td.hb-down { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }
 .hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }
 .hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }
@@ -4738,7 +4745,7 @@ button.hb-flow-node:focus-visible { outline: 2px solid var(--hb-accent); outline
 .hb-check-line { display: flex; align-items: baseline; gap: 8px; }
 .hb-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hb-check-state { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); white-space: nowrap; }
-.hb-check-blocked .hb-check-state { color: var(--hb-warn); }
+.hb-check-blocked .hb-check-state { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-check-owner { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); white-space: nowrap; }
 .hb-check-note { display: block; margin-top: 2px; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(18 * var(--hb-px, 1px)); color: var(--hb-muted); overflow-wrap: anywhere; }
 .hb-check-source { display: block; margin-top: 1px; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); }
@@ -5169,7 +5176,7 @@ textarea.hb-input { height: auto; padding: 8px 12px; line-height: calc(20 * var(
 .hb-widget-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--hb-accent); }
 .hb-widget-button { display: flex; align-items: center; }
 /* A figure the expression could not produce, or a binding that could not be evaluated: one quiet line. */
-.hb-widget-note { display: block; margin: 0; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); color: var(--hb-warn); }
+.hb-widget-note { display: block; margin: 0; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-widget-repeat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 `;var wS=`/* calendar_add: one event and the button that saves it to a calendar (the pill itself is in styles/shared.css). */
 .hb-cal-add {

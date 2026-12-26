@@ -11,6 +11,6 @@
 }
 .hb-source-kind-web { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }
 .hb-source-kind-tool { color: var(--hb-good); }
-.hb-source-kind-derived { color: var(--hb-warn); }
+.hb-source-kind-derived { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-source-accessed { color: var(--hb-muted); }
 .hb-source-note { flex-basis: 100%; padding-left: 16px; color: var(--hb-ink-2); }

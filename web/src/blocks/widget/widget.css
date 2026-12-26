@@ -63,5 +63,5 @@
 .hb-widget-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--hb-accent); }
 .hb-widget-button { display: flex; align-items: center; }
 /* A figure the expression could not produce, or a binding that could not be evaluated: one quiet line. */
-.hb-widget-note { display: block; margin: 0; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); color: var(--hb-warn); }
+.hb-widget-note { display: block; margin: 0; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-widget-repeat { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

@@ -43,9 +43,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.hb-chip-soft { background: var(--hb-accent-soft); color: var(--hb-accent-ink); }
+/* The soft and warn chips' text (and the warn-coloured text of table falls, KPI falls, a derived source kind, a widget
+   note and a blocked checklist state) is the accent, or the warn colour, mixed toward the ink WHERE IT IS DRAWN. Not a
+   token worked out once on the board: a story sets its own accent, ink and warn (ink is dark on a light page), and would
+   inherit a finished colour made for the page. --hb-accent-ink alone (links, pills) reads only ~4.0-4.4:1 on the tint. */
+.hb-chip-soft { background: var(--hb-accent-soft); color: color-mix(in srgb, var(--hb-accent) 55%, var(--hb-ink)); }
 .hb-chip-good { background: color-mix(in srgb, var(--hb-good) 14%, transparent); color: var(--hb-good); }
-.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: var(--hb-warn); }
+.hb-chip-warn { background: color-mix(in srgb, var(--hb-warn) 13%, transparent); color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-chip-plain { background: var(--hb-well); color: var(--hb-ink-2); }
 /* Pill buttons that act (actions, button, a form's Send): soft for buttons in a reply, solid for a form's Send. */
 .hb-pill {

@@ -87,6 +87,9 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ### Fixes
 
+- **Small text GenUI colours itself is readable (4.5:1).** The tag on a highlighted row, the muted captions when the
+  host gives no colour for them, and warning-coloured text mix toward the ink where they are drawn, so each story
+  theme gets a readable mix of its own. Colours a host theme supplies are untouched.
 - **A table's `bar` column drew every bar the same length.** Each is now its share of the column's scale (`max`, or the largest value).
 - **The big number over a bar chart of named things** (people, costs, cities) was the last bar's, with no name. It is now
   the tallest bar's, with its name beside it. Months, quarters, years,

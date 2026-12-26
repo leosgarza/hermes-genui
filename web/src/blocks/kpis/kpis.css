@@ -48,10 +48,10 @@
 .hb-kpi-value-empty { font-size: calc(15 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); }
 .hb-kpi-change { font-size: calc(12 * var(--hb-px, 1px)); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hb-kpi-up { color: var(--hb-good); }
-.hb-kpi-down { color: var(--hb-warn); }
+.hb-kpi-down { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-kpi-flat { color: var(--hb-muted); }
 /* A card where a fall is the good news (invert_tone): the two directions keep their class and swap their tone. */
-.hb-kpi-change.hb-kpi-invert.hb-kpi-up { color: var(--hb-warn); }
+.hb-kpi-change.hb-kpi-invert.hb-kpi-up { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-kpi-change.hb-kpi-invert.hb-kpi-down { color: var(--hb-good); }
 .hb-kpi-spark { display: block; width: 100%; height: 28px; margin-top: 6px; overflow: visible; }
 .hb-kpi-spark path {
