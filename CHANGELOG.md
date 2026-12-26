@@ -4,6 +4,18 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## Unreleased
 
+### Boards in phone apps
+
+- **The Hermes app and Conduit's phone app show boards in the chat** (#4). Each board comes as one self-contained page
+  inside the message: charts, sliders, tabs, slides and buttons work. It is the standalone page from #132 by
+  @phild4747, opened by Hermes' own `::preview` line. Tested on iPhone; Android is not tested yet.
+- The page is sized for a phone, stands at its full height at once, and the board's text is no longer repeated.
+- A result that arrives later, from a background job, goes to the app the chat was last used from.
+- **What it writes:** the page is saved in the chat's own folder, under `genui-boards/` (about 390 KB each, the newest
+  500 kept, left out of git). It holds the board's data. Deleting it only empties the card in the old reply.
+- Not there yet: ticks and form answers are not saved in a phone app, and videos don't play. A board made for Desktop
+  is still a raw line when that chat is opened on the phone later.
+
 ### Videos
 
 - **New block: `video`.** A YouTube or Vimeo video, or an .mp4 or .webm file, plays where it stands: in the reply, on a

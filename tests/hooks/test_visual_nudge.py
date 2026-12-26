@@ -145,11 +145,23 @@ def test_a_note_to_keep_or_a_file_is_not_an_ask_for_study_notes():
     assert nudge.visual_nudge("Explain photosynthesis", "local") is None
 
 
-def test_a_phone_apps_message_gets_the_markdown_reminder(monkeypatch):
-    monkeypatch.setattr(nudge.surface, "phone_turn", lambda client=None: True)
-    for ask in ["make a dashboard", "what's the capital of Peru?", "put NVDA on my Today page",
-                "write me study notes on tax", "tell it as a story in slides", "draw me how a lever works"]:
-        context = nudge.visual_nudge(user_message=ask, platform="desktop")
-        assert context == nudge.PHONE_REMINDER, ask
-        assert "Markdown" in context and "show_blocks" in context
+def test_a_phone_reader_gets_the_same_reminder_and_how_wide_the_phone_is(monkeypatch):
+    asks = ["make a dashboard", "write me study notes on tax", "tell it as a story in slides",
+            "draw me how a lever works"]
+    on_desktop = [nudge.visual_nudge(user_message=ask, platform="desktop") for ask in asks]
+    monkeypatch.setattr(nudge.surface, "phone_reader", lambda session_id="": True)
+    for ask, before in zip(asks, on_desktop, strict=True):
+        assert nudge.visual_nudge(user_message=ask, platform="desktop") == before + nudge.PHONE_NOTE, ask
+    assert nudge.visual_nudge(user_message="what's the capital of Peru?", platform="desktop") is None
     assert nudge.visual_nudge(user_message="make a dashboard", platform="telegram") is None
+
+
+def test_a_turn_from_the_hermes_phone_app_steers_away_from_conduits_card(monkeypatch):
+    monkeypatch.setattr(nudge, "_conduit_installed", lambda: True)
+    assert nudge.visual_nudge(user_message="try again", platform="desktop") is None  # not from the phone app
+    monkeypatch.setattr(nudge.surface, "phone_turn", lambda client=None: True)
+    assert nudge.visual_nudge(user_message="try again", platform="desktop") == nudge.NOT_CONDUIT_NOTE
+    assert nudge.visual_nudge(user_message="make a dashboard", platform="desktop").endswith(nudge.NOT_CONDUIT_NOTE)
+    assert nudge.visual_nudge(user_message="try again", platform="telegram") is None
+    monkeypatch.setattr(nudge, "_conduit_installed", lambda: False)
+    assert nudge.visual_nudge(user_message="try again", platform="desktop") is None

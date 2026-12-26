@@ -1115,9 +1115,65 @@ def test_a_two_column_table_with_column_names_is_read_as_the_table():
 
 
 @pytest.mark.parametrize("platform", ["local", "desktop"])
-def test_text_only_swaps_tags_for_a_phone_app_in_a_desktop_session(stored, platform, monkeypatch):
-    monkeypatch.setattr(tf.surface, "phone_turn", lambda client=None: True)
+def test_a_phone_reader_gets_the_board_as_a_page_and_no_text(stored, platform, monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": True)
+    monkeypatch.setattr(tf.phone_page, "preview_line", lambda block_id: f'::preview{{file="/w/{block_id}.html"}}')
     reply = f'Plan:\n::blocks{{id="{stored}"}}'
-    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
-        "Plan:\n**Kyoto**\n\nDays: 3"
-    )
+    assert tf.text_only(response_text=reply, session_id="s", platform=platform) == (
+        f'Plan:\n\n::preview{{file="/w/{stored}.html"}}\n')
+
+
+def test_a_phone_reader_gets_text_when_the_page_cant_be_made(stored, monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": True)
+    monkeypatch.setattr(tf.phone_page, "preview_line", lambda block_id: "")
+    reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    assert tf.text_only(response_text=reply, session_id="s", platform="local") == "Plan:\n**Kyoto**\n\nDays: 3"
+
+
+def test_telegram_gets_text_even_while_a_phone_app_is_open(stored, monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": True)
+    reply = f'Plan:\n::blocks{{id="{stored}"}}'
+    assert tf.text_only(response_text=reply, session_id="s", platform="telegram") == "Plan:\n**Kyoto**\n\nDays: 3"
+
+
+def page_of(block_id):
+    return f'::preview{{file="/w/genui-boards/{block_id}.html"}}'
+
+
+@pytest.mark.parametrize("reply", [
+    "Up 2%.\n\n{page}",  # the model copied the line of its earlier reply, and no tag
+    "Up 2%.\n\n{page}\n\n{tag}",
+    "Up 2%.\n\n{tag}\n\n{page}",
+])
+def test_a_page_line_the_model_copied_shows_the_board_once(stored, monkeypatch, reply):
+    tag = f'::blocks{{id="{stored}"}}'
+    written = reply.format(page=page_of(stored), tag=tag)
+    monkeypatch.setattr(tf.phone_page, "preview_line", page_of)
+
+    def shown(on_phone, platform="desktop"):
+        monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": on_phone)
+        tf.drawn.note("s-copied", stored)  # the board was drawn this turn, as in the chat this comes from
+        return tf.text_only(response_text=written, session_id="s-copied", platform=platform) or written
+
+    phone, desktop, telegram = shown(True), shown(False), shown(False, "telegram")
+    assert phone.count("::preview") == 1 and "::blocks" not in phone
+    assert desktop.count(tag) == 1 and "::preview" not in desktop
+    assert telegram.count("Kyoto") == 1 and "::" not in telegram
+
+
+def test_another_page_of_the_users_is_left_alone(monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": True)
+    reply = 'Your site:\n\n::preview{file="/w/site/index.html"}'
+    assert tf.text_only(response_text=reply, session_id="s", platform="desktop") is None
+
+
+def test_an_example_in_a_code_block_does_not_stand_for_the_board(stored, monkeypatch):
+    monkeypatch.setattr(tf.phone_page, "preview_line", page_of)
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": False)
+    tag = f'::blocks{{id="{stored}"}}'
+    example = f"```\n{tag}\n{page_of(stored)}\n```"
+    reply = f"The line looks like this:\n\n{example}\n\n{page_of(stored)}"
+    assert tf.text_only(response_text=reply, session_id="s", platform="desktop") == (
+        f"The line looks like this:\n\n{example}\n\n{tag}")
+    assert tf._code_spans("Hi\n```\nx\n```\nBye") == [(3, 13)]
+    assert tf._code_spans("a\n~~~~\n~~~\nb") == [(2, 13)]  # a shorter run doesn't close it

@@ -5,6 +5,7 @@ request, this reminder outweighs that general advice and keeps the answer in blo
 """
 
 import re
+import sys
 
 from ..core import drawn, surface
 from ..core.guide import GUIDE
@@ -154,11 +155,24 @@ REMINDER = (
     "write HTML or use ::preview widgets.]"
 )
 
-# A Desktop-labelled session whose message came from a Hermes phone app, which shows tags as text (#4).
-PHONE_REMINDER = (
-    "[This message came from the Hermes phone app, which can't draw boards. Answer in Markdown instead (a table works "
-    "well for comparisons): don't call show_blocks and don't write ::blocks tags.]"
+# Added after a reminder when the reader is on a phone app, where a board is a narrow page in the message.
+PHONE_NOTE = (
+    " [The reader is on a phone, 340 px wide: tables of 2-3 columns, a flow of at most 3 boxes on a slide, 2 tiles in "
+    "a row, short labels. Write at most two sentences around the board.]"
 )
+
+# For a turn sent from the Hermes phone app while Conduit's plugin is installed too: its conduit_show card is a line of
+# text in that app. Conduit's own rule asks for that card on every turn, so this goes with every turn as well.
+NOT_CONDUIT_NOTE = (
+    "[The reader is in the Hermes phone app, which can't show conduit_show cards. To draw something in this reply use "
+    "show_blocks, market_history or find_photos instead.]"
+)
+
+
+def _conduit_installed() -> bool:
+    """Whether Conduit's plugin is loaded in this Hermes."""
+    return any(name.startswith("hermes_plugins.conduit_push") for name in list(sys.modules))
+
 
 # With the menu guide (#42), the reminder also asks for the blocks' fields first.
 MENU_REMINDER = REMINDER[:-1] + " Get each block's fields with block_guide first, then call show_blocks once.]"
@@ -197,6 +211,13 @@ def _text_of(message: object) -> str:
     return ""
 
 
+def _with_app_note(reminder: str | None) -> str | None:
+    """The reminder (or none) with NOT_CONDUIT_NOTE, when it applies: sent from the Hermes phone app."""
+    if not surface.phone_turn() or not _conduit_installed():
+        return reminder
+    return f"{reminder} {NOT_CONDUIT_NOTE}" if reminder else NOT_CONDUIT_NOTE
+
+
 def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str | None:
     """The reminder when a Desktop message asks for something visual, else None.
 
@@ -205,14 +226,14 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
     ("tell it as a story in slides", "local") → REMINDER + STORY_REMINDER (asks_for_story)
     ("draw me how a lever works", "local") → REMINDER + DRAWING_REMINDER (asks_for_drawing)
     ("write me study notes on tax", "local") → REMINDER + NOTES_REMINDER (asks_for_notes)
-    anything, "local", sent from a phone app → PHONE_REMINDER
+    "make a dashboard", "local", sent from a phone app → REMINDER + PHONE_NOTE
+    "try again", "local", sent from the Hermes phone app, Conduit's plugin installed too → NOT_CONDUIT_NOTE
     """
     surface.note_platform(str(kwargs.get("session_id") or ""), platform)  # so tools know this session's surface
+    surface.note_client(str(kwargs.get("session_id") or ""))  # so a later background result knows its reader
     drawn.forget(str(kwargs.get("session_id") or ""))  # a new message: last turn's boards are settled
     if platform not in DRAWING_PLATFORMS:
         return None
-    if surface.phone_turn():  # the session draws, but this message came from a phone app that can't
-        return PHONE_REMINDER
     text = _text_of(user_message)
     if ASSISTANT.search(text):
         return ASSISTANT_REMINDER
@@ -222,7 +243,7 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
     wants_notes = asks_for_notes(text)
     wants_story = asks_for_story(text)
     if not VISUAL.search(text) and not wants_story and not wants_drawing and not wants_notes:
-        return None
+        return _with_app_note(None)
     reminder = REMINDER
     if GUIDE == "menu":
         reminder = MENU_REMINDER
@@ -232,4 +253,6 @@ def visual_nudge(user_message: object = "", platform: str = "", **kwargs) -> str
         reminder += DRAWING_REMINDER
     if wants_notes:
         reminder += NOTES_REMINDER
-    return reminder
+    if surface.phone_reader(str(kwargs.get("session_id") or "")):
+        reminder += PHONE_NOTE
+    return _with_app_note(reminder)
