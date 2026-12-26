@@ -154,30 +154,15 @@ REMINDER = (
     "write HTML or use ::preview widgets.]"
 )
 
-# The phone picture recipe ships in recipes/ so the reminder is portable; the reminder also carries the
-# key guidance itself, so it is useful even where that doc is not installed. It is guidance only: the
-# plugin does not generate or deliver a picture of the board's facts.
-PHONE_RECIPE_DOC = "recipes/phone-picture-recipe.md"
-
-# What a phone/webapp turn is told, whatever the wording: the text form (every fact in words, decision first), with a
-# picture only for a trend. A known phone or webapp turn gets this regardless of the wording, not only when the words
-# hit a keyword list — the frozen Desktop section is per-session and still says "draw", so a message can be a board ask
-# without using those words. The client may be the Hermes phone app or a web app; the decision uses the announced kind,
-# not the device or browser width, so a desktop webapp is included. The phone app genuinely can't draw; a web app is
-# answered in text by policy even where the Webapp can draw, so the reminder states the policy instead of an inability.
+# What a phone turn is told, whatever the wording: the phone app can't draw boards, so the answer is text —
+# every fact in words, decision first. A known phone turn gets this regardless of the wording, not only when
+# the words hit a keyword list — the frozen Desktop section is per-session and still says "draw", so a message
+# can be a board ask without using those words. The decision uses the announced kind, not the device or
+# browser width. (A web app turn draws like Desktop and is told to draw; only the phone apps get this.)
 PHONE_REMINDER = (
-    "[This message came from a client answered in text on this turn: the Hermes phone app, which can't "
-    "draw boards, or a web app (in a phone or desktop browser) under this policy, which chooses text even "
-    "where the Webapp can draw. Answer in Markdown instead (a table works well for comparisons): "
-    "don't call show_blocks and don't write ::blocks tags. "
-    "Phone rules: the words carry every fact, say each fact once, and end with no closing recap. Put the "
-    "decision, or the one thing to watch, first (for a comparison: the decision, then the table). A status, "
-    "checklist, report or comparison answer is text only, with no picture. A picture is allowed only for a "
-    "trend, and it shows the shape only: no number labels repeated from the words. Never attach a picture "
-    "that only repeats readable text. For that one chart picture use the phone picture recipe in "
-    "recipes/phone-picture-recipe.md: one column, phone width; don't use a stock photo for the board's "
-    "facts. If this is a desktop web app, plain text is fine. The recipe is guidance only: the plugin does "
-    "not generate or deliver the picture itself; that step is the caller's tooling.]"
+    "[This message came from the Hermes phone app, which can't draw boards. Answer in Markdown instead "
+    "(a table works well for comparisons): don't call show_blocks and don't write ::blocks tags. "
+    "Every fact in words, decision first.]"
 )
 
 # With the menu guide (#42), the reminder also asks for the blocks' fields first.

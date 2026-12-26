@@ -504,7 +504,7 @@ def replace_tags(text: str, load=store.load, watch_first: bool = False) -> str:
 
 def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | None:
     """The transform_llm_output hook: on platforms that can't draw blocks, and for a message sent from a Hermes phone
-    app or a web app (any device/browser width), the reply with its tags as text.
+    app, the reply with its tags as text.
 
     On Hermes Desktop ("local", "desktop") it only puts back a lost tag (see _with_lost_tag) and gives each tag its own
     paragraph (see _own_paragraphs). None (leave the reply as it is) for a reply with no tag, or if anything goes
@@ -513,8 +513,7 @@ def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | No
     session_drawn = drawn.take_marked(str(kwargs.get("session_id") or ""))
     if not isinstance(response_text, str):
         return None
-    # A Hermes phone app or web app (any device/browser width) gets text like Telegram, though its session says
-    # "desktop" (#4).
+    # A Hermes phone app gets text like Telegram, though its session says "desktop" (#4).
     if str(platform or "").strip().lower() in DRAWS_BLOCKS and not surface.phone_turn():
         try:
             reply = _with_lost_tag(response_text, session_drawn) or response_text
@@ -525,7 +524,7 @@ def text_only(response_text: str = "", platform: str = "", **kwargs) -> str | No
     if not TAG.search(response_text):
         return None
     try:
-        # A phone turn (Hermes phone app or web app) gets the phone order: callouts first, and every chart point. The
+        # A phone turn (Hermes phone app) gets the phone order: callouts first, and every chart point. The
         # words always carry every fact. Other text platforms (Telegram, Discord, CLI) keep the board's own order.
         replaced = replace_tags(response_text, watch_first=surface.phone_turn())
     except Exception:  # the hook must never break a reply

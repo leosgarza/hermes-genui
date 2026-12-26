@@ -330,7 +330,7 @@ def _gate(blocks: list, **kwargs) -> str | None:
 
 def show_blocks(params: dict, **kwargs) -> str:
     if not surface.can_draw(session_id=str(kwargs.get("session_id") or "")):
-        return surface.refusal()
+        return surface.CANT_DRAW
     blocks = _as_list(params.get("blocks"))
     if blocks is None:
         return _not_drawn(["blocks: not valid JSON"])

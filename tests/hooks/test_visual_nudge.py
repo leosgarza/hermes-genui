@@ -158,23 +158,24 @@ def test_a_phone_apps_message_gets_the_markdown_reminder(monkeypatch):
     assert nudge.visual_nudge(user_message="make a dashboard", platform="telegram") is None
 
 
-def test_a_webapp_client_gets_the_phone_reminder_for_any_wording(monkeypatch):
+def test_a_webapp_client_gets_the_draw_reminder_for_any_wording(monkeypatch):
+    # Boards draw in the Webapp, so a webapp turn is told to draw like Desktop — never the phone
+    # text reminder — whatever the device or browser width. A plain question still gets nothing.
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
-    for ask in ["make a dashboard", "what's the capital of Peru?", "put NVDA on my Today page"]:
+    cases = [("make a dashboard", nudge.MENU_REMINDER), ("what's the capital of Peru?", None),
+             ("put NVDA on my Today page", nudge.KEEP_REMINDER)]
+    for ask, expected in cases:
         context = nudge.visual_nudge(user_message=ask, platform="local", session_id="s-web")
-        assert context == nudge.PHONE_REMINDER, ask
-        assert "phone or desktop browser" in context
-        assert "show_blocks" in context
+        assert context == expected, ask
+        assert context != nudge.PHONE_REMINDER, ask
 
 
 @pytest.mark.parametrize("platform", ["local", "desktop"])
-def test_webapp_gets_the_phone_reminder_on_any_drawing_platform(monkeypatch, platform):
-    # A webapp on a desktop platform gets the text reminder too; the decision uses the announced kind,
-    # not the device or browser width.
+def test_a_webapp_gets_the_draw_reminder_on_any_drawing_platform(monkeypatch, platform):
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
     context = nudge.visual_nudge("make a dashboard", platform=platform, session_id=f"s-web-{platform}")
-    assert context == nudge.PHONE_REMINDER
-    assert "desktop browser" in context
+    assert context == nudge.MENU_REMINDER
+    assert context != nudge.PHONE_REMINDER
 
 
 def test_a_mobile_client_gets_the_phone_reminder_for_any_wording(monkeypatch):
@@ -186,51 +187,30 @@ def test_a_mobile_client_gets_the_phone_reminder_for_any_wording(monkeypatch):
         assert "show_blocks" in context
 
 
-def test_the_webapp_reminder_points_at_the_shipped_recipe_and_not_a_machine_path(monkeypatch):
-    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+def test_the_phone_reminder_carries_no_machine_path_and_no_recipe_path(monkeypatch):
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "mobile"})
     out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-recipe")
-    assert nudge.PHONE_RECIPE_DOC in out
     assert "/Volumes/" not in out and "/Users/" not in out and "C:\\" not in out
-    assert "one column" in out and "phone width" in out
-    assert "carry every fact" in out
-    assert "find_photos" not in out
-    assert "stock photo" in out
-    assert "plugin does not generate" in out
-    # The recipe doc ships in the repo and itself carries no machine-local path.
-    recipe = Path(nudge.__file__ or "").resolve().parent.parent / nudge.PHONE_RECIPE_DOC
-    assert recipe.is_file()
-    assert "/Volumes/" not in recipe.read_text(encoding="utf-8")
-    # Desktop keeps the desktop reminder and does not get the phone recipe pointer.
+    assert "phone-picture-recipe.md" not in out and "recipes/" not in out
+    assert "Every fact in words" in out and "decision first" in out
+    # Desktop keeps the desktop reminder and does not get the phone reminder.
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "desktop"})
     desk = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-desk")
     assert desk == nudge.MENU_REMINDER
-    assert nudge.PHONE_RECIPE_DOC not in desk
+    assert desk != nudge.PHONE_REMINDER
     assert "/Volumes/" not in desk
 
 
-def test_the_phone_reminder_states_policy_for_webapp_and_incapacity_for_phone(monkeypatch):
-    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
-    out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy")
-    # The webapp clause is a deliberate per-turn policy, not an inability; the phone clause is real.
-    assert "Hermes phone app" in out and "can't draw boards" in out
-    assert "web app" in out and "under this policy" in out
-    assert "chooses text even where the Webapp can draw" in out
-    assert "a web app can't draw" not in out
-    assert out == nudge.PHONE_REMINDER
-    # Mobile still gets the same reminder; desktop still gets the draw reminder.
+def test_the_phone_reminder_states_only_the_phone_incapacity(monkeypatch):
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "mobile"})
-    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy-m") == nudge.PHONE_REMINDER
+    out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy")
+    assert "Hermes phone app" in out and "can't draw boards" in out
+    assert out == nudge.PHONE_REMINDER
+    # A webapp turn gets the draw reminder, not the phone text reminder; desktop still draws.
+    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
+    assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy-w") == nudge.MENU_REMINDER
     monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "desktop"})
     assert nudge.visual_nudge("make a dashboard", platform="local", session_id="s-policy-d") == nudge.MENU_REMINDER
-
-
-def test_the_phone_reminder_is_self_contained_without_the_doc(monkeypatch):
-    # The reminder carries the key guidance itself, so it is useful even where the shipped doc is absent.
-    monkeypatch.setattr(nudge.surface, "_turn_client", lambda: {"kind": "webapp"})
-    out = nudge.visual_nudge("make a dashboard", platform="local", session_id="s-standalone")
-    for phrase in ("one column", "phone width", "carry every fact", "stock photo",
-                  "plugin does not generate or deliver"):
-        assert phrase in out
 
 
 def test_a_failed_client_getter_falls_back_to_the_platform(monkeypatch):
@@ -254,19 +234,18 @@ def test_no_client_keeps_the_platform(monkeypatch):
     assert nudge.visual_nudge("what's the capital of Peru?", platform="local", session_id="s-none2") is None
 
 
-def test_the_phone_reminder_states_the_pocket_rules():
+def test_the_phone_reminder_states_the_two_rules():
     reminder = nudge.PHONE_REMINDER
-    assert "the words carry every fact" in reminder and "say each fact once" in reminder
-    assert "no closing recap" in reminder
-    assert "the decision, or the one thing to watch, first" in reminder
-    for kind in ("status", "checklist", "report", "comparison"):
-        assert kind in reminder
-    assert "text only, with no picture" in reminder
-    assert "only for a trend" in reminder and "shape only" in reminder
-    assert "Never attach a picture that only repeats readable text" in reminder
+    # (a) every fact in words, (b) decision first — and nothing more is asked of the phone turn.
+    assert "Every fact in words" in reminder
+    assert "decision first" in reminder
+    for gone in ("say each fact once", "no closing recap", "text only, with no picture",
+                 "only for a trend", "shape only", "phone-picture-recipe", "recipes/"):
+        assert gone not in reminder, gone
 
 
 def test_the_recipe_says_decision_first_each_fact_once_and_a_picture_only_for_a_trend():
-    recipe = (Path(nudge.__file__ or "").resolve().parent.parent / nudge.PHONE_RECIPE_DOC).read_text(encoding="utf-8")
+    recipe = (Path(nudge.__file__ or "").resolve().parent.parent / "recipes" / "phone-picture-recipe.md") \
+        .read_text(encoding="utf-8")
     for rule in ("Decision first", "Say each fact once", "only for a trend", "shape only"):
         assert rule in recipe, rule

@@ -108,8 +108,9 @@ IPHONE = {"kind": "mobile", "name": "hermes-mobile-ios", "version": "1.0.0"}  # 
     (IPHONE, True),
     ({"kind": "Mobile", "name": "hermes-mobile-android"}, True),
     ({"kind": "desktop", "name": "hermes-desktop"}, False),
-    # The follow-up adds the web app (any device/browser width) to the same text set (#4's mobile kind).
-    ({"kind": "webapp", "name": "hermes-webapp"}, True),
+    # The web app is not in the text set: boards draw there, so its kind alone never makes a turn a
+    # phone turn; the platform still decides (a webapp on Telegram stays text).
+    ({"kind": "webapp", "name": "hermes-webapp"}, False),
     ({"name": "some-client"}, False),  # a client that names no kind leaves the decision to the platform, as before
     ({}, False),
     (None, False),
@@ -134,37 +135,45 @@ def test_a_phone_turn_cant_draw_even_in_a_desktop_session():
     assert surface.can_draw(session_id="phone-session", client=lambda: {}) is True
 
 
-def test_a_webapp_turn_cant_draw_even_in_a_desktop_session():
+def test_a_webapp_turn_can_draw_like_a_desktop_client():
     desktop = env(HERMES_SESSION_PLATFORM="desktop", HERMES_SESSION_SOURCE="gui")
-    assert surface.can_draw(desktop, client=lambda: {"kind": "webapp"}) is False
+    assert surface.can_draw(desktop, client=lambda: {"kind": "webapp"}) is True
     assert surface.can_draw(desktop, client=lambda: {"kind": "mobile"}) is False
     assert surface.can_draw(desktop, client=lambda: {"kind": "desktop"}) is True
 
 
-@pytest.mark.parametrize("platform", ["local", "desktop", "gui", "unknown"])
-def test_webapp_kind_is_text_regardless_of_platform_or_width(platform):
-    # The decision reads the announced kind only. A webapp is text on every platform, including a
-    # desktop browser or a desktop-labelled session; width is not part of the decision.
+@pytest.mark.parametrize("platform", ["local", "desktop", "gui"])
+def test_a_webapp_kind_follows_the_platform_like_any_client(platform):
+    # Only the phone apps are the text set: a web app kind never makes a turn a phone turn. On a
+    # drawing platform it draws; on a platform that can't draw (gui here), the platform decides.
     def webapp():
         return {"kind": "webapp", "name": "hermes-webapp"}
 
-    assert surface.phone_turn(webapp) is True
-    assert surface.can_draw(env(HERMES_SESSION_PLATFORM=platform, HERMES_SESSION_SOURCE="gui"), client=webapp) is False
+    assert surface.phone_turn(webapp) is False
+    draws = platform in ("local", "desktop")
+    assert surface.can_draw(env(HERMES_SESSION_PLATFORM=platform, HERMES_SESSION_SOURCE="gui"), client=webapp) is draws
 
 
-def test_webapp_scope_is_not_phone_browser_specific():
-    # Same desktop platform: a webapp is text, a desktop client still draws.
-    desktop = env(HERMES_SESSION_PLATFORM="desktop", HERMES_SESSION_SOURCE="gui")
-    assert surface.can_draw(desktop, client=lambda: {"kind": "webapp"}) is False
-    assert surface.can_draw(desktop, client=lambda: {"kind": "desktop"}) is True
+def test_a_webapp_turn_saves_a_board_instead_of_a_text_refusal(tmp_path, monkeypatch):
+    # Boards draw in the Webapp, so a drawing turn there stores the board and answers with its tag
+    # (no refusal, policy or otherwise, and the board is really there to draw).
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    surface.note_platform("s-web-draw", "local")
+    monkeypatch.setattr(surface, "_turn_client", lambda: {"kind": "webapp"})
+    result = tools.show_blocks({"blocks": [{"type": "text", "text": "hi"}]}, session_id="s-web-draw")
+    assert "::blocks{" in result and "can't draw blocks" not in result and "by policy" not in result
+    assert list(tmp_path.glob("*.json"))
 
 
-def test_webapp_classification_ignores_device_or_width_fields():
-    # Extra client metadata (device, width, browser) must not change the announced-kind decision.
-    client = {"kind": "webapp", "name": "hermes-webapp", "device": "desktop", "width": 1440, "browser": "chrome"}
-    assert surface.phone_turn(lambda: client) is True
-    assert surface.can_draw(env(HERMES_SESSION_PLATFORM="desktop", HERMES_SESSION_SOURCE="gui"),
-                           client=lambda: client) is False
+def test_a_webapp_on_a_text_platform_still_cant_draw(tmp_path, monkeypatch):
+    # The platform still decides: a webapp kind on a session that can't draw (Telegram) is refused
+    # with the plain can't-draw wording, never the (gone) policy wording.
+    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
+    monkeypatch.setattr(surface, "_turn_client", lambda: {"kind": "webapp"})
+    surface.note_platform("s-web-tg", "telegram")
+    result = tools.show_blocks({"blocks": [{"type": "text", "text": "hi"}]}, session_id="s-web-tg")
+    assert "can't draw blocks" in result and "by policy" not in result and "::blocks" not in result
+    assert list(tmp_path.glob("*.json")) == []
 
 
 def test_desktop_classification_ignores_phone_like_fields():
@@ -188,15 +197,6 @@ def test_a_getter_failure_falls_back_to_the_platform():
 def test_no_client_keeps_the_platform():
     assert surface.can_draw(env(HERMES_SESSION_PLATFORM="desktop"), client=lambda: {}) is True
     assert surface.can_draw(env(HERMES_SESSION_PLATFORM="telegram"), client=lambda: {}) is False
-
-
-def test_a_webapp_turn_makes_show_blocks_state_the_text_policy(tmp_path, monkeypatch):
-    # A web app can draw boards; the refusal states the text policy, not an inability.
-    monkeypatch.setattr(plugin_store, "default_root", lambda: tmp_path)
-    monkeypatch.setattr(surface, "_turn_client", lambda: {"kind": "webapp"})
-    result = tools.show_blocks({"blocks": [{"type": "text", "text": "hi"}]}, session_id="s-web")
-    assert "by policy" in result and "can't draw blocks" not in result and "::blocks" not in result
-    assert list(tmp_path.glob("*.json")) == []
 
 
 def test_a_mobile_turn_makes_show_blocks_say_it_cant_draw(tmp_path, monkeypatch):

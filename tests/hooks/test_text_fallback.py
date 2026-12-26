@@ -1125,13 +1125,14 @@ def test_text_only_swaps_tags_for_a_phone_app_in_a_desktop_session(stored, platf
 
 
 @pytest.mark.parametrize("platform", ["local", "desktop"])
-def test_text_only_swaps_tags_for_a_webapp_client(stored, platform, monkeypatch):
-    # The live client read (no monkeypatched phone_turn) decides: webapp is in the text set.
+def test_text_only_keeps_tags_for_a_webapp_client(stored, platform, monkeypatch):
+    # Boards draw in the Webapp: a webapp turn on a drawing platform keeps its tag (the reply is left
+    # as drawn), through the live client read rather than a patched phone_turn.
     monkeypatch.setattr(tf.surface, "_turn_client", lambda: {"kind": "webapp"})
+    spaced = f'Plan:\n\n::blocks{{id="{stored}"}}'
     reply = f'Plan:\n::blocks{{id="{stored}"}}'
-    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == (
-        "Plan:\n**Kyoto**\n\nDays: 3"
-    )
+    assert tf.text_only(response_text=spaced, session_id="s", model="m", platform=platform) is None
+    assert tf.text_only(response_text=reply, session_id="s", model="m", platform=platform) == spaced
 
 
 @pytest.mark.parametrize("platform", ["local", "desktop"])
