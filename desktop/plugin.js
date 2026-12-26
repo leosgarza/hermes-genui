@@ -15841,6 +15841,7 @@ function Tabs({ labels: labels2, badges = [], panel }) {
   const memory = useContext42(BoardMemory);
   const panelScope = useContext42(BoardMemoryPanel);
   const keys = tabKeys(labels2);
+  const firstKeys = useRef27(keys);
   const { blockId } = useContext42(BlockActions);
   const chain = useContext42(BlockSlot);
   const [answer, pick] = useStoredValue({
@@ -15850,7 +15851,8 @@ function Tabs({ labels: labels2, badges = [], panel }) {
       if (typeof saved === "number") {
         const held = blockId !== void 0 && chain !== null ? peekStored(blockId, chain) : void 0;
         if (typeof held?.value === "string") return null;
-        return Number.isInteger(saved) && saved >= 0 && saved < keys.length ? keys[saved] : null;
+        const first = Number.isInteger(saved) && saved >= 0 ? firstKeys.current[saved] : void 0;
+        return first !== void 0 && keys.includes(first) ? first : null;
       }
       return isTabKey(saved) ? saved : null;
     },
@@ -15888,7 +15890,7 @@ function Tabs({ labels: labels2, badges = [], panel }) {
           badges[i] ? /* @__PURE__ */ jsx74("span", { className: "hb-tab-badge", "aria-hidden": "true", children: badges[i] }) : null
         ]
       },
-      i
+      keys[i]
     )) }),
     /* @__PURE__ */ jsx74("div", { className: "hb-tab-panel hb-appear", role: "tabpanel", id: `${base}-panel`, "aria-labelledby": `${base}-tab-${picked}`, children: memory === null ? slotList2(panel(picked)) : /* @__PURE__ */ jsx74(BoardMemoryPanel.Provider, { value: `${panelScope}/${picked}`, children: slotList2(panel(picked)) }) }, picked)
   ] });

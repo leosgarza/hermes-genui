@@ -221,6 +221,64 @@ describe("a number an earlier version saved", () => {
     });
 });
 
+describe("a saved number that arrives after the board was refreshed", () => {
+  it("still opens the tab at that place in the order the board was first drawn with", async () => {
+    const id = "ab000020";
+    const d: Door = { boards: new Map(), state: new Map(), puts: [] };
+    const b = board(1, OVERVIEW, RISKS, VERDICT);
+    d.boards.set(id, b);
+    d.state.set(id, { [tabsKey(b)]: 1 });   // an earlier version saved "the second tab"
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const base = restFor(d);
+    const rest: Rest = async (path, init) => {
+      if (init?.method !== "PUT" && path.split("?")[0].split("/")[3] === "state") await gate;   // the answer is held back
+      return base(path, init);
+    };
+    render(
+      <BlockActions.Provider value={{ send: async () => "nowhere", fill: () => {}, rest, sessionScope: "tabs" }}>
+        <BlockTag id={id} streaming={false} load={async (blockId) => d.boards.get(blockId) ?? { error: "not found" }} />
+      </BlockActions.Provider>,
+    );
+    await waitFor(() => expect(screen.getAllByRole("tab")).toHaveLength(3));
+    d.boards.set(id, board(2, OVERVIEW, VERDICT, RISKS));   // a refresh reorders before the answer lands
+    act(() => { mountTag(id, d); });
+    await waitFor(() => expect(document.body.textContent).toContain("v2"));
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Overview", "Verdict", "Risks"]);
+    release();
+    await waitFor(() => expect(selected()).toEqual(["Risks"]));
+  });
+});
+
+describe("keyboard focus follows the same tab", () => {
+  it("stays on Risks when the tabs are reordered, and ArrowRight goes to its neighbour", async () => {
+    const id = "ab000021";
+    const d: Door = { boards: new Map(), state: new Map(), puts: [] };
+    await readingRisks(id, d);
+    const risks = screen.getByRole("tab", { name: "Risks" });
+    risks.focus();
+    expect(document.activeElement).toBe(risks);
+    await refreshTo(d, id, board(2, VERDICT, OVERVIEW, RISKS), 2);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Verdict", "Overview", "Risks"]);
+    expect(document.activeElement?.textContent).toBe("Risks");
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });   // Risks is last: its neighbour wraps to Verdict
+    expect(selected()).toEqual(["Verdict"]);
+    expect(document.activeElement?.textContent).toBe("Verdict");
+  });
+
+  it("keeps each tab's id matching the panel's aria-labelledby and the tab's aria-controls", async () => {
+    const id = "ab000022";
+    const d: Door = { boards: new Map(), state: new Map(), puts: [] };
+    await readingRisks(id, d);
+    await refreshTo(d, id, board(2, VERDICT, RISKS, OVERVIEW), 2);
+    const on = screen.getAllByRole("tab").find((t) => t.getAttribute("aria-selected") === "true")!;
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.getAttribute("aria-labelledby")).toBe(on.id);
+    expect(on.getAttribute("aria-controls")).toBe(panel.id);
+    expect(new Set(screen.getAllByRole("tab").map((t) => t.id)).size).toBe(3);
+  });
+});
+
 describe("answers inside a tab", () => {
   const inside = (version: number, ...tabs: unknown[]) => board(version, ...tabs);
   const NOTES = { label: "Notes", children: [

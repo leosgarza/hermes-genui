@@ -49,18 +49,20 @@ export function Tabs({ labels, badges = [], panel }: {
   const memory = useContext(BoardMemory);
   const panelScope = useContext(BoardMemoryPanel);
   const keys = tabKeys(labels);
+  const firstKeys = useRef(keys);   // the order first drawn: a saved number means a place in THAT order, however late it arrives
   const { blockId } = useContext(BlockActions);
   const chain = useContext(BlockSlot);
   const [answer, pick] = useStoredValue<string>({
     door: "identity",
     initial: () => keys[0],
     revive: (saved) => {
-      // a saved number (an earlier version) fits the bar → that tab, by the order drawn now; once the page holds a
-      // name, a number the door still has must not stomp it. Anything else that is not a name is ignored.
+      // a saved number (an earlier version) fits the bar → that tab, by the order first drawn, if it is still here;
+      // once the page holds a name, a number the door still has must not stomp it. Anything else is ignored.
       if (typeof saved === "number") {
         const held = blockId !== undefined && chain !== null ? peekStored(blockId, chain) : undefined;
         if (typeof held?.value === "string") return null;
-        return Number.isInteger(saved) && saved >= 0 && saved < keys.length ? keys[saved] : null;
+        const first = Number.isInteger(saved) && saved >= 0 ? firstKeys.current[saved] : undefined;
+        return first !== undefined && keys.includes(first) ? first : null;
       }
       return isTabKey(saved) ? saved : null;
     },
@@ -81,7 +83,7 @@ export function Tabs({ labels, badges = [], panel }: {
     <div className="hb-tabs">
       <div className="hb-tab-bar" role="tablist" onKeyDown={onKey}>
         {labels.map((label, i) => (
-          <button key={i} type="button" role="tab" id={`${base}-tab-${i}`} aria-controls={`${base}-panel`}
+          <button key={keys[i]} type="button" role="tab" id={`${base}-tab-${i}`} aria-controls={`${base}-panel`}
             aria-selected={i === picked} tabIndex={i === picked ? 0 : -1}
             className={i === picked ? "hb-tab hb-tab-on" : "hb-tab"}
             ref={(el) => { buttons.current[i] = el; }} onClick={() => pick(keys[i])}
