@@ -342,7 +342,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
     // A block on the slide that used the key itself (a chart stepping to its next bar) keeps it.
     if (event.defaultPrevented && !pageTookTheKey.current) return;
     const target = event.target as Element;
-    if (usesArrowKeys(target)) return;
+    if (usesArrowKeys(target, event.key)) return;
     if (event.key === "ArrowRight") next();
     else if (event.key === "ArrowLeft") previous();
     // The keys a presenter's clicker sends, and the ones a presentation answers to. In a reply they stay the page's.

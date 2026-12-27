@@ -2,6 +2,15 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixes
+
+- **A wide table can be scrolled with the keyboard, and shows there is more.** While a table is wider than its box, Tab reaches its
+  sideways scroller (named from the caption), Left and Right move it (also at its ends, so the slide or note page behind it stays; every
+  other key is the slide's or the page's), and a soft shadow sits on an edge only while more table lies that way. A table that fits
+  keeps no extra tab stop.
+
 ## 0.6.0 — slides, books, films and videos, and boards in phone apps
 
 Ask for a presentation and get slides you can present. Ask for study notes and get a book you can page through. And

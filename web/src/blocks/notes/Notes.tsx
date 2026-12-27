@@ -15,7 +15,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import { useStoredValue } from "../../core/blockState";
 import type { DrawChildren } from "../../core/types";
-import { usesArrowKeys } from "../../lib/keys";
+import { isTableScroller, usesArrowKeys } from "../../lib/keys";
 import { lessMotion } from "../../lib/motion";
 import { fingerLifted, pageRustle } from "../../lib/paperSound";
 import { afterParagraph, dragProgress, dragReach, fingerWay, landing, paced, pageOfOffset, restingPage, turnsOver } from "./book";
@@ -320,8 +320,11 @@ export function Notes({ title, intro, by, cover, look: written, sections, draw, 
   function onKey(event: KeyboardEvent<HTMLElement>) {
     if (event.defaultPrevented) return;
     const target = event.target as Element;
-    if (usesArrowKeys(target)) return;
-    if (book.current && movesSideways(target, book.current)) return;
+    if (usesArrowKeys(target, event.key)) return;
+    // The table's own scroller keeps only Left and Right (above); the other keys are the page's. A box around the
+    // table that scrolls sideways still keeps them.
+    const from = isTableScroller(target) ? target.parentElement : target;
+    if (book.current && movesSideways(from, book.current)) return;
     if (event.key === "ArrowRight" || event.key === "PageDown") step(1);
     else if (event.key === "ArrowLeft" || event.key === "PageUp") step(-1);
     else return;

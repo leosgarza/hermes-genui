@@ -723,3 +723,117 @@ describe("Story: a presentation", () => {
     }
   });
 });
+
+describe("A wide table's scroller on a slide keeps the arrow keys", () => {
+  // jsdom has no layout, so the table's widths are faked and a ResizeObserver stub fires the measure.
+  const deck = { type: "story", title: "Parts", slides: [
+    { title: "Repairs by shop", children: [{ type: "table", caption: "Repairs", columns: [
+      { id: "shop", label: "Shop" }, { id: "city", label: "City" }, { id: "due", label: "Due" },
+    ], rows: [{ shop: "Harbour Tools", city: "Leeds", due: "2026-12-14" }] }] },
+    { title: "Words only" },
+  ] };
+
+  function drawWide(scrollWidth: number) {
+    const watchers: Array<() => void> = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(cb: () => void) { watchers.push(cb); }
+      observe() {}
+      disconnect() {}
+    });
+    const view = render(<Blocks blocks={readBlocks([deck])} />);
+    const measure = () => {
+      document.querySelectorAll(".hb-table-x").forEach((el) => {
+        Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 100 });
+        Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => scrollWidth });
+      });
+      act(() => { watchers.forEach((cb) => cb()); });
+    };
+    measure();
+    return { ...view, measure };
+  }
+  const scrollerIn = (root: ParentNode) => root.querySelector(".hb-table-x") as HTMLElement;
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("does not turn the slide on a sideways key while the scroller has the focus", () => {
+    const { container } = drawWide(260);
+    const scroller = scrollerIn(container);
+    expect(scroller.getAttribute("tabindex")).toBe("0");
+    // false: the table took the key, and the slide stays
+    expect(fireEvent.keyDown(scroller, { key: "ArrowRight" })).toBe(false);
+    fireEvent.keyDown(scroller, { key: "ArrowLeft" });
+    expect(container.querySelector(".hb-story")?.getAttribute("data-at")).toBe("0");
+    // With the focus on the row of slides, the same key still turns the slide.
+    fireEvent.keyDown(container.querySelector(".hb-story-track")!, { key: "ArrowRight" });
+    expect(container.querySelector(".hb-story")?.getAttribute("data-at")).toBe("1");
+  });
+
+  it("keeps the arrow keys when the table is only a pixel wider than its box", () => {
+    const { container } = drawWide(101);
+    const scroller = scrollerIn(container);
+    expect(scroller.getAttribute("tabindex")).toBe("0");
+    expect(fireEvent.keyDown(scroller, { key: "ArrowRight" })).toBe(false);
+    expect(container.querySelector(".hb-story")?.getAttribute("data-at")).toBe("0");
+  });
+
+  const sizeScroller = (scroller: HTMLElement, left: number) =>
+    Object.defineProperty(scroller, "scrollLeft", { configurable: true, get: () => left });
+
+  it("uses Left and Right at the two ends too, so the slide stays and the browser does not carry them on", () => {
+    const { container } = drawWide(260);   // the far end is 160
+    const scroller = scrollerIn(container);
+    sizeScroller(scroller, 160);
+    expect(fireEvent.keyDown(scroller, { key: "ArrowRight" })).toBe(false);
+    sizeScroller(scroller, 0);
+    expect(fireEvent.keyDown(scroller, { key: "ArrowLeft" })).toBe(false);
+    expect(container.querySelector(".hb-story")?.getAttribute("data-at")).toBe("0");
+  });
+
+  it("answers to every other key with the scroller focused as it does anywhere else on the slide", () => {
+    // Inline, a key outside Left and Right is the page's; on the full screen the clicker keys move the slide.
+    const { container } = drawWide(260);
+    const at = () => container.querySelector(".hb-story")?.getAttribute("data-at");
+    const scroller = scrollerIn(container);
+    for (const key of ["PageDown", "PageUp", " ", "Enter", "Home", "End"]) {
+      expect(fireEvent.keyDown(scroller, { key })).toBe(true);
+      expect(at()).toBe("0");
+    }
+  });
+
+  it("on the full screen, PageDown, PageUp, Space, Enter, Home and End still move the slide with the scroller focused", () => {
+    const { container, measure } = drawWide(260);
+    fireEvent.click(screen.getByRole("button", { name: "Present" }));
+    measure();
+    const full = container.querySelector("dialog.hb-story-show") as HTMLElement;
+    const at = () => full.querySelector(".hb-story-showing")?.getAttribute("data-at");
+    const scroller = scrollerIn(full);
+    expect(scroller.getAttribute("tabindex")).toBe("0");
+    const moves: Array<[string, boolean, string]> = [["PageDown", false, "1"], ["PageUp", false, "0"], [" ", false, "1"], [" ", true, "0"], ["End", false, "2"], ["Home", false, "0"], ["Enter", false, "1"]];
+    for (const [key, shiftKey, slide] of moves) {
+      expect(fireEvent.keyDown(scroller, { key, shiftKey })).toBe(false);   // the slide used the key
+      expect(at()).toBe(slide);
+    }
+  });
+
+  it("turns the slide as before when the table fits (no stop)", () => {
+    const { container } = drawWide(100);
+    const scroller = scrollerIn(container);
+    expect(scroller.getAttribute("tabindex")).toBeNull();
+    fireEvent.keyDown(scroller, { key: "ArrowRight" });
+    expect(container.querySelector(".hb-story")?.getAttribute("data-at")).toBe("1");
+  });
+
+  it("keeps them on the full screen too, and turns the slide from anywhere else there", () => {
+    const { container, measure } = drawWide(260);
+    fireEvent.click(screen.getByRole("button", { name: "Present" }));
+    measure();   // the full screen draws the table again
+    const full = container.querySelector("dialog.hb-story-show") as HTMLElement;
+    const at = () => full.querySelector(".hb-story-showing")?.getAttribute("data-at");
+    const scroller = scrollerIn(full);
+    expect(scroller.getAttribute("tabindex")).toBe("0");
+    expect(fireEvent.keyDown(scroller, { key: "ArrowRight" })).toBe(false);
+    expect(at()).toBe("0");
+    fireEvent.keyDown(within(full).getByRole("button", { name: "Play" }), { key: "ArrowRight" });
+    expect(at()).toBe("1");
+  });
+});

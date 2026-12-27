@@ -8,7 +8,7 @@
 // row's DATA, not to a seat, a page or a hidden filter, so it rides filtering and paging and survives a
 // refresh that keeps the data (pick.ts has the whole rule). A table without that word draws exactly what it
 // drew before it existed.
-import { useContext, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent } from "react";
 import { BoardPersistence } from "../../core/blockState";
 import { makeSentRows, readSentRows } from "./sentRows";
 import {
@@ -20,11 +20,14 @@ import { BlockActions, SENT_WORDS, type SendResult } from "../../host/actions";
 import { useInfo } from "../../core/info/useInfo";
 import { Icon } from "../../lib/Icon";
 import { formatNumber } from "../../lib/format";
+import { lessMotion } from "../../lib/motion";
 import { shownCell, wraps } from "./cells";
 import { livePicks, pickedMessage, rowKey, rowMatches, selectedRows } from "./pick";
 import type { Aggregate, AggregateOp, StructuredRow, StructuredTable as TableBlock } from "./read";
 
 const PAGE = 10;
+// How far Left or Right moves a wide table's scroller (the browser's own step for an arrow key).
+const KEY_STEP = 40;
 
 function aggregateValue(rows: StructuredRow[], a: Aggregate): number | null {
   const values = rows.map((r) => r.cells[a.column]?.value).filter((v): v is number => v !== undefined);
@@ -124,12 +127,69 @@ export function StructuredTable(table: TableBlock) {
   const span = columns.length + (interactive ? 1 : 0);
   // The first column stays put (sticky) once any row has details, so a row's ⓘ is always in view.
   const anyInfo = rows.some((r) => r.info?.length);
+  // Only a table wider than its box gets the scroller's tab stop and label; a stop on every small table is a nuisance.
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const shade = useRef<HTMLDivElement | null>(null);
+  const [wide, setWide] = useState(false);
+  // One rule for "more table lies to the right": a whole pixel or more of it is out of view from `from`, the scroll
+  // position. The tab stop asks it from the start (0), the right shadow from where the box is now, so a box that
+  // has the stop also has the shadow at the start. scrollWidth and clientWidth are whole pixels, so at the far end
+  // they can be less than a pixel off the real width: that counts as the end.
+  const moreRight = (el: HTMLElement, from: number) => el.scrollWidth - el.clientWidth - from >= 1;
+  // The edge shadow is a strip on top of the scroller, not its background: heading cells and the pinned first
+  // column paint over a scroller background.
+  const shadeEdge = (el: HTMLElement) => {
+    const strip = shade.current;
+    if (!strip) return;
+    strip.classList.toggle("hb-table-x-left", el.scrollLeft > 0);
+    strip.classList.toggle("hb-table-x-right", moreRight(el, el.scrollLeft));
+  };
+  const measure = () => {
+    const box = scroller.current;
+    if (!box) return;
+    setWide(moreRight(box, 0));
+    shadeEdge(box);
+  };
+  // Left and Right move the table by one step, and the key stops here: left to the browser, a key pressed at an end (or
+  // while a glide is still running toward it) would be carried on to the slide or page behind the table.
+  // Keys with Alt, Ctrl, Cmd or Shift stay the browser's.
+  const step = (e: KeyboardEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (!wide || e.target !== el || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    // A held key goes step by step, not glide by glide.
+    el.scrollBy?.({ left: e.key === "ArrowRight" ? KEY_STEP : -KEY_STEP, behavior: e.repeat || lessMotion() ? "auto" : "smooth" });
+  };
+  // After every render: paging or filtering can widen the table while the box keeps its size, so no
+  // ResizeObserver fires. Setting an unchanged value does not redraw.
+  useLayoutEffect(measure);
+  // Width changes that come without a render (as in chart/useWidth.ts): the box changing size, or the table growing
+  // inside a box that keeps its size (wider text, for one).
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    const grid = el.querySelector("table");
+    if (grid) watcher.observe(grid);
+    return () => watcher.disconnect();
+  }, []);
 
   return (
     <div className={`hb-card hb-table-card hb-table hb-table-structured${interactive ? " hb-table-interactive" : ""}`}>
       {/* Wider than the chat (a phone), the table scrolls sideways in here; a row's open details fit the part in view
           (table.css). */}
-      <div className="hb-table-x">
+      <div className="hb-table-x-wrap">
+      <div
+        ref={scroller}
+        className="hb-table-x"
+        role={wide ? "region" : undefined}
+        aria-label={wide ? (caption ? `${caption}, scrolls sideways` : "Table, scrolls sideways") : undefined}
+        tabIndex={wide ? 0 : undefined}
+        onScroll={(e) => shadeEdge(e.currentTarget)}
+        onKeyDown={step}
+      >
       <table className="hb-table-grid">
         {caption && <caption className="hb-table-caption">{caption}</caption>}
         <thead>
@@ -186,6 +246,8 @@ export function StructuredTable(table: TableBlock) {
           </tfoot>
         )}
       </table>
+      </div>
+      <div ref={shade} className="hb-table-x-shade" aria-hidden="true" />
       </div>
       {(searching || pages > 1 || interactive) && (
         <div className="hb-table-tools">

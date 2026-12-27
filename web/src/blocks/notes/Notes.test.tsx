@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Blocks } from "../../core/Blocks";
 import { readBlocks } from "../../core/readBlocks";
 import { BlockActions } from "../../host/actions";
+import { withStyles } from "../../core/testing";
 import { forgetBoards } from "../checklist/savedState";
+import tableCss from "../table/table.css?raw";
 import { Notes } from "./Notes";
 import type { NotesBlock } from "./read";
 
@@ -271,6 +273,97 @@ describe("Notes", () => {
     vi.spyOn(figure, "scrollWidth", "get").mockReturnValue(900);
     fireEvent.keyDown(figure, { key: "ArrowRight" });
     expect(countOf(container)).toBe("1 of 3");
+  });
+});
+
+describe("A wide table's scroller in a note keeps the arrow keys", () => {
+  const withTable = { type: "notes", title: "Parts", sections: [
+    { title: "Repairs", text: "Where the money went.", children: [{ type: "table", caption: "Repairs", columns: [
+      { id: "shop", label: "Shop" }, { id: "city", label: "City" },
+    ], rows: [{ shop: "Harbour Tools", city: "Leeds" }] }] },
+    { title: "Next", text: "More words." },
+  ] };
+
+  function drawWide(scrollWidth: number) {
+    const watchers: Array<() => void> = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(cb: () => void) { watchers.push(cb); }
+      observe() {}
+      disconnect() {}
+    });
+    // A card 300px wide, where the second section starts on the second page: the page can turn, at once.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0 } as DOMRect);
+    vi.spyOn(Element.prototype, "getClientRects").mockImplementation(function (this: Element) {
+      if (this.classList.contains("hb-notes-section")) return [{ left: 320 }, { left: 620 }] as any;
+      if (this.classList.contains("hb-notes-heading")) return [{ left: 320 }] as any;
+      return [] as any;
+    });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const unstyle = withStyles(tableCss);
+    const view = draw(withTable);
+    document.querySelectorAll(".hb-table-x").forEach((el) => {
+      Object.defineProperty(el, "clientWidth", { configurable: true, get: () => 100 });
+      Object.defineProperty(el, "scrollWidth", { configurable: true, get: () => scrollWidth });
+    });
+    act(() => { watchers.forEach((cb) => cb()); });
+    return { ...view, unstyle };
+  }
+  const bookOf = (container: HTMLElement) => container.querySelector(".hb-notes-book") as HTMLElement;
+  const countOf = (container: HTMLElement) => container.querySelector(".hb-notes-count")?.textContent;
+
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+  // A note leaves a box that scrolls sideways by more than a pixel to the browser by itself (movesSideways); the focused
+  // scroller keeps the keys at exactly one pixel too.
+  it.each([["well wider than its box", 260], ["a pixel wider than its box", 101]])(
+    "does not turn the page on a sideways key while the scroller has the focus, %s",
+    (_name, scrollWidth) => {
+      const { container, unstyle } = drawWide(scrollWidth);
+      const scroller = container.querySelector(".hb-table-x") as HTMLElement;
+      expect(scroller.getAttribute("tabindex")).toBe("0");
+      const before = countOf(container);
+      expect(fireEvent.keyDown(scroller, { key: "ArrowRight" })).toBe(false);   // the table took the key
+      expect(countOf(container)).toBe(before);
+      // With the focus on the book, the same key turns the page.
+      fireEvent.keyDown(bookOf(container), { key: "ArrowRight" });
+      expect(countOf(container)).not.toBe(before);
+      unstyle();
+    },
+  );
+
+  // Left and Right stay with the table; every other key is the page's, however wide the table is.
+  it.each([["well wider than its box", 260], ["a pixel wider than its box", 101]])(
+    "turns the page on PageDown and PageUp with the scroller focused, %s",
+    (_name, scrollWidth) => {
+      const { container, unstyle } = drawWide(scrollWidth);
+      const scroller = container.querySelector(".hb-table-x") as HTMLElement;
+      const before = countOf(container);
+      expect(fireEvent.keyDown(scroller, { key: "PageDown" })).toBe(false);   // the page took the key
+      expect(countOf(container)).not.toBe(before);
+      expect(fireEvent.keyDown(scroller, { key: "PageUp" })).toBe(false);
+      expect(countOf(container)).toBe(before);
+      unstyle();
+    },
+  );
+
+  it("still leaves the keys to any other box that scrolls sideways, and to a field", () => {
+    const { container, unstyle } = drawWide(260);
+    const before = countOf(container);
+    const box = document.createElement("div");
+    box.tabIndex = 0;
+    box.style.overflowX = "auto";
+    Object.defineProperty(box, "scrollWidth", { configurable: true, get: () => 300 });
+    Object.defineProperty(box, "clientWidth", { configurable: true, get: () => 100 });
+    const field = document.createElement("input");
+    bookOf(container).append(box, field);
+    for (const target of [box, field]) {
+      for (const key of ["PageDown", "ArrowRight"]) {
+        expect(fireEvent.keyDown(target, { key })).toBe(true);   // nobody took the key
+        expect(countOf(container)).toBe(before);
+      }
+    }
+    unstyle();
   });
 });
 

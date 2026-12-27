@@ -84,7 +84,42 @@
 .hb-section .hb-table-card { background: none; border: 0; }
 /* Structured tables: typed columns, local filter, pages, aggregates and source chips. */
 /* Wider than the chat (a phone), the table scrolls sideways inside its card instead of being cut off. */
-.hb-table-structured .hb-table-x { overflow-x: auto; overflow-y: hidden; }
+/* While more table lies one way, a soft 12px shadow marks that edge. A strip on top of the scroller draws it, so
+   heading cells and the pinned first column cannot paint over it; StructuredTable.tsx sets its left/right classes. */
+.hb-table-structured .hb-table-x-wrap { position: relative; }
+.hb-table-structured .hb-table-x { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.hb-table-structured .hb-table-x-shade {
+  position: absolute; inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.hb-table-structured .hb-table-x-shade.hb-table-x-right {
+  background:
+    linear-gradient(to left, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) right center,
+    linear-gradient(to left, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) right center;
+  background-repeat: no-repeat;
+  background-size: 12px 100%, 12px 100%;
+}
+.hb-table-structured .hb-table-x-shade.hb-table-x-left {
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) left center,
+    linear-gradient(to right, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) left center;
+  background-repeat: no-repeat;
+  background-size: 12px 100%, 12px 100%;
+}
+.hb-table-structured .hb-table-x-shade.hb-table-x-left.hb-table-x-right {
+  background:
+    linear-gradient(to right, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) left center,
+    linear-gradient(to left, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) right center,
+    linear-gradient(to right, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) left center,
+    linear-gradient(to left, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) right center;
+  background-repeat: no-repeat;
+  background-size: 12px 100%, 12px 100%, 12px 100%, 12px 100%;
+}
+/* The card clips what lies outside it, and the pinned column, the heading cells and the strip paint over the scroller, so the
+   focus ring is drawn by the strip: inside the box, above all of them. Rounded like the card, so its corners are not clipped. */
+.hb-table-structured .hb-table-x:focus-visible { outline: none; }
+.hb-table-structured .hb-table-x:focus-visible ~ .hb-table-x-shade { outline: 2px solid var(--hb-accent); outline-offset: -2px; border-radius: 16px; }
 .hb-table-structured .hb-table-grid > tbody > tr > td.hb-wrap { overflow-wrap: anywhere; }
 .hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: calc(13 * var(--hb-px, 1px)); }
 /* The cell size is set on the cells of the grid itself, not on every cell below the card: a plain table opened in

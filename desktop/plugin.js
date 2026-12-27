@@ -261,7 +261,7 @@ function installLinkOpener(doc, open) {
 }
 
 // src/host/BlockTag.tsx
-import { useContext as useContext51, useEffect as useEffect23, useLayoutEffect as useLayoutEffect19, useReducer as useReducer3, useRef as useRef37, useState as useState49 } from "react";
+import { useContext as useContext51, useEffect as useEffect23, useLayoutEffect as useLayoutEffect20, useReducer as useReducer3, useRef as useRef37, useState as useState49 } from "react";
 
 // src/core/Blocks.tsx
 import { Component as ReactComponent, Fragment as Fragment37, useContext as useContext48, useEffect as useEffect20, useRef as useRef35 } from "react";
@@ -7280,7 +7280,7 @@ function Source({ text, url, title, items }) {
 import { useState as useState22 } from "react";
 
 // src/blocks/table/StructuredTable.tsx
-import { useContext as useContext30, useMemo as useMemo10, useRef as useRef14, useState as useState21, useSyncExternalStore } from "react";
+import { useContext as useContext30, useLayoutEffect as useLayoutEffect10, useMemo as useMemo10, useRef as useRef14, useState as useState21, useSyncExternalStore } from "react";
 
 // src/blocks/table/sort.ts
 var GAP2 = "\u2013";
@@ -7655,6 +7655,7 @@ function readSentRows(value, table) {
 // src/blocks/table/StructuredTable.tsx
 import { Fragment as Fragment16, jsx as jsx50, jsxs as jsxs42 } from "react/jsx-runtime";
 var PAGE2 = 10;
+var KEY_STEP = 40;
 function aggregateValue(rows, a) {
   const values = rows.map((r) => r.cells[a.column]?.value).filter((v) => v !== void 0);
   if (a.op === "count") return values.length;
@@ -7726,52 +7727,100 @@ function StructuredTable(table) {
   const message = pickedMessage(caption2, columns, rows, picked);
   const span = columns.length + (interactive ? 1 : 0);
   const anyInfo = rows.some((r) => r.info?.length);
+  const scroller = useRef14(null);
+  const shade2 = useRef14(null);
+  const [wide, setWide] = useState21(false);
+  const moreRight = (el, from) => el.scrollWidth - el.clientWidth - from >= 1;
+  const shadeEdge = (el) => {
+    const strip = shade2.current;
+    if (!strip) return;
+    strip.classList.toggle("hb-table-x-left", el.scrollLeft > 0);
+    strip.classList.toggle("hb-table-x-right", moreRight(el, el.scrollLeft));
+  };
+  const measure = () => {
+    const box = scroller.current;
+    if (!box) return;
+    setWide(moreRight(box, 0));
+    shadeEdge(box);
+  };
+  const step = (e) => {
+    const el = e.currentTarget;
+    if (!wide || e.target !== el || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    el.scrollBy?.({ left: e.key === "ArrowRight" ? KEY_STEP : -KEY_STEP, behavior: e.repeat || lessMotion() ? "auto" : "smooth" });
+  };
+  useLayoutEffect10(measure);
+  useLayoutEffect10(() => {
+    const el = scroller.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    const grid = el.querySelector("table");
+    if (grid) watcher.observe(grid);
+    return () => watcher.disconnect();
+  }, []);
   return /* @__PURE__ */ jsxs42("div", { className: `hb-card hb-table-card hb-table hb-table-structured${interactive ? " hb-table-interactive" : ""}`, children: [
-    /* @__PURE__ */ jsx50("div", { className: "hb-table-x", children: /* @__PURE__ */ jsxs42("table", { className: "hb-table-grid", children: [
-      caption2 && /* @__PURE__ */ jsx50("caption", { className: "hb-table-caption", children: caption2 }),
-      /* @__PURE__ */ jsx50("thead", { children: /* @__PURE__ */ jsxs42("tr", { children: [
-        interactive && /* @__PURE__ */ jsx50("th", { className: "hb-pick", scope: "col", "aria-label": "Select" }),
-        columns.map((c, ci) => /* @__PURE__ */ jsx50("th", { scope: "col", className: cellClass(c.align, anyInfo && ci === 0), children: c.label }, c.id))
-      ] }) }),
-      /* @__PURE__ */ jsxs42("tbody", { children: [
-        slice.map((row, i) => {
-          const key = rowKey(row, columns);
-          const first = columns[0] ? shownCell(row.cells[columns[0].id], columns[0]) : "";
-          return /* @__PURE__ */ jsx50(
-            TableRow,
-            {
-              row,
-              rows,
-              columns,
-              id: `rows.${rows.indexOf(row)}`,
-              first,
-              span,
-              sticky: anyInfo,
-              previouslySent: previousIndices.has(rows.indexOf(row)),
-              pick: interactive ? {
-                checked: picked.includes(key),
-                onChange: () => setPicked((p) => p.includes(key) ? p.filter((x) => x !== key) : [...p, key]),
-                label: `Select row ${first || `#${(current - 1) * PAGE2 + i + 1}`}`
-              } : null
-            },
-            rowKeys.get(row) ?? rowKey(row, columns)
-          );
-        }),
-        !slice.length && /* @__PURE__ */ jsx50("tr", { children: /* @__PURE__ */ jsx50("td", { colSpan: span, className: "hb-table-empty-cell", children: searching && query.trim() ? `Nothing matches \u201C${query.trim()}\u201D.` : "No rows match." }) })
-      ] }),
-      aggregates.length > 0 && /* @__PURE__ */ jsx50("tfoot", { children: /* @__PURE__ */ jsxs42("tr", { children: [
-        interactive && /* @__PURE__ */ jsx50("td", { className: "hb-pick" }),
-        columns.map((column, ci) => {
-          const a = aggregates.find((item) => item.column === column.id);
-          if (!a) return /* @__PURE__ */ jsx50("td", {}, column.id);
-          const value = aggregateValue(filtered, a);
-          return /* @__PURE__ */ jsxs42("td", { children: [
-            /* @__PURE__ */ jsx50("span", { className: "hb-table-aggregate-label", children: ci === 0 ? a.label : aggregateLabel(a.op) }),
-            value !== null ? ` ${formatNumber(value)}` : ` ${shownCell(void 0, column)}`
-          ] }, column.id);
-        })
-      ] }) })
-    ] }) }),
+    /* @__PURE__ */ jsxs42("div", { className: "hb-table-x-wrap", children: [
+      /* @__PURE__ */ jsx50(
+        "div",
+        {
+          ref: scroller,
+          className: "hb-table-x",
+          role: wide ? "region" : void 0,
+          "aria-label": wide ? caption2 ? `${caption2}, scrolls sideways` : "Table, scrolls sideways" : void 0,
+          tabIndex: wide ? 0 : void 0,
+          onScroll: (e) => shadeEdge(e.currentTarget),
+          onKeyDown: step,
+          children: /* @__PURE__ */ jsxs42("table", { className: "hb-table-grid", children: [
+            caption2 && /* @__PURE__ */ jsx50("caption", { className: "hb-table-caption", children: caption2 }),
+            /* @__PURE__ */ jsx50("thead", { children: /* @__PURE__ */ jsxs42("tr", { children: [
+              interactive && /* @__PURE__ */ jsx50("th", { className: "hb-pick", scope: "col", "aria-label": "Select" }),
+              columns.map((c, ci) => /* @__PURE__ */ jsx50("th", { scope: "col", className: cellClass(c.align, anyInfo && ci === 0), children: c.label }, c.id))
+            ] }) }),
+            /* @__PURE__ */ jsxs42("tbody", { children: [
+              slice.map((row, i) => {
+                const key = rowKey(row, columns);
+                const first = columns[0] ? shownCell(row.cells[columns[0].id], columns[0]) : "";
+                return /* @__PURE__ */ jsx50(
+                  TableRow,
+                  {
+                    row,
+                    rows,
+                    columns,
+                    id: `rows.${rows.indexOf(row)}`,
+                    first,
+                    span,
+                    sticky: anyInfo,
+                    previouslySent: previousIndices.has(rows.indexOf(row)),
+                    pick: interactive ? {
+                      checked: picked.includes(key),
+                      onChange: () => setPicked((p) => p.includes(key) ? p.filter((x) => x !== key) : [...p, key]),
+                      label: `Select row ${first || `#${(current - 1) * PAGE2 + i + 1}`}`
+                    } : null
+                  },
+                  rowKeys.get(row) ?? rowKey(row, columns)
+                );
+              }),
+              !slice.length && /* @__PURE__ */ jsx50("tr", { children: /* @__PURE__ */ jsx50("td", { colSpan: span, className: "hb-table-empty-cell", children: searching && query.trim() ? `Nothing matches \u201C${query.trim()}\u201D.` : "No rows match." }) })
+            ] }),
+            aggregates.length > 0 && /* @__PURE__ */ jsx50("tfoot", { children: /* @__PURE__ */ jsxs42("tr", { children: [
+              interactive && /* @__PURE__ */ jsx50("td", { className: "hb-pick" }),
+              columns.map((column, ci) => {
+                const a = aggregates.find((item) => item.column === column.id);
+                if (!a) return /* @__PURE__ */ jsx50("td", {}, column.id);
+                const value = aggregateValue(filtered, a);
+                return /* @__PURE__ */ jsxs42("td", { children: [
+                  /* @__PURE__ */ jsx50("span", { className: "hb-table-aggregate-label", children: ci === 0 ? a.label : aggregateLabel(a.op) }),
+                  value !== null ? ` ${formatNumber(value)}` : ` ${shownCell(void 0, column)}`
+                ] }, column.id);
+              })
+            ] }) })
+          ] })
+        }
+      ),
+      /* @__PURE__ */ jsx50("div", { ref: shade2, className: "hb-table-x-shade", "aria-hidden": "true" })
+    ] }),
     (searching || pages > 1 || interactive) && /* @__PURE__ */ jsxs42("div", { className: "hb-table-tools", children: [
       searching && /* @__PURE__ */ jsx50(
         "input",
@@ -10472,14 +10521,14 @@ function readFlip(raw, here) {
 }
 
 // src/blocks/story/Story.tsx
-import { useCallback as useCallback5, useContext as useContext38, useEffect as useEffect9, useLayoutEffect as useLayoutEffect12, useRef as useRef18, useState as useState28 } from "react";
+import { useCallback as useCallback5, useContext as useContext38, useEffect as useEffect9, useLayoutEffect as useLayoutEffect13, useRef as useRef18, useState as useState28 } from "react";
 
 // src/core/info/InfoPanel.tsx
 import {
   useContext as useContext36,
   useEffect as useEffect6,
   useId as useId6,
-  useLayoutEffect as useLayoutEffect10,
+  useLayoutEffect as useLayoutEffect11,
   useReducer as useReducer2,
   useRef as useRef15,
   useState as useState25
@@ -10532,7 +10581,7 @@ function InfoPanel({ open, onClose, onNoRoom }) {
   const [at2, setAt] = useState25(null);
   const anchor = useRef15(open.anchor);
   anchor.current = open.anchor;
-  useLayoutEffect10(() => {
+  useLayoutEffect11(() => {
     const panel = root.current;
     const board = panel?.parentElement;
     if (!panel || !board || !open.anchor.isConnected) return;
@@ -10565,10 +10614,10 @@ function InfoPanel({ open, onClose, onNoRoom }) {
     };
   }, []);
   const shown = at2 !== null;
-  useLayoutEffect10(() => {
+  useLayoutEffect11(() => {
     if (shown) title.current?.focus({ preventScroll: true });
   }, [shown]);
-  useLayoutEffect10(() => {
+  useLayoutEffect11(() => {
     const panel = root.current;
     return () => {
       const mark = anchor.current;
@@ -10637,7 +10686,7 @@ import {
   useContext as useContext37,
   useEffect as useEffect7,
   useId as useId7,
-  useLayoutEffect as useLayoutEffect11,
+  useLayoutEffect as useLayoutEffect12,
   useRef as useRef16,
   useState as useState26
 } from "react";
@@ -10650,7 +10699,7 @@ function BoardInfoSheet() {
   const last = useRef16(null);
   if (open) last.current = open;
   const [drawn2, setDrawn] = useState26(false);
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     if (open) setDrawn(true);
   }, [open]);
   const leaving = !open && drawn2;
@@ -10754,17 +10803,17 @@ function InfoSheet({ open, leaving, onClose }) {
   const titleId = useId7();
   const anchor = useRef16(open.anchor);
   anchor.current = open.anchor;
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     title.current?.focus({ preventScroll: true });
   }, []);
   const giveFocusBack = () => {
     const mark = anchor.current;
     if (sheet.current?.contains(document.activeElement) && mark.isConnected) mark.focus({ preventScroll: true });
   };
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     if (leaving) giveFocusBack();
   }, [leaving]);
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     const node = sheet.current;
     return () => {
       const mark = anchor.current;
@@ -10854,7 +10903,7 @@ function InfoSheet({ open, leaving, onClose }) {
     }
     el.style.transform = "";
   };
-  useLayoutEffect11(() => {
+  useLayoutEffect12(() => {
     if (leaving && sheet.current) sheet.current.style.transform = "";
   }, [leaving]);
   const onDim = (e) => {
@@ -11209,10 +11258,14 @@ function ThemePicker({ theme, pick }) {
 }
 
 // src/lib/keys.ts
-function usesArrowKeys(focused) {
+function usesArrowKeys(focused, key) {
   const tag = focused.tagName;
   if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "VIDEO") return true;
+  if ((key === "ArrowLeft" || key === "ArrowRight") && isTableScroller(focused)) return true;
   return focused.isContentEditable === true;
+}
+function isTableScroller(el) {
+  return el.matches(".hb-table-x[role=region]");
 }
 
 // src/blocks/story/Story.tsx
@@ -11287,7 +11340,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
   const leaveNow = useRef18(leave);
   leaveNow.current = leave;
   const startAt = showing?.startAt;
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     const box = screen.current;
     if (startAt === void 0 || !box) return;
     if (typeof box.showModal === "function") {
@@ -11362,7 +11415,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
       box.removeEventListener("pointerdown", wake);
     };
   }, [startAt]);
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     const el = track.current;
     const card = el?.parentElement;
     if (!el || !card) return;
@@ -11407,7 +11460,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
       window.clearTimeout(timer);
     };
   }, [count2]);
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     const el = track.current;
     if (!el || !stack2.current) return;
     showSlides(stack2.current, progressOf(el.scrollLeft, el.clientWidth, resting));
@@ -11448,7 +11501,7 @@ function Deck({ title, slides, transition, draw, theme, pickTheme, showing, onLe
   function onKey(event) {
     if (event.defaultPrevented && !pageTookTheKey.current) return;
     const target = event.target;
-    if (usesArrowKeys(target)) return;
+    if (usesArrowKeys(target, event.key)) return;
     if (event.key === "ArrowRight") next();
     else if (event.key === "ArrowLeft") previous();
     else if (!fullScreen) return;
@@ -11852,7 +11905,7 @@ function Picture2({ picture, on }) {
 function Counting({ to, unit, on, lasts = 900 }) {
   const [counted, setCounted] = useState28(0);
   const still = lessMotion();
-  useLayoutEffect12(() => {
+  useLayoutEffect13(() => {
     if (!on || still) return;
     setCounted(0);
     const began = performance.now();
@@ -13108,7 +13161,7 @@ function readMotion(raw, here) {
 }
 
 // src/blocks/drawing/Drawing.tsx
-import { useLayoutEffect as useLayoutEffect13, useMemo as useMemo12, useRef as useRef20, useState as useState30 } from "react";
+import { useLayoutEffect as useLayoutEffect14, useMemo as useMemo12, useRef as useRef20, useState as useState30 } from "react";
 
 // src/blocks/drawing/clean.ts
 var SVG_MAX = 2e4;
@@ -13188,7 +13241,7 @@ function Drawing({ title, caption: caption2, svg, ratio }) {
   const box = useRef20(null);
   const [ink, setInk] = useState30("");
   const [failed, setFailed] = useState30(false);
-  useLayoutEffect13(() => {
+  useLayoutEffect14(() => {
     const el = box.current;
     if (!el) return;
     const read = () => setInk(getComputedStyle(el).color);
@@ -13233,7 +13286,7 @@ function Drawing({ title, caption: caption2, svg, ratio }) {
 }
 
 // src/blocks/notes/Notes.tsx
-import { Fragment as Fragment25, useEffect as useEffect12, useLayoutEffect as useLayoutEffect14, useRef as useRef22, useState as useState32 } from "react";
+import { Fragment as Fragment25, useEffect as useEffect12, useLayoutEffect as useLayoutEffect15, useRef as useRef22, useState as useState32 } from "react";
 
 // src/lib/paperSound.ts
 var LASTS = 0.34;
@@ -13801,7 +13854,7 @@ function Notes({ title, intro, by, cover, look: written, sections, draw, keptLoo
     const el = book.current;
     if (el) el.scrollLeft = page * pageSizeOf(el).width;
   }
-  useLayoutEffect14(() => {
+  useLayoutEffect15(() => {
     const el = book.current;
     if (!el) return;
     const count2 = () => {
@@ -13936,8 +13989,9 @@ function Notes({ title, intro, by, cover, look: written, sections, draw, keptLoo
   function onKey(event) {
     if (event.defaultPrevented) return;
     const target = event.target;
-    if (usesArrowKeys(target)) return;
-    if (book.current && movesSideways(target, book.current)) return;
+    if (usesArrowKeys(target, event.key)) return;
+    const from = isTableScroller(target) ? target.parentElement : target;
+    if (book.current && movesSideways(from, book.current)) return;
     if (event.key === "ArrowRight" || event.key === "PageDown") step(1);
     else if (event.key === "ArrowLeft" || event.key === "PageUp") step(-1);
     else return;
@@ -14656,7 +14710,7 @@ function readVideo(raw, here) {
 }
 
 // src/blocks/flow/Flow.tsx
-import { Fragment as Fragment27, useId as useId10, useLayoutEffect as useLayoutEffect15, useMemo as useMemo13, useRef as useRef24, useState as useState34 } from "react";
+import { Fragment as Fragment27, useId as useId10, useLayoutEffect as useLayoutEffect16, useMemo as useMemo13, useRef as useRef24, useState as useState34 } from "react";
 
 // src/blocks/flow/packet.ts
 function packetPath(a, b, backward) {
@@ -14801,7 +14855,7 @@ function Counter({ layer, count: count2 }) {
 }
 function useTravel(walk, nodes, groups, target, packet, boxes, frame) {
   const [travelling, setTravelling] = useState34(null);
-  useLayoutEffect15(() => {
+  useLayoutEffect16(() => {
     const step = walk && walk.from !== null && walk.at === walk.from + 1 ? walk.steps[walk.at] : void 0;
     const dot = packet.current;
     if (!walk || !step || !(step.send || step.tick) || !dot || typeof dot.animate !== "function" || lessMotion()) {
@@ -14979,7 +15033,7 @@ function readChips(raw, here) {
 }
 
 // src/blocks/form/Form.tsx
-import { useContext as useContext41, useLayoutEffect as useLayoutEffect16, useRef as useRef25, useState as useState35, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import { useContext as useContext41, useLayoutEffect as useLayoutEffect17, useRef as useRef25, useState as useState35, useSyncExternalStore as useSyncExternalStore2 } from "react";
 
 // src/blocks/form/submissionLifetime.ts
 import { createContext as createContext13 } from "react";
@@ -15243,14 +15297,14 @@ function Form(form) {
   const phase = useRef25(null);
   const lifetime = useRef25(null);
   const currentRecord = useRef25({ record, setRecord });
-  useLayoutEffect16(() => {
+  useLayoutEffect17(() => {
     currentRecord.current = { record, setRecord };
   });
   function report(next) {
     phase.current = next;
     setStatus(next);
   }
-  useLayoutEffect16(() => {
+  useLayoutEffect17(() => {
     const token = {};
     lifetime.current = token;
     if (phase.current === "pending") {
@@ -15613,7 +15667,7 @@ function readImages(raw, here, depth, readChild) {
 import { isValidElement as isValidElement2, useState as useState37 } from "react";
 
 // src/core/drawSlot.tsx
-import { isValidElement, useLayoutEffect as useLayoutEffect17, useRef as useRef26 } from "react";
+import { isValidElement, useLayoutEffect as useLayoutEffect18, useRef as useRef26 } from "react";
 
 // src/core/slotDraw.ts
 var statuses = /* @__PURE__ */ new WeakMap();
@@ -15636,7 +15690,7 @@ function slotKey(child, i) {
 }
 function DrawSlot({ child }) {
   const ref = useRef26(null);
-  useLayoutEffect17(() => {
+  useLayoutEffect18(() => {
     const node = ref.current;
     if (!node) return;
     const publish = () => setSlotStatus(node, node.firstElementChild ? "ready" : "skipped", "renderer");
@@ -18408,7 +18462,7 @@ function LivePointer({ id, address }) {
 }
 
 // src/host/ExportChrome.tsx
-import { useContext as useContext50, useEffect as useEffect22, useLayoutEffect as useLayoutEffect18, useRef as useRef36, useState as useState48 } from "react";
+import { useContext as useContext50, useEffect as useEffect22, useLayoutEffect as useLayoutEffect19, useRef as useRef36, useState as useState48 } from "react";
 import { Fragment as Fragment38, jsx as jsx92, jsxs as jsxs81 } from "react/jsx-runtime";
 var CONTAINER = ["row", "section", "grid", "columns", "tabs"];
 var EXPORT_BTN = 26;
@@ -18551,7 +18605,7 @@ function useExportChrome(args) {
   }
   const scanRef = useRef36(scan);
   scanRef.current = scan;
-  useLayoutEffect18(() => {
+  useLayoutEffect19(() => {
     scanRef.current();
   }, [blocks, stored3]);
   useEffect22(() => {
@@ -18812,7 +18866,7 @@ function BlockTag({ id, streaming, load }) {
     setLive({});
     drawn2.current = null;
   }
-  useLayoutEffect19(() => {
+  useLayoutEffect20(() => {
     if (!validId) return;
     const token = self.current.token;
     const claim2 = claim(address, token);
@@ -19440,7 +19494,7 @@ function pageLayer(sdk2) {
 import { useEffect as useEffect28, useState as useState54 } from "react";
 
 // src/prompts/PromptButton.tsx
-import { useCallback as useCallback8, useEffect as useEffect27, useLayoutEffect as useLayoutEffect20, useRef as useRef41, useState as useState53, useSyncExternalStore as useSyncExternalStore3 } from "react";
+import { useCallback as useCallback8, useEffect as useEffect27, useLayoutEffect as useLayoutEffect21, useRef as useRef41, useState as useState53, useSyncExternalStore as useSyncExternalStore3 } from "react";
 
 // src/prompts/PromptList.tsx
 import { useContext as useContext52, useEffect as useEffect26, useId as useId12, useRef as useRef40, useState as useState52 } from "react";
@@ -20259,7 +20313,7 @@ function PromptButton({ store: store2, fill, viewport, spin, layer: Layer }) {
     panel.current = el;
     return el ? installTouchTaps(el) : void 0;
   }, []);
-  useLayoutEffect20(() => {
+  useLayoutEffect21(() => {
     if (!open || paged || !panel.current) return;
     const place3 = () => {
       const el = panel.current;
@@ -21604,7 +21658,7 @@ var images_default = `/* Photos */
 `;
 
 // src/blocks/table/table.css
-var table_default = "/* Tables */\n/* A table keeps its natural width (columns close together); the card hugs it. It scrolls inside the card: sideways\n   when wider than the chat, down past 520px with the header kept in view. */\n.hb-table-card { width: fit-content; max-width: 100%; padding: 4px 0 0; overflow: hidden; }\n.hb-table-caption { padding: 10px 16px 2px; }\n/* A structured table puts its caption in a real caption element, which would take its size from the table and so\n   from the Desktop rule that sets every table in a reply to the smaller tool size. It carries the grid size itself. */\n.hb-table-structured .hb-table-caption { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-scroll { max-height: 520px; overflow: auto; }\n.hb-table {\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  line-height: calc(20 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n}\n/* With 3 or more columns, a narrow chat scrolls the table rather than squeezing every column. */\n.hb-table-wide { min-width: 420px; }\n/* The size sits on the cells, not only on the table: Desktop gives every <table> in a reply its own smaller\n   tool size (redesign.css, .aui-md table), which cells would otherwise inherit. */\n.hb-table th, .hb-table td {\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  height: 36px;\n  padding: 8px 12px;\n  border: 0;\n  border-bottom: 1px solid var(--hb-line);\n  background: none;\n  text-align: left;\n  vertical-align: middle;\n  white-space: nowrap;\n}\n/* The header stays in view as the rows scroll; it is painted like the card so rows don't show through. */\n.hb-table th {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  height: 34px;\n  padding: 0;\n  border-bottom-color: var(--hb-line-strong);\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface);\n}\n.hb-table th button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  height: 34px;\n  padding: 0 12px;\n  border: 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: calc(11.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.hb-table th.hb-num button { justify-content: flex-end; }\n.hb-table .hb-first, .hb-table th.hb-first button { padding-left: 16px; }\n.hb-table td:last-child, .hb-table th:last-child button { padding-right: 16px; }\n.hb-table tbody tr:last-child td { border-bottom: 0; }\n.hb-table td.hb-first { font-weight: 600; }\n.hb-table td.hb-num { text-align: right; }\n.hb-table td.hb-wrap { min-width: 180px; white-space: normal; }\n/* Sorting: a faint \u2195 on the header under the pointer, \u2191 or \u2193 on the sorted one. */\n.hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }\n.hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }\n.hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }\n/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */\n.hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }\n.hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }\n.hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: calc(11 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); letter-spacing: 0; text-transform: none; }\n.hb-table th .hb-chip { margin-left: 4px; }\n/* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */\n.hb-table td.hb-up { color: var(--hb-good); }\n.hb-table td.hb-down { color: var(--hb-warn); }\n.hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }\n.hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }\n.hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }\n.hb-table td.hb-table-empty { color: var(--hb-muted); font-weight: 400; text-align: center; }\n@media (prefers-reduced-motion: reduce) { .hb-sort { transition: none; } }\n.hb-section .hb-table-card { background: none; border: 0; }\n/* Structured tables: typed columns, local filter, pages, aggregates and source chips. */\n/* Wider than the chat (a phone), the table scrolls sideways inside its card instead of being cut off. */\n.hb-table-structured .hb-table-x { overflow-x: auto; overflow-y: hidden; }\n.hb-table-structured .hb-table-grid > tbody > tr > td.hb-wrap { overflow-wrap: anywhere; }\n.hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: calc(13 * var(--hb-px, 1px)); }\n/* The cell size is set on the cells of the grid itself, not on every cell below the card: a plain table opened in\n   the details of a row is still a plain table and keeps its 13.5. */\n.hb-table-grid > :is(thead, tbody, tfoot) > tr > td { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-structured th, .hb-table-structured td { padding: 7px 10px; border-bottom: 1px solid var(--hb-line); text-align: left; vertical-align: top; }\n.hb-table-structured th { color: var(--hb-ink-2); font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 700; }\n.hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-structured .hb-align-center { text-align: center; }\n.hb-table-structured tfoot td { color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }\n.hb-table-aggregate-label { color: var(--hb-muted); font-size: calc(11 * var(--hb-px, 1px)); font-weight: 400; }\n.hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }\n.hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }\n.hb-table-source-hint { margin-left: 4px; color: var(--hb-muted); }\n.hb-table-bar { display: flex; align-items: center; gap: 6px; min-width: 90px; }\n/* The track is as long in every row, so a bar's share of it can be compared with the rows above and below. */\n.hb-table-bar-track { flex: 1 1 60px; min-width: 48px; height: 6px; border-radius: 999px; background: var(--hb-well); overflow: hidden; }\n.hb-table-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--hb-accent); }\n.hb-table-bar-value { flex: none; text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }\n.hb-table-tools input { min-width: 140px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; font-size: calc(12 * var(--hb-px, 1px)); }\n.hb-table-tools input:focus-visible, .hb-table-pages button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-pages { display: flex; align-items: center; gap: 8px; color: var(--hb-muted); font-size: calc(11.5 * var(--hb-px, 1px)); }\n.hb-table-pages button { min-width: 26px; min-height: 26px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); cursor: pointer; }\n.hb-table-pages button:disabled { opacity: 0.4; cursor: default; }\n/* The interactive card hugs its table. Both rows below it fill the card without contributing a width of their\n   own, so the search field, the send pill and the page buttons wrap INSIDE the hug: opting in costs the tick\n   column, never the width of a control, and a narrow card grows taller instead of wider. Scoped to the card\n   that asked for ticks, so a plain structured table keeps #41's geometry exactly. */\n.hb-table-interactive .hb-table-tools { width: 0; min-width: 100%; }\n.hb-table-interactive .hb-table-tools input { flex: 1 1 140px; min-width: 0; }\n/* The tick column: one checkbox, vertically centred, with the full row still clickable through its label-free cell. */\n.hb-table-structured .hb-pick { width: 1%; padding-right: 0; vertical-align: middle; }\n.hb-table-structured .hb-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--hb-accent); }\n.hb-table-structured .hb-pick input:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-send { flex: none; }\n/* The word after a tap WRAPS: a card hugging a narrow table grows taller rather than ever cutting the recovery\n   instructions off, and it costs no width because it is pinned to the card it was given. The region is always\n   there (and always announced); empty, it takes no space at all. */\n.hb-table-status { width: 0; min-width: 100%; color: var(--hb-ink-2); font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(17 * var(--hb-px, 1px));\n  white-space: normal; overflow-wrap: anywhere; }\n.hb-table-status:not(:empty) { padding: 4px 16px 10px; }\n/* A row with details: a tap on it opens them (not on its tick box or a link), in a row of their own under it. The\n   first column stays in view while the table scrolls sideways, painted like the sticky header (the card's colour on\n   the page's) so cells don't show through: the card's colour and a picked row's tint can both be see-through, and on\n   a phone a tapped row stays hovered. Its header sits over the headers that slide under it. */\n.hb-table-structured .hb-table-row-open { cursor: pointer; }\n.hb-table-structured .hb-table-row-open:hover > td { background: var(--hb-well); }\n.hb-table-structured .hb-table-sticky-first { position: sticky; left: 0; z-index: 1;\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured .hb-table-row-open:hover > td.hb-table-sticky-first {\n  background: linear-gradient(var(--hb-well), var(--hb-well)), linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured th.hb-table-sticky-first { z-index: 2; }\n.hb-table-structured .hb-table-sticky-first .hb-info-mark { margin-inline-start: 6px; margin-block: -2px; }\n.hb-table-structured .hb-info-peek-row > td { padding: 0 8px 10px; border-bottom: 1px solid var(--hb-line); cursor: auto; }\n/* While a row's details are open, the card fills the board (a narrow table's details get the board's width, not the\n   table's) and is their size container: the details are as wide as the part of the table in view (100cqw) and stay put\n   at its left edge while a wide table scrolls sideways. */\n.hb-table-structured:has(.hb-info-peek-row) { width: 100%; container-type: inline-size; }\n.hb-table-structured .hb-info-peek-row .hb-info-peek { margin-top: 4px; white-space: normal; position: sticky; left: 8px;\n  box-sizing: border-box; width: calc(100cqw - 16px); }\n";
+var table_default = "/* Tables */\n/* A table keeps its natural width (columns close together); the card hugs it. It scrolls inside the card: sideways\n   when wider than the chat, down past 520px with the header kept in view. */\n.hb-table-card { width: fit-content; max-width: 100%; padding: 4px 0 0; overflow: hidden; }\n.hb-table-caption { padding: 10px 16px 2px; }\n/* A structured table puts its caption in a real caption element, which would take its size from the table and so\n   from the Desktop rule that sets every table in a reply to the smaller tool size. It carries the grid size itself. */\n.hb-table-structured .hb-table-caption { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-scroll { max-height: 520px; overflow: auto; }\n.hb-table {\n  border-collapse: separate;\n  border-spacing: 0;\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  line-height: calc(20 * var(--hb-px, 1px));\n  font-variant-numeric: tabular-nums;\n}\n/* With 3 or more columns, a narrow chat scrolls the table rather than squeezing every column. */\n.hb-table-wide { min-width: 420px; }\n/* The size sits on the cells, not only on the table: Desktop gives every <table> in a reply its own smaller\n   tool size (redesign.css, .aui-md table), which cells would otherwise inherit. */\n.hb-table th, .hb-table td {\n  font-size: calc(13.5 * var(--hb-px, 1px));\n  height: 36px;\n  padding: 8px 12px;\n  border: 0;\n  border-bottom: 1px solid var(--hb-line);\n  background: none;\n  text-align: left;\n  vertical-align: middle;\n  white-space: nowrap;\n}\n/* The header stays in view as the rows scroll; it is painted like the card so rows don't show through. */\n.hb-table th {\n  position: sticky;\n  top: 0;\n  z-index: 1;\n  height: 34px;\n  padding: 0;\n  border-bottom-color: var(--hb-line-strong);\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface);\n}\n.hb-table th button {\n  display: flex;\n  align-items: center;\n  gap: 4px;\n  width: 100%;\n  height: 34px;\n  padding: 0 12px;\n  border: 0;\n  background: none;\n  color: var(--hb-muted);\n  font: inherit;\n  font-size: calc(11.5 * var(--hb-px, 1px));\n  font-weight: 600;\n  letter-spacing: 0.04em;\n  text-transform: uppercase;\n  white-space: nowrap;\n  cursor: pointer;\n}\n.hb-table th.hb-num button { justify-content: flex-end; }\n.hb-table .hb-first, .hb-table th.hb-first button { padding-left: 16px; }\n.hb-table td:last-child, .hb-table th:last-child button { padding-right: 16px; }\n.hb-table tbody tr:last-child td { border-bottom: 0; }\n.hb-table td.hb-first { font-weight: 600; }\n.hb-table td.hb-num { text-align: right; }\n.hb-table td.hb-wrap { min-width: 180px; white-space: normal; }\n/* Sorting: a faint \u2195 on the header under the pointer, \u2191 or \u2193 on the sorted one. */\n.hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }\n.hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }\n.hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }\n/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */\n.hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }\n.hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }\n.hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: calc(11 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); letter-spacing: 0; text-transform: none; }\n.hb-table th .hb-chip { margin-left: 4px; }\n/* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */\n.hb-table td.hb-up { color: var(--hb-good); }\n.hb-table td.hb-down { color: var(--hb-warn); }\n.hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }\n.hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }\n.hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }\n.hb-table td.hb-table-empty { color: var(--hb-muted); font-weight: 400; text-align: center; }\n@media (prefers-reduced-motion: reduce) { .hb-sort { transition: none; } }\n.hb-section .hb-table-card { background: none; border: 0; }\n/* Structured tables: typed columns, local filter, pages, aggregates and source chips. */\n/* Wider than the chat (a phone), the table scrolls sideways inside its card instead of being cut off. */\n/* While more table lies one way, a soft 12px shadow marks that edge. A strip on top of the scroller draws it, so\n   heading cells and the pinned first column cannot paint over it; StructuredTable.tsx sets its left/right classes. */\n.hb-table-structured .hb-table-x-wrap { position: relative; }\n.hb-table-structured .hb-table-x { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }\n.hb-table-structured .hb-table-x-shade {\n  position: absolute; inset: 0;\n  pointer-events: none;\n  z-index: 3;\n}\n.hb-table-structured .hb-table-x-shade.hb-table-x-right {\n  background:\n    linear-gradient(to left, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) right center,\n    linear-gradient(to left, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) right center;\n  background-repeat: no-repeat;\n  background-size: 12px 100%, 12px 100%;\n}\n.hb-table-structured .hb-table-x-shade.hb-table-x-left {\n  background:\n    linear-gradient(to right, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) left center,\n    linear-gradient(to right, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) left center;\n  background-repeat: no-repeat;\n  background-size: 12px 100%, 12px 100%;\n}\n.hb-table-structured .hb-table-x-shade.hb-table-x-left.hb-table-x-right {\n  background:\n    linear-gradient(to right, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) left center,\n    linear-gradient(to left, color-mix(in srgb, var(--hb-ink) 14%, transparent), transparent) right center,\n    linear-gradient(to right, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) left center,\n    linear-gradient(to left, color-mix(in srgb, var(--hb-card) 55%, transparent), transparent) right center;\n  background-repeat: no-repeat;\n  background-size: 12px 100%, 12px 100%, 12px 100%, 12px 100%;\n}\n/* The card clips what lies outside it, and the pinned column, the heading cells and the strip paint over the scroller, so the\n   focus ring is drawn by the strip: inside the box, above all of them. Rounded like the card, so its corners are not clipped. */\n.hb-table-structured .hb-table-x:focus-visible { outline: none; }\n.hb-table-structured .hb-table-x:focus-visible ~ .hb-table-x-shade { outline: 2px solid var(--hb-accent); outline-offset: -2px; border-radius: 16px; }\n.hb-table-structured .hb-table-grid > tbody > tr > td.hb-wrap { overflow-wrap: anywhere; }\n.hb-table-structured .hb-table-grid { width: 100%; border-collapse: collapse; font-size: calc(13 * var(--hb-px, 1px)); }\n/* The cell size is set on the cells of the grid itself, not on every cell below the card: a plain table opened in\n   the details of a row is still a plain table and keeps its 13.5. */\n.hb-table-grid > :is(thead, tbody, tfoot) > tr > td { font-size: calc(13 * var(--hb-px, 1px)); }\n.hb-table-structured th, .hb-table-structured td { padding: 7px 10px; border-bottom: 1px solid var(--hb-line); text-align: left; vertical-align: top; }\n.hb-table-structured th { color: var(--hb-ink-2); font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 700; }\n.hb-table-structured .hb-align-right { text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-structured .hb-align-center { text-align: center; }\n.hb-table-structured tfoot td { color: var(--hb-ink-2); font-weight: 600; border-top: 1px solid var(--hb-line-strong); }\n.hb-table-aggregate-label { color: var(--hb-muted); font-size: calc(11 * var(--hb-px, 1px)); font-weight: 400; }\n.hb-table-sources { display: flex; flex-wrap: wrap; gap: 3px 8px; }\n.hb-table-sources a { color: var(--hb-accent-ink); text-decoration: underline; text-underline-offset: 2px; }\n.hb-table-source-hint { margin-left: 4px; color: var(--hb-muted); }\n.hb-table-bar { display: flex; align-items: center; gap: 6px; min-width: 90px; }\n/* The track is as long in every row, so a bar's share of it can be compared with the rows above and below. */\n.hb-table-bar-track { flex: 1 1 60px; min-width: 48px; height: 6px; border-radius: 999px; background: var(--hb-well); overflow: hidden; }\n.hb-table-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--hb-accent); }\n.hb-table-bar-value { flex: none; text-align: right; font-variant-numeric: tabular-nums; }\n.hb-table-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; }\n.hb-table-tools input { min-width: 140px; max-width: 240px; padding: 5px 9px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); font: inherit; font-size: calc(12 * var(--hb-px, 1px)); }\n.hb-table-tools input:focus-visible, .hb-table-pages button:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-pages { display: flex; align-items: center; gap: 8px; color: var(--hb-muted); font-size: calc(11.5 * var(--hb-px, 1px)); }\n.hb-table-pages button { min-width: 26px; min-height: 26px; border: 1px solid var(--hb-line-strong); border-radius: 8px; background: var(--hb-well); color: var(--hb-ink); cursor: pointer; }\n.hb-table-pages button:disabled { opacity: 0.4; cursor: default; }\n/* The interactive card hugs its table. Both rows below it fill the card without contributing a width of their\n   own, so the search field, the send pill and the page buttons wrap INSIDE the hug: opting in costs the tick\n   column, never the width of a control, and a narrow card grows taller instead of wider. Scoped to the card\n   that asked for ticks, so a plain structured table keeps #41's geometry exactly. */\n.hb-table-interactive .hb-table-tools { width: 0; min-width: 100%; }\n.hb-table-interactive .hb-table-tools input { flex: 1 1 140px; min-width: 0; }\n/* The tick column: one checkbox, vertically centred, with the full row still clickable through its label-free cell. */\n.hb-table-structured .hb-pick { width: 1%; padding-right: 0; vertical-align: middle; }\n.hb-table-structured .hb-pick input { width: 15px; height: 15px; margin: 0; cursor: pointer; accent-color: var(--hb-accent); }\n.hb-table-structured .hb-pick input:focus-visible { outline: 2px solid var(--hb-accent); outline-offset: 2px; }\n.hb-table-send { flex: none; }\n/* The word after a tap WRAPS: a card hugging a narrow table grows taller rather than ever cutting the recovery\n   instructions off, and it costs no width because it is pinned to the card it was given. The region is always\n   there (and always announced); empty, it takes no space at all. */\n.hb-table-status { width: 0; min-width: 100%; color: var(--hb-ink-2); font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(17 * var(--hb-px, 1px));\n  white-space: normal; overflow-wrap: anywhere; }\n.hb-table-status:not(:empty) { padding: 4px 16px 10px; }\n/* A row with details: a tap on it opens them (not on its tick box or a link), in a row of their own under it. The\n   first column stays in view while the table scrolls sideways, painted like the sticky header (the card's colour on\n   the page's) so cells don't show through: the card's colour and a picked row's tint can both be see-through, and on\n   a phone a tapped row stays hovered. Its header sits over the headers that slide under it. */\n.hb-table-structured .hb-table-row-open { cursor: pointer; }\n.hb-table-structured .hb-table-row-open:hover > td { background: var(--hb-well); }\n.hb-table-structured .hb-table-sticky-first { position: sticky; left: 0; z-index: 1;\n  background: linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured .hb-table-row-open:hover > td.hb-table-sticky-first {\n  background: linear-gradient(var(--hb-well), var(--hb-well)), linear-gradient(var(--hb-card), var(--hb-card)), var(--hb-surface); }\n.hb-table-structured th.hb-table-sticky-first { z-index: 2; }\n.hb-table-structured .hb-table-sticky-first .hb-info-mark { margin-inline-start: 6px; margin-block: -2px; }\n.hb-table-structured .hb-info-peek-row > td { padding: 0 8px 10px; border-bottom: 1px solid var(--hb-line); cursor: auto; }\n/* While a row's details are open, the card fills the board (a narrow table's details get the board's width, not the\n   table's) and is their size container: the details are as wide as the part of the table in view (100cqw) and stay put\n   at its left edge while a wide table scrolls sideways. */\n.hb-table-structured:has(.hb-info-peek-row) { width: 100%; container-type: inline-size; }\n.hb-table-structured .hb-info-peek-row .hb-info-peek { margin-top: 4px; white-space: normal; position: sticky; left: 8px;\n  box-sizing: border-box; width: calc(100cqw - 16px); }\n";
 
 // src/blocks/list/list.css
 var list_default = `/* List */
