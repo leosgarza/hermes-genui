@@ -2,6 +2,23 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Boards as text
+
+- **A chart shown as text prints its values.** In Telegram, Discord, the terminal, a phone page that can't be made, and
+  the Markdown export, the values go under the chart's summary: a week of temperatures reads
+  `High: Mon 29, Tue 31, …, Sun 27`, not only `29 → 27`. Up to 20 points for each series; above that the summary stays
+  and the count is said (`High: 25 points`). A reading with no value shows as `–`; a scatter counts it (`4 readings
+  (1 unknown)`) and a bubble says `(size –)`. A treemap with no size above zero counts its sizes instead.
+- **Cuts are noted.** A list cut at twelve ends with `3 more items`, and a board cut to fit one message says how many
+  parts were left out (`… (2 more parts in Hermes Desktop)`). A board that fits only without these added lines is
+  sent as before, without the list note. The 3,500-character limit and the board's order are the same, and boards that
+  are drawn are not changed.
+- **A long board keeps its ending.** When the added values push a board over the limit, the values of the last charts
+  go first, one at a time, and a line says so when it fits (`… (values of 2 charts in Hermes Desktop)`). Blocks are cut
+  only when even that is too long.
+
 ## 0.6.0 — slides, books, films and videos, and boards in phone apps
 
 Ask for a presentation and get slides you can present. Ask for study notes and get a book you can page through. And
