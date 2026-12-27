@@ -68,7 +68,7 @@
 .hb-sort { opacity: 0; font-weight: 400; letter-spacing: 0; transition: opacity 0.12s var(--hb-ease-out); }
 .hb-table th:hover .hb-sort, .hb-table th button:focus-visible .hb-sort { opacity: 0.6; }
 .hb-table th.hb-sorted .hb-sort { opacity: 1; color: var(--hb-ink-2); }
-/* The best row: an accent edge on its first cell and a chip; the best column: an accent line under its header. */
+/* The highlighted row: an accent edge on its first cell and a chip; the highlighted column: an accent line under its header. */
 .hb-table tr.hb-best td.hb-first { box-shadow: inset 3px 0 0 var(--hb-accent); }
 .hb-table th.hb-best-col { box-shadow: inset 0 -2px 0 var(--hb-accent); }
 .hb-table .hb-chip { margin-left: 8px; vertical-align: 1px; padding: 0 7px; font-size: calc(11 * var(--hb-px, 1px)); line-height: calc(16 * var(--hb-px, 1px)); letter-spacing: 0; text-transform: none; }

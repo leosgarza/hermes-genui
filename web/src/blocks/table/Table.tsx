@@ -1,5 +1,6 @@
 // Options compared side by side. Click a header to sort (up, down, back); the highlighted row gets an accent edge and
-// a "Best" chip (a highlighted column, an accent underline on its header). Rises and falls in a change column are
+// a "Highlighted" chip (a highlighted column, an accent underline on its header) — the writer's pick,
+// never a claim it is best, however the values run. Rises and falls in a change column are
 // coloured, with a mini bar from 3 rows up; big amounts are shortened, every digit kept in the hover. The table
 // scrolls inside its card (sideways when wide, down past ~520px with the header kept in view), then passes the rest of
 // the wheel to the page, so a short table never traps the session's scroll. A table whose headers are all blank (the
@@ -46,7 +47,7 @@ export function Table(props: TableBlock) {
                   <button type="button" onClick={() => setSort(nextSort(sort, c))}>
                     <span>{name}</span>
                     <span className="hb-sort" aria-hidden="true">{sortMark(sort, c)}</span>
-                    {c === bestColumn && <span className="hb-chip hb-chip-soft">Best</span>}
+                    {c === bestColumn && <span className="hb-chip hb-chip-soft">Highlighted</span>}
                   </button>
                 </th>
               ))}
@@ -64,7 +65,7 @@ export function Table(props: TableBlock) {
                     <td key={c} className={cellClass(c, cell, direction ? `hb-${direction}` : "")} title={big?.full}>
                       {bar !== null && <MiniBar value={bar} largest={largest[c]} />}
                       {big ? big.short : <InlineText text={cell} />}
-                      {c === 0 && r === bestRow && <span className="hb-chip hb-chip-soft">Best</span>}
+                      {c === 0 && r === bestRow && <span className="hb-chip hb-chip-soft">Highlighted</span>}
                     </td>
                   );
                 })}

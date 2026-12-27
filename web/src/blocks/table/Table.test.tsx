@@ -26,16 +26,23 @@ describe("Table", () => {
     const { container } = render(<Blocks blocks={readBlocks([{ type: "table", columns: ["", "Price"], rows: [["Pixel", "44999"]] }])} />);
     expect(container.querySelectorAll("thead th").length).toBe(2);
   });
-  it("draws the caption, headers and a Best chip on the highlighted row", () => {
+  it("draws the caption, headers and a Highlighted chip on the highlighted row", () => {
     const { container } = render(<Blocks blocks={stocks()} />);
     expect(screen.getByText("1 month")).toBeTruthy();
     const best = container.querySelector("tr.hb-best")!;
     expect(best.textContent).toContain("MSFT");
-    expect(best.querySelector("td.hb-first .hb-chip")!.textContent).toBe("Best");
+    expect(best.querySelector("td.hb-first .hb-chip")!.textContent).toBe("Highlighted");
+    expect(container.textContent).not.toContain("Best");
+  });
+  it("badges a highlighted column Highlighted, not Best", () => {
+    const { container } = render(<Blocks blocks={readBlocks([{ type: "table", columns: ["Phone", "Price", "Note"],
+      highlight: { column: 1 }, rows: [["Pixel", "$449", "Good camera"], ["Galaxy", "$499", "Big screen"]] }])} />);
+    expect(container.querySelector("thead th.hb-best-col .hb-chip")!.textContent).toBe("Highlighted");
+    expect(container.textContent).not.toContain("Best");
   });
   it("sorts by a column when its header is clicked, showing which way", () => {
     const { container } = render(<Blocks blocks={stocks()} />);
-    const firstCells = () => [...container.querySelectorAll("tbody tr")].map((r) => r.querySelector("td")!.textContent!.replace("Best", "").trim());
+    const firstCells = () => [...container.querySelectorAll("tbody tr")].map((r) => r.querySelector("td")!.textContent!.replace("Highlighted", "").trim());
     const header = () => screen.getByRole("button", { name: /1mo/ });
     expect(header().querySelector(".hb-sort")!.textContent).toBe("↕");
     fireEvent.click(header());

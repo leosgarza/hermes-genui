@@ -87,6 +87,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ### Fixes
 
+- **A highlighted table row or column is labeled “Highlighted”, not “Best”.** A highlight is the writer’s pick, and “Best”
+  claims a winner whichever way the numbers run. The accent edge and underline are unchanged.
 - **A table's `bar` column drew every bar the same length.** Each is now its share of the column's scale (`max`, or the largest value).
 - **The big number over a bar chart of named things** (people, costs, cities) was the last bar's, with no name. It is now
   the tallest bar's, with its name beside it. Months, quarters, years,
