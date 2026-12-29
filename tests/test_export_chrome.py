@@ -55,6 +55,7 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import zlib
 from contextlib import contextmanager
@@ -683,7 +684,7 @@ def wait_any_download(downloads: Path, prefix: str, timeout: float = 15.0) -> tu
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         for p in downloads.iterdir():
-            if p.name.startswith(prefix) and p.stat().st_size:
+            if p.name.startswith(prefix) and not p.name.endswith(".crdownload") and p.stat().st_size:
                 return p.name, p.read_bytes()
         time.sleep(0.1)
     raise AssertionError(f"nothing starting with {prefix} landed")
@@ -1359,6 +1360,29 @@ class TestKeyboard:
             assert wait_file_diag(cdp, downloads, "inside-grid.csv")[:3] == b"\xef\xbb\xbf"
             assert rest_calls(cdp) == ["/blocks/7f3a09bc"], "the keyboard path asked the door"
             assert json.loads(cdp.js("JSON.stringify(window.__calls)")) == []
+
+
+class TestWaitAnyDownload:
+    """The download wait must skip Chrome's half-finished file: while a download is still landing, its
+    name carries a `.crdownload` suffix, and accepting it would hand back partial bytes under a finished
+    name. The finished file arrives a moment later and must be the one returned."""
+
+    def test_skips_a_half_finished_crdownload_file(self, tmp_path):
+        finished = tmp_path / "board-7f3a09bc.md"
+        partial = tmp_path / "board-7f3a09bc.md.crdownload"
+        partial.write_bytes(b"half-finished")
+        result: list[tuple[str, bytes]] = []
+
+        def wait() -> None:
+            result.append(wait_any_download(tmp_path, "board-", timeout=5))
+
+        thread = threading.Thread(target=wait)
+        thread.start()
+        time.sleep(0.3)
+        finished.write_bytes(b"finished")
+        thread.join(timeout=10)
+        assert not thread.is_alive(), "the wait never returned"
+        assert result == [("board-7f3a09bc.md", b"finished")]
 
 
 class TestBoardFiles:

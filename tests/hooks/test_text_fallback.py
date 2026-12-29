@@ -1,5 +1,6 @@
 import importlib
 import json
+import re
 
 import pytest
 
@@ -236,33 +237,35 @@ def test_streak():
 def test_chart_first_to_last_per_series():
     out = render(EXAMPLES["chart"])
     assert out == (
-        "**Revenue vs profit** (₹Cr): Revenue 67,087 → 72,275 (▲ 7.7%); Net profit 10,720 → 13,420 (▲ 25.2%)"
+        "**Revenue vs profit** (₹Cr): Revenue 67,087 → 72,275 (▲ 7.7%); Net profit 10,720 → 13,420 (▲ 25.2%)\n"
+        "Revenue: Dec 2025 67,087, Mar 2026 70,698, Jun 2026 72,275\n"
+        "Net profit: Dec 2025 10,720, Mar 2026 13,784, Jun 2026 13,420"
     )
 
 
 def test_chart_starts_at_its_first_number_and_names_its_gaps():
     chart = {"type": "chart", "title": "T", "x": ["a", "b", "c"], "series": [{"name": "S", "data": [None, 0, 5]}]}
     # 0 is a measured start, so there is no % chip; the gap is named instead of being silently skipped.
-    assert render(chart) == "**T**: S 0 → 5, 1 gap (a)"
+    assert render(chart) == "**T**: S 0 → 5, 1 gap (a)\nS: a –, b 0, c 5"
 
 
 def test_chart_caveat_is_a_second_italic_line():
     chart = {"type": "chart", "title": "T", "x": ["a", "b"], "series": [{"name": "S", "data": [1, 2]}],
              "caveat": "  Q3 onward is a projection.  "}
-    assert render(chart) == "**T**: S 1 → 2 (▲ 100%)\n_Q3 onward is a projection._"
+    assert render(chart) == "**T**: S 1 → 2 (▲ 100%)\n_Q3 onward is a projection._\nS: a 1, b 2"
 
 
 def test_pie_shows_top_slices_with_shares():
     pie = {"type": "chart", "kind": "donut", "title": "Mix", "x": ["A", "B", "C", "D", "E"],
            "series": [{"name": "Share", "data": [50, 20, 15, 10, 5]}]}
-    assert render(pie) == "**Mix**: A 50%, B 20%, C 15%, D 10%, +1 more"
+    assert render(pie) == "**Mix**: A 50%, B 20%, C 15%, D 10%, +1 more\nShare: A 50, B 20, C 15, D 10, E 5"
 
 
 def test_chart_sort_desc_orders_the_text_by_the_first_series():
     chart = {"type": "chart", "kind": "bar", "sortDesc": True, "title": "Spend",
              "x": ["a", "b", "c"], "series": [{"name": "S", "data": [2, 9, 5]}]}
-    assert render(chart) == "**Spend**: S 9 → 2 (▼ 77.8%)"
-    assert render({**chart, "kind": "hbar"}) == "**Spend**: S 9 → 2 (▼ 77.8%)"
+    assert render(chart) == "**Spend**: S 9 → 2 (▼ 77.8%)\nS: a 2, b 9, c 5"
+    assert render({**chart, "kind": "hbar"}) == "**Spend**: S 9 → 2 (▼ 77.8%)\nS: a 2, b 9, c 5"
 
 
 def test_scatter_reads_its_ranges_and_highest_point():
@@ -270,8 +273,10 @@ def test_scatter_reads_its_ranges_and_highest_point():
         {"name": "Listed cars", "points": [
             {"x": 62, "y": 1.2, "label": "Maruti 800"}, {"x": 9, "y": 24.6, "label": "Fortuner"},
             {"x": 40, "y": 8, "label": "City"}, {"x": 30, "y": None}]}]}
-    assert render(chart) == ("**Price against mileage** (₹L): 3 points; mileage 9 to 62, price 1.2 to 24.6; "
-                             "highest 24.6 at 9 (Fortuner)")
+    # the unknown reading (30 → –) is counted and printed, so the count says every reading it prints
+    assert render(chart) == ("**Price against mileage** (₹L): 4 readings (1 unknown); mileage 9 to 62, "
+                             "price 1.2 to 24.6; highest 24.6 at 9 (Fortuner)\n"
+                             "Listed cars: 62 → 1.2, 9 → 24.6, 40 → 8, 30 → –")
 
 
 def test_scatter_with_two_groups_gives_each_its_range():
@@ -279,7 +284,8 @@ def test_scatter_with_two_groups_gives_each_its_range():
         {"name": "Petrol", "points": [{"x": 610, "y": 8.2}, {"x": 540, "y": 9.1}]},
         {"name": "Diesel", "points": [{"x": 690, "y": 9.4}, {"x": 480, "y": 9.9}]}]}
     assert render(chart) == ("**Range against price** (km): Petrol 2 points, price 540 to 610; "
-                             "Diesel 2 points, price 480 to 690")
+                             "Diesel 2 points, price 480 to 690\n"
+                             "Petrol: 610 → 8.2, 540 → 9.1\nDiesel: 690 → 9.4, 480 → 9.9")
 
 
 def test_waterfall_reads_its_steps_and_closing_balance():
@@ -306,14 +312,17 @@ def test_histogram_counts_its_bins():
 def test_histogram_leaves_out_a_bin_with_no_count():
     hist = {"type": "chart", "kind": "histogram", "title": "Calls", "x": ["0-50", "50-100", "100-150"],
             "series": [{"data": [4, None, 9]}]}
-    assert render(hist) == "**Calls**: 13 counted in 2 bins: 0-50 4, 100-150 9"
+    # the count and the bins named are as before; the bin with no count is now named as unknown on the next line
+    assert render(hist) == "**Calls**: 13 counted in 2 bins: 0-50 4, 100-150 9\n(1 unknown: 50-100)"
 
 
 def test_a_long_histogram_names_only_its_tallest_bin():
     bins = [f"{i * 10}-{i * 10 + 10}" for i in range(12)]
     hist = {"type": "chart", "kind": "histogram", "title": "Calls", "x": bins,
             "series": [{"data": [1] * 11 + [7]}]}
-    assert render(hist) == "**Calls**: 18 counted in 12 bins, most in 110-120 (7)"
+    assert render(hist) == ("**Calls**: 18 counted in 12 bins, most in 110-120 (7)\n"  # the bins it leaves out follow
+                            "Bins: 0-10 1, 10-20 1, 20-30 1, 30-40 1, 40-50 1, 50-60 1, 60-70 1, 70-80 1, 80-90 1, "
+                            "90-100 1, 100-110 1, 110-120 7")
 
 
 def test_range_writes_each_window_its_dot_and_where_the_dot_sits():
@@ -483,6 +492,7 @@ def test_story_slides():
         "1. **A roof that pays its own bill** (20,000 ₹ saved a year)\n"
         "2. **Paid back in year 6**\n"
         "**Chart** (₹): Saved 0 → 160,000\n"
+        "Saved: 0 0, 2 40,000, 4 80,000, 6 120,000, 8 160,000\n"
         "3. **Why now**\n"
         "   - Panels cost half of 2015\n"
         "   - The subsidy ends in March\n"
@@ -688,7 +698,7 @@ def test_tabs_columns_chart_nesting():
         {"label": "Infosys", "children": [{"type": "text", "text": "later"}]},
     ]}
     assert render(tabs) == (
-        "**TCS**\n\n**Revenue, $B**: Revenue 90.2 → 102.3 (▲ 13.4%)\n\n"
+        "**TCS**\n\n**Revenue, $B**: Revenue 90.2 → 102.3 (▲ 13.4%)\nRevenue: Q1 90.2, Q2 102.3\n\n"
         "| Quarter | Margin |\n| --- | --- |\n| Q2 | 34% |\n\n**Infosys**\n\nlater"
     )
 
@@ -705,7 +715,7 @@ def test_long_board_is_cut_at_a_block_boundary():
     blocks = [{"type": "text", "text": f"{i:03d} " + "x" * 200} for i in range(40)]
     out = tf.blocks_as_text(blocks)
     assert len(out) <= 3500
-    assert out.endswith("\n\n… (more in Hermes Desktop)")
+    assert re.search(r"\n\n… \(\d+ more parts in Hermes Desktop\)$", out)
     kept = out.split("\n\n")[:-1]
     assert all(len(piece) == 204 for piece in kept)
 
@@ -715,7 +725,7 @@ def test_one_huge_block_keeps_its_first_lines():
     out = render({"type": "table", "columns": ["c"] * 8, "rows": rows})
     assert len(out) <= 3500
     assert out.startswith("| c |")
-    assert out.endswith("… (more in Hermes Desktop)")
+    assert out.endswith("… (1 more part in Hermes Desktop)")
 
 
 @pytest.mark.parametrize("kind", [k for k in EXAMPLES if k != "include"])
@@ -937,7 +947,7 @@ def test_blocks_as_text_can_go_uncapped_for_exports():
     whole = tf.blocks_as_text(blocks, limit=None)
     assert len(whole) > tf.LIMIT and whole.count("line ") == 80
     capped = tf.blocks_as_text(blocks)
-    assert len(capped) <= tf.LIMIT and capped.endswith(tf.MORE_NOTE)
+    assert len(capped) <= tf.LIMIT and re.search(r"… \(\d+ more parts in Hermes Desktop\)$", capped)
 
 
 def test_a_limit_too_small_for_the_note_never_overspends_it():
@@ -1026,7 +1036,8 @@ def test_a_chart_point_has_a_line_per_label_and_the_chart_its_own_details_line()
     out = render(chart)
     head = out.split("\n")[0]
     assert head.startswith("**Revenue**: ")
-    assert out.split("\n")[1:] == ["  - Q1: Launch quarter.", "  - Q2: Price cut. Sales rose.", "  - Total: 3"]
+    assert out.split("\n")[1:] == ["  - Q1: Launch quarter.", "  - Q2: Price cut. Sales rose.", "  - Total: 3",
+                                      "Q1 1, Q2 2"]
 
 
 def test_a_treemap_with_details_on_all_twelve_tiles_has_twelve_lines():
@@ -1034,7 +1045,10 @@ def test_a_treemap_with_details_on_all_twelve_tiles_has_twelve_lines():
     chart = {"type": "chart", "kind": "treemap", "title": "Nifty sectors", "x": sectors,
              "series": [{"data": list(range(12, 0, -1))}], "point_info": {s: [text(f"{s} notes.")] for s in sectors}}
     lines = render(chart).split("\n")[1:]
-    assert lines == [f"  - {s}: {s} notes." for s in sectors]
+    # the treemap's own text names the eight biggest parts; the values line gives the other four their numbers, and
+    # no longer repeats the eight it named
+    assert lines == [f"  - {s}: {s} notes." for s in sectors] + [
+        "Not named above: Sector 9 4 · Sector 10 3 · Sector 11 2 · Sector 12 1"]
 
 
 def test_the_other_blocks_with_items_put_details_right_after_each_item():
@@ -1159,6 +1173,21 @@ def test_a_page_line_the_model_copied_shows_the_board_once(stored, monkeypatch, 
     assert phone.count("::preview") == 1 and "::blocks" not in phone
     assert desktop.count(tag) == 1 and "::preview" not in desktop
     assert telegram.count("Kyoto") == 1 and "::" not in telegram
+
+
+def test_a_copied_page_line_with_a_number_is_known_too(stored, monkeypatch):
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": False)
+    reply = f'Plan:\n\n::preview{{file="/w/genui-boards/{stored}-2.html"}}'
+    assert tf.text_only(response_text=reply, session_id="s", platform="desktop") == (
+        f'Plan:\n\n::blocks{{id="{stored}"}}')
+
+
+@pytest.mark.parametrize("folder", ["C:/Users/me/work/genui-boards/", "C:\\Users\\me\\work\\genui-boards\\"])
+def test_a_copied_page_line_from_windows_is_known_too(stored, monkeypatch, folder):
+    monkeypatch.setattr(tf.surface, "phone_reader", lambda session_id="": False)
+    reply = f'Plan:\n\n::preview{{file="{folder}{stored}.html"}}'
+    assert tf.text_only(response_text=reply, session_id="s", platform="desktop") == (
+        f'Plan:\n\n::blocks{{id="{stored}"}}')
 
 
 def test_another_page_of_the_users_is_left_alone(monkeypatch):

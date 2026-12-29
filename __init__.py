@@ -7,7 +7,7 @@ The plugin's name is read once from plugin.yaml (core/manifest.py).
 
 from dataclasses import replace
 
-from .core import advanced, recipes
+from .core import advanced, recipes, surface
 from .core.guide import GUIDE
 from .core.manifest import NAME
 from .hooks.prompt_section import MAX_CHARS, drawing_rule
@@ -34,6 +34,7 @@ def _tool_specs():
 
 
 def register(ctx):
+    surface.set_host(ctx)
     get_config = getattr(ctx, "get_config", None)
     if callable(get_config):
         assistant.set_config_reader(get_config)
