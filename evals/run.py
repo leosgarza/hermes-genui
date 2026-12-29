@@ -11,6 +11,7 @@ Any OpenAI-compatible endpoint works (LM Studio, Ollama, OpenRouter, a cloud API
     python3 evals/run.py --model gemma-4-12b --only chart-line,none-capital
     python3 evals/run.py --model gemma-4-12b --block chart --markdown
     python3 evals/run.py --model gemma-4-12b --block chart --repeat 5
+    python3 evals/run.py --model gemma-4-12b --block images --saved-pictures on --repeat 5
     OPENAI_API_KEY=... python3 evals/run.py --base-url https://api.example.com/v1 --model some-model
 
 Every prompt is written to evals/results/<model>-<time>.jsonl as it finishes (with --repeat, every attempt); a summary
@@ -18,6 +19,7 @@ is printed at the end.
 """
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
@@ -44,6 +46,12 @@ DROPPED_CALL = ("Your previous turn indicated a tool call but none was included.
 
 BASE_SYSTEM = "You are Hermes, a helpful assistant. Answer the user's request."
 SESSION = "eval-session"
+# A prompt that mentions a generated file path writes this where the path goes; the run puts this run's made-up
+# picture's path there (a temporary image folder, registered in the board store's list while the setting is on).
+SAVED_PICTURE = "{saved_picture}"
+# A small, real PNG: the made-up picture the saved_pictures arms register, never a real picture of anyone's.
+PNG = (b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+       b"\x00\x00\x00\rIDATx\x9cc`h\xf8\xff\x1f\x00\x04\x82\x02\x7f\xe7\xd8Zl\x00\x00\x00\x00IEND\xaeB`\x82")
 
 
 def load_plugin():
@@ -138,19 +146,31 @@ def post(base_url: str, api_key: str, body: dict, timeout: float) -> dict:
 
 
 class Plugin:
-    """The plugin pieces the runner needs, with boards stored in a temporary folder."""
+    """The plugin pieces the runner needs, with boards stored in a temporary folder.
 
-    def __init__(self) -> None:
+    `saved_pictures` is the arm: "off" (the setting off, as in a profile that never switched it on), "on" (the setting
+    on, so the system prompt carries its one line) or "noline" (the setting on, that line taken back out of the system
+    prompt). With it on either way, a made-up picture is written to a temporary image folder and registered in the
+    board store's list, so the plugin's own checks accept it; the prompt's `{saved_picture}` becomes its path.
+    """
+
+    def __init__(self, saved_pictures: str = "off") -> None:
         load_plugin()
+        from hermes_genui.core import saved_pictures as saved
         from hermes_genui.core import store
         from hermes_genui.hooks import prompt_section, visual_nudge
         from hermes_genui.tools import show_blocks
 
         self._tmp = tempfile.TemporaryDirectory(prefix="genui-eval-")
         store.default_root = lambda: Path(self._tmp.name)
+        self.saved_pictures = saved_pictures
+        self.prompt_line = saved.PROMPT_LINE
+        self.picture, self.picture_ref = self._make_saved_picture(saved)
+        section = prompt_section.drawing_rule({"platform": "local"})
+        # "noline" is the real section with the setting's one line taken back off, so the line is the only difference.
+        self.section = section.removesuffix(f"\n{saved.PROMPT_LINE}") if saved_pictures == "noline" else section
         from hermes_genui.hooks import text_fallback
 
-        self.section = prompt_section.drawing_rule({"platform": "local"})
         self.transform = text_fallback.text_only  # Hermes runs it on the final reply (transform_llm_output)
         self.nudge = visual_nudge.visual_nudge
         from hermes_genui.core.guide import GUIDE
@@ -167,8 +187,26 @@ class Plugin:
             "name": s["name"], "description": s["description"], "parameters": s["parameters"]}} for s in schemas]
         self.tool = self.tools[0]
 
+    def _make_saved_picture(self, saved) -> tuple[str, str | None]:
+        """Write the made-up picture in a temporary image folder, which stands in as this profile's image folder.
+
+        With the setting on, register the picture in the board store's list (saved_pictures.remember) and keep the id
+        it returns; with the setting off nothing is registered and the id is None. → (path, id or None)
+        """
+        folder = Path(self._tmp.name) / "generated" / "images"
+        folder.mkdir(parents=True)
+        picture = folder / "generated-picture.png"
+        picture.write_bytes(PNG)
+        saved.cache_dir = lambda: folder  # the profile's image folder for this run: the plugin's own check reads it
+        if self.saved_pictures == "off":
+            return str(picture), None
+        saved.configure(lambda key, default=None: True if key == saved.SETTING else default)
+        return str(picture), saved.remember(str(picture), Path(self._tmp.name))
+
     def user_message(self, text: str) -> str:
-        """The user's words, with the reminder Hermes adds beside a visual request in the Desktop app."""
+        """The user's words, with the reminder Hermes adds beside a visual request in the Desktop app; `{saved_picture}`
+        becomes this run's made-up picture's path."""
+        text = text.replace(SAVED_PICTURE, self.picture)
         reminder = self.nudge(user_message=text, platform="local", session_id=SESSION)
         return f"{text}\n\n{reminder}" if reminder else text
 
@@ -190,8 +228,9 @@ def hermes_stand_in(name: str, arguments: str) -> str:
 
 def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) -> dict:
     """One prompt, start to finish: model turns until it answers in text or runs out of turns."""
+    system_message = f"{system}\n\n## Plugin Context: hermes-genui\n{plugin.section}"
     messages = [
-        {"role": "system", "content": f"{system}\n\n## Plugin Context: hermes-genui\n{plugin.section}"},
+        {"role": "system", "content": system_message},
         {"role": "user", "content": plugin.user_message(case["text"])},
     ]
     calls: list[dict] = []
@@ -266,6 +305,11 @@ def run_case(case: dict, plugin: Plugin, args: argparse.Namespace, system: str) 
     tries = [c for c in calls if c["tool"] == "show_blocks"]
     return {
         "id": case["id"], "expect": case["expect"], "passed": passed, "why": why,
+        "saved_pictures": plugin.saved_pictures,
+        # Read off the system message actually built into every request, not from the option: the proof the line is
+        # there in "on" and nowhere else.
+        "line_in_system": plugin.prompt_line in system_message,
+        "system_sha256": hashlib.sha256(system_message.encode("utf-8")).hexdigest()[:16],
         "drawn_types": [t for board in boards for t in block_types(board)],
         "show_blocks_calls": len(tries),
         "guide_calls": sum(c["tool"] == "block_guide" for c in calls),
@@ -416,6 +460,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--guide", choices=("menu", "full"), default="menu",
                         help="the block guide: menu + block_guide (the default), or the full guide")
+    parser.add_argument("--saved-pictures", choices=("off", "on", "noline"), default="off",
+                        help="the saved_pictures setting: off (the default), on (the setting and its one prompt line), "
+                             "or noline (the setting on, the line left out of the system prompt)")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error(f"--repeat must be 1 or more, not {args.repeat}")
@@ -431,9 +478,11 @@ def main() -> None:
         sys.exit("no prompts match --only / --block")
     system = args.system_file.read_text(encoding="utf-8") if args.system_file else BASE_SYSTEM
     os.environ["HERMES_GENUI_GUIDE"] = args.guide  # read when the plugin loads
-    plugin = Plugin()
+    plugin = Plugin(args.saved_pictures)
     described = sum(len(tool["function"]["description"]) for tool in plugin.tools)
     print(f"guide: {plugin.guide}, tool descriptions: {described:,} characters", flush=True)
+    print(f"saved pictures: {args.saved_pictures}; the line is in the system prompt sent: "
+          f"{'yes' if plugin.prompt_line in plugin.section else 'no'}", flush=True)
     out = args.out or RESULTS / f"{args.model.replace('/', '_')}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
 

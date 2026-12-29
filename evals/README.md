@@ -55,6 +55,11 @@ Options:
 - `--guide`: `menu` (the default: a short menu in the `show_blocks` description, plus `block_guide` for the fields)
   or `full` (every block's fields in the description, as before 0.4).
 - `--system-file`: use a real Hermes system prompt instead of the one-line stand-in.
+- `--saved-pictures off|on|noline`: the `saved_pictures` setting (default `off`). `on` switches the setting on, so the
+  system prompt ends with its one line ("Generated file path = images url."); `noline` leaves the setting on but
+  takes that line back out. With either one on, a made-up picture is written to a temporary image folder and
+  registered in the board store's list (as `image_generate`'s hook would), and a prompt's `{saved_picture}` becomes
+  its path, so the plugin's own checks accept it.
 - `--out`: the results file.
 
 ## Adding prompts
@@ -69,6 +74,8 @@ Add a `[[prompt]]` to `prompts/blocks.toml`. The format is described at the top 
 - **Test a proposed field directly.** Make the field the clearest way to answer, and say where the prompt came from
   (`from = "#21"`).
 - **Include prompts where nothing should be drawn.** These matter as much as the drawing ones.
+- **A generated picture.** Write `{saved_picture}` where the picture's file path goes; run with `--saved-pictures on`
+  or `noline` to put this run's made-up picture path there.
 
 Aim for at least two prompts per block, a few that combine blocks, and a few with nothing to draw.
 

@@ -208,3 +208,117 @@ def test_repeat_below_one_is_refused_before_anything_runs(monkeypatch, tmp_path,
     assert stopped.value.code == 2
     assert f"--repeat must be 1 or more, not {count}" in capsys.readouterr().err
     assert not (tmp_path / "out.jsonl").exists()
+
+
+# --- --saved-pictures: the setting, its one prompt line, and the made-up picture the run registers -----------------
+
+SAVED_PROMPTS_TOML = """
+[[prompt]]
+id = "images-saved"
+text = "image_generate just saved the picture at {saved_picture}. Show it to me."
+expect = "images"
+
+[[prompt]]
+id = "none-saved"
+text = "image_generate saved the picture at {saved_picture}. Is it a PNG or a JPG?"
+expect = "none"
+"""
+
+
+def _run_saved(monkeypatch, tmp_path, *options):
+    """Runs the saved-picture prompts against a fake model that puts the path the prompt names in an images block.
+    → (the rows it wrote, the request bodies the fake model was sent, the saved_pictures module)."""
+    run = _runner()
+    # The runner sets all three of these: monkeypatch puts them back afterwards.
+    monkeypatch.setenv("HERMES_GENUI_GUIDE", "menu")
+    run.load_plugin()
+    store = importlib.import_module("hermes_genui.core.store")
+    saved = importlib.import_module("hermes_genui.core.saved_pictures")
+    monkeypatch.setattr(store, "default_root", store.default_root)
+    monkeypatch.setattr(saved, "cache_dir", saved.cache_dir)
+    monkeypatch.setattr(saved, "_CONFIG", [None])
+    seen: list[dict] = []
+
+    def answer(content="", board=None):
+        message = {"role": "assistant", "content": content}
+        if board:
+            call = {"name": "show_blocks", "arguments": json.dumps({"blocks": [board]})}
+            message["tool_calls"] = [{"id": "1", "type": "function", "function": call}]
+        return {"choices": [{"message": message, "finish_reason": "tool_calls" if board else "stop"}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10}}
+
+    def fake_post(base_url, api_key, body, timeout):
+        seen.append(body)
+        last = body["messages"][-1]
+        if last["role"] == "tool":
+            return answer("Here it is." if "::blocks{" in last["content"] else "I couldn't draw it.")
+        if "Show it to me" not in last["content"]:  # the question about the file: words, nothing drawn
+            return answer("It's a PNG.")
+        path = re.search(r"\S+\.png", last["content"]).group(0)
+        return answer(board={"type": "images", "title": "Saved", "images": [{"url": path, "caption": "Sunset"}]})
+
+    monkeypatch.setattr(run, "post", fake_post)
+    prompts, out = tmp_path / "saved.toml", tmp_path / "saved.jsonl"
+    prompts.write_text(SAVED_PROMPTS_TOML, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["run.py", "--model", "fake", "--prompts", str(prompts), "--out", str(out),
+                                      *options])
+    run.main()
+    return [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()], seen, saved
+
+
+def _system_of(body):
+    assert body["messages"][0]["role"] == "system"
+    return body["messages"][0]["content"]
+
+
+def _path_in(body):
+    """The made-up picture's path as the user message the model was sent names it."""
+    return re.search(r"\S+\.png", body["messages"][1]["content"]).group(0)
+
+
+def test_saved_pictures_on_registers_the_picture_and_puts_the_line_in_the_system_prompt(monkeypatch, tmp_path, capsys):
+    rows, seen, saved = _run_saved(monkeypatch, tmp_path, "--saved-pictures", "on")
+    assert [(r["id"], r["passed"], r["drawn_types"], r["saved_pictures"], r["line_in_system"]) for r in rows] == [
+        ("images-saved", True, ["images"], "on", True),
+        ("none-saved", True, [], "on", True),
+    ]
+    assert all(saved.PROMPT_LINE in _system_of(body) for body in seen)
+    # The picture the run made is in a temporary image folder, noted in the board store's list; never a real picture.
+    path = _path_in(seen[0])
+    assert path.endswith("/generated/images/generated-picture.png")
+    assert Path(path).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+    list_file = Path(path).parent.parent.parent / "saved-pictures.jsonl"
+    entry = json.loads(list_file.read_text(encoding="utf-8").splitlines()[0])
+    assert entry["path"] == str(Path(path).resolve()) and saved.is_ref(f"saved-image:{entry['id']}")
+    # show_blocks drew it on its first call with the setting on: its own check accepted the picture and swapped the
+    # path for the saved picture's id (the same request is refused with the setting off, below).
+    assert "the line is in the system prompt sent: yes" in capsys.readouterr().out
+
+
+def test_saved_pictures_noline_keeps_the_setting_on_without_the_line(monkeypatch, tmp_path, capsys):
+    rows, seen, saved = _run_saved(monkeypatch, tmp_path, "--saved-pictures", "noline")
+    assert [(r["id"], r["passed"], r["drawn_types"], r["saved_pictures"], r["line_in_system"]) for r in rows] == [
+        ("images-saved", True, ["images"], "noline", False),
+        ("none-saved", True, [], "noline", False),
+    ]
+    assert all(saved.PROMPT_LINE not in _system_of(body) for body in seen)
+    # The setting is still on, so the picture is registered and its path still draws: the line is the only difference.
+    path = _path_in(seen[0])
+    assert (Path(path).parent.parent.parent / "saved-pictures.jsonl").is_file()
+    assert rows[0]["first_try_valid"] is True
+    assert "the line is in the system prompt sent: no" in capsys.readouterr().out
+
+
+def test_saved_pictures_off_by_default_leaves_the_setting_off_and_registers_nothing(monkeypatch, tmp_path, capsys):
+    rows, seen, saved = _run_saved(monkeypatch, tmp_path)
+    assert [(r["id"], r["passed"], r["saved_pictures"], r["line_in_system"]) for r in rows] == [
+        ("images-saved", False, "off", False),
+        ("none-saved", True, "off", False),
+    ]
+    assert all(saved.PROMPT_LINE not in _system_of(body) for body in seen)
+    assert rows[0]["why"] == "nothing drawn"
+    # The plugin's own check refused the local path: no saved picture without the setting.
+    assert any("Not drawn" in c["result"] for c in rows[0]["calls"])
+    path = _path_in(seen[0])
+    assert not (Path(path).parent.parent.parent / "saved-pictures.jsonl").exists()
+    assert "the line is in the system prompt sent: no" in capsys.readouterr().out

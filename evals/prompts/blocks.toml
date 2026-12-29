@@ -11,6 +11,10 @@
 #   kind          for expect = "chart": the chart kind it should be (line, bar, hbar, combo, pie, donut, ...)
 #   from          where the prompt came from: "seed", or an issue such as "#21"
 #
+# A prompt about a saved picture writes `{saved_picture}` where its generated file path goes. The runner puts this
+# run's made-up picture there: a temporary image folder, registered in the board store's list when the
+# saved_pictures setting is switched on (evals/run.py --saved-pictures on|noline).
+#
 # Aim for at least two prompts per block, a few that combine blocks, and a few where nothing should be drawn.
 
 # Data
@@ -681,3 +685,26 @@ id = "tiles-explore"
 text = "I have a free Saturday in Kyoto. Give me four areas to pick from, as cards I can tap to plan one: Arashiyama (the bamboo grove), Gion (old streets), Fushimi (the gates), Nishiki (the market)."
 expect = "tiles"
 from = "seed"
+
+# Saved pictures (the saved_pictures setting). A picture image_generate just saved, given by its file path: the
+# setting's one prompt line tells the model that path is an images url. The first two expect the picture drawn; the
+# last mentions the path but asks about the file, so nothing should be drawn (it catches the line making a model
+# draw when drawing is not what the user asked for).
+
+[[prompt]]
+id = "images-saved-sunset"
+text = "image_generate just saved the sunset picture I asked for at {saved_picture}. Show it to me."
+expect = "images"
+from = "saved-pictures"
+
+[[prompt]]
+id = "images-saved-lighthouse"
+text = "I asked image_generate for a watercolor lighthouse and it saved the file at {saved_picture}. Show me the picture."
+expect = "images"
+from = "saved-pictures"
+
+[[prompt]]
+id = "none-saved-picture-file"
+text = "image_generate saved the picture at {saved_picture}. Is that file a PNG or a JPG? Just tell me the file type."
+expect = "none"
+from = "saved-pictures"
