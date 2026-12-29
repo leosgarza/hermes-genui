@@ -27,6 +27,8 @@ def text_images(block: dict) -> str:
         if is_ref(photo.get("url")):
             caption = safe_text(photo.get("caption"))
             lines.append(f"{caption} (generated image)" if caption else "Generated image")
+            if details := info_line(photo):  # its own details are kept, as a web photo's are; never its id or path
+                lines.append(details)
             continue
         line, source = text_image(photo), safe_text(photo.get("source"))
         if line:

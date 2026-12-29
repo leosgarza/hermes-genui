@@ -108,8 +108,12 @@ def test_a_path_outside_the_cache_from_image_generate_is_not_noted(home, tmp_pat
 def test_with_the_setting_off_the_hook_records_nothing_and_asks_for_nothing(home, monkeypatch):
     path = saved_picture(home)
     sp.configure(lambda key, default=None: False)
-    monkeypatch.setattr(sp, "cache_dir", lambda: (_ for _ in ()).throw(AssertionError("must not be asked")))
+    asked, noted = [], []
+    monkeypatch.setattr(sp, "cache_dir", lambda: asked.append(1) or home.cache)
+    monkeypatch.setattr(sp, "remember", lambda *args, **kwargs: noted.append(args) or None)
     tool_photos.note_tool_photos(tool_name="image_generate", result=generated(path))
+    assert asked == [], "the image folder must not even be asked for"
+    assert noted == [], "nothing may be handed to the saved-pictures list"
     assert sorted(p.name for p in home.root.iterdir()) == []
 
 
@@ -249,6 +253,48 @@ def test_the_text_version_says_generated_image_and_never_the_id_or_a_path(home):
     text = images.text_images(board(ref)[0])
     assert "Sunset" in text and "generated image" in text.lower()
     assert ref not in text and "saved-image" not in text and "/" not in text.replace("(generated image)", "")
+
+
+def test_the_text_version_keeps_a_saved_pictures_info_details_and_never_the_id_or_path(home):
+    ref = "saved-image:" + "f" * 32
+    photo_info = [{"type": "text", "text": "Made in chat."}, {"type": "list", "items": [{"title": "Two suns"}]}]
+    saved = images.text_images(board(ref, info=photo_info)[0])
+    web = images.text_images(board(HTTPS, info=photo_info)[0])
+    assert "Sunset (generated image)" in saved
+    assert "Made in chat." in saved and "Two suns" in saved, "a saved picture keeps its details as a web photo does"
+    assert saved.endswith(web.splitlines()[-1]) or "Made in chat." in web
+    assert ref not in saved and "saved-image" not in saved and str(home.base) not in saved
+    assert "f" * 32 not in saved
+
+
+# --- a board nested very deep: refused as nested too deep before anything is copied --------------------------------
+
+def deep_board(depth=300):
+    block = {"type": "text", "text": "bottom"}
+    for _ in range(depth):
+        block = {"type": "row", "children": [block]}
+    return [block]
+
+
+def test_a_board_nested_300_deep_with_the_setting_on_is_refused_before_any_copy(home, monkeypatch):
+    path = saved_picture(home)
+    tool_photos.note_tool_photos(tool_name="image_generate", result=generated(path))
+    copied = []
+    monkeypatch.setattr(sp, "deepcopy", lambda blocks: copied.append(1) or blocks)
+    reply = tools.show_blocks({"blocks": deep_board(300)})
+    assert reply.startswith("Not drawn") and "nested too deep (max 8)" in reply
+    assert copied == [], "nothing may be copied before the nesting refusal"
+    assert not [p for p in home.root.iterdir() if p.suffix == ".json"]
+
+
+def test_localize_refuses_a_board_nested_300_deep_before_any_copy(home, monkeypatch):
+    saved_picture(home)  # a board deep enough to run out of stack in the copy
+    copied = []
+    monkeypatch.setattr(sp, "deepcopy", lambda blocks: copied.append(1) or blocks)
+    blocks = deep_board(300)
+    same, problems = sp.localize(blocks, home.root)
+    assert same is blocks and len(problems) == 1 and "nested too deep" in problems[0]
+    assert copied == []
 
 
 def test_the_prompt_gains_one_short_line_only_while_the_setting_is_on(home):

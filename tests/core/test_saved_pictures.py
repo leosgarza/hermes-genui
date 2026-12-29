@@ -263,3 +263,64 @@ def test_localize_swaps_a_recorded_path_for_its_id_and_never_echoes_a_path(home,
     assert len(problems) == 3 and sp.known_refs(bad, home.root) == frozenset()
     assert all(str(outside) not in p and "secret" not in p and "nope" not in p and str(home.cache) not in p
                for p in problems)
+
+
+# --- the file's identity: an id stops working when the file at its path is replaced ----------------------------------
+
+OTHER_PNG = b"\x89PNG\r\n\x1a\n" + b"\x01" * 16
+
+
+def test_a_file_replaced_at_the_same_path_stops_resolving_and_remember_gives_a_new_id(home):
+    path = home.picture("one.png")
+    ref = sp.remember(str(path), home.root)
+    assert sp.resolve(ref, home.root) == str(path.resolve())
+    path.write_bytes(OTHER_PNG)  # the file at the id's path is replaced (same name, same size, new bytes)
+    assert sp.resolve(ref, home.root) is None, "an id must not follow a file that is no longer the same one"
+    assert sp.ref_for(str(path), home.root) is None
+    blocks = [{"type": "images", "images": [{"url": str(path)}]}]
+    swapped, problems = sp.localize(blocks, home.root)
+    assert swapped == blocks and len(problems) == 1, "a replaced file is refused, not swapped for the old id"
+    new_ref = sp.remember(str(path), home.root)
+    assert new_ref and new_ref != ref
+    assert sp.resolve(new_ref, home.root) == str(path.resolve())
+    assert sp.resolve(ref, home.root) is None, "the old id stays refused"
+
+
+def test_a_replacement_through_a_rename_is_caught_too(home):
+    path = home.picture("one.png")
+    ref = sp.remember(str(path), home.root)
+    (home.cache / "two.png").write_bytes(OTHER_PNG)
+    (home.cache / "two.png").replace(path)  # a new file now stands at the old path
+    assert sp.resolve(ref, home.root) is None
+    assert sp.ref_for(str(path), home.root) is None
+
+
+def test_the_list_records_the_file_identity_so_a_restart_still_catches_a_replacement(home):
+    path = home.picture("one.png")
+    ref = sp.remember(str(path), home.root)
+    line = json.loads(home.registry_text().splitlines()[0])
+    assert set(line) == {"id", "path", "identity"} and len(line["identity"]) == 64
+    path.write_bytes(OTHER_PNG)
+    assert sp.resolve(ref, home.root) is None, "nothing is held in memory: the list line alone decides"
+
+
+def test_a_list_line_written_before_identities_is_still_accepted_as_before(home):
+    path = home.picture("one.png")
+    legacy = {"id": "a" * 32, "path": str(path.resolve())}
+    (home.root / "saved-pictures.jsonl").write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+    ref = "saved-image:" + "a" * 32
+    assert sp.resolve(ref, home.root) == str(path.resolve())
+    assert sp.ref_for(str(path), home.root) == ref
+    blocks = [{"type": "images", "images": [{"url": str(path)}]}]
+    swapped, problems = sp.localize(blocks, home.root)
+    assert problems == [] and swapped[0]["images"][0]["url"] == ref
+    # Remembering that same path again keeps the id an older board already holds.
+    assert sp.remember(str(path), home.root) == ref
+    assert sp.resolve(ref, home.root) == str(path.resolve())
+
+
+def test_a_board_holding_an_id_whose_file_was_replaced_is_refused_when_checked(home):
+    path = home.picture("one.png")
+    ref = sp.remember(str(path), home.root)
+    path.write_bytes(OTHER_PNG)
+    assert sp.known_refs([{"type": "images", "images": [{"url": ref}]}], home.root) == frozenset()

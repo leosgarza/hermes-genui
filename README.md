@@ -228,8 +228,9 @@ recorded or read, and the plugin works as before.
 - **Only pictures Hermes made.** A picture counts only if `image_generate` reported it in a successful result and its
   file, with links and `..` resolved, lies inside this profile's own image folder (the one Hermes saves generated
   images in; the plugin asks Hermes for it) and is a `.png`, `.jpg`, `.gif` or `.webp` file. The plugin checks this
-  itself, again each time the file is read, on top of the Desktop app's own refusals; a picture already read stays on
-  screen until the page is reloaded.
+  itself, again each time the file is read, on top of the Desktop app's own refusals. Desktop keeps the 16 most
+  recently read pictures in memory for the open page: those stay on screen, and a picture read before them is asked
+  for again (and checked again) the next time it is drawn.
 - **The board keeps a reference, never the path.** The file's location (which has your user name in it) stays in one
   private list in the profile (`saved-pictures.jsonl`, the newest 200 pictures). A reference works only in the profile
   that made it. Once the file is gone, moved out of the folder or pushed off the list, the picture is simply left out.
@@ -518,8 +519,8 @@ not a claim that Conduit or other dashboard apps already support it.
   cover picture YouTube or Vimeo keeps for a video on the board, and the pictures below.
 - **Saved pictures** (`saved-pictures.jsonl`): only while **Show pictures Hermes saved** is on. A random reference
   and the file's path for each of the newest 200 pictures `image_generate` saved in this profile's image folder. It is
-  readable by you only. A board holds the reference, never the path; the path leaves the plugin only when the Desktop app
-  asks for it to draw the picture.
+  readable by you only. A board holds the reference, never the path; the path leaves the plugin only when a signed-in
+  client that holds the reference asks for it (the Desktop app does, to draw the picture).
 - **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
   `check_render_capability`, whether its last check passed and how many checks it has had. No board, message or
   prompt is kept there.

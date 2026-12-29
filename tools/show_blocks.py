@@ -342,6 +342,12 @@ def show_blocks(params: dict, **kwargs) -> str:
     # With saved pictures on, a picture image_generate saved is swapped for its id before anything is checked or stored.
     # Off, nothing here runs: the blocks go on as they are.
     if saved_pictures.enabled():
+        # A board nested very deep is refused here, with the checker's own "nested too deep" answer, before the swap
+        # copies it (the copy recurses and would raise RecursionError on a board nested a few hundred deep). The URL
+        # checks still wait for the swap below: a saved picture's path is only drawable once it is its id.
+        deep = too_deep(blocks)
+        if deep:
+            return _not_drawn([deep])
         blocks, problems = saved_pictures.localize(blocks, store.default_root())
         if problems:
             return _not_drawn(problems)

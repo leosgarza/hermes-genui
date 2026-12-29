@@ -5,15 +5,19 @@ Off by default (the `saved_pictures` setting). When it is on, a picture can be d
 - Hermes's own `image_generate` reported it in a successful result (hooks/tool_photos.py records it here);
 - its real file, with links and ".." resolved, lies inside this profile's image folder, taken from the host's own
   function (`cache_dir`), and has a picture's file extension;
-- it is still that same file, in that same folder, when it is read.
+- it is still that same file, in that same folder, and its bytes are still the same, when it is read.
 
 A board never holds the path, only an id (`saved-image:<32 hex>`). The ids and their paths are kept in one file per
-profile, beside its boards: saved-pictures.jsonl, one `{"id", "path"}` line each, readable by the owner only, the
-newest MAX_KEPT. Desktop asks the plugin for the path of an id when it draws, and the plugin checks the folder again.
+profile, beside its boards: saved-pictures.jsonl, one `{"id", "path", "identity"}` line each, readable by the owner
+only, the newest MAX_KEPT. `identity` is the sha256 of the file's bytes when it was noted: replacing the file at a
+path stops the old id working, and noting the new file gives a new id. A line written before identities were kept
+(no `identity`) is accepted as it always was. Desktop asks the plugin for the path of an id when it draws, and the
+plugin checks the folder again.
 
 This module imports nothing from the plugin package: dashboard/plugin_api.py loads it by path.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -30,6 +34,9 @@ SETTING = "saved_pictures"
 PLUGIN = "hermes-genui"
 REF_PREFIX = "saved-image:"
 _ID = r"[0-9a-f]{32}"
+# The file's identity: sha256 of its bytes, in hex. It survives a normal restart (only the list file is read) and
+# changes whenever the file at the path is replaced, even if the new file keeps the old name, size or timestamp.
+_IDENTITY = r"[0-9a-f]{64}"
 FILE = "saved-pictures.jsonl"
 # Enough for the boards of many conversations. A board older than the newest MAX_KEPT pictures loses its picture
 # (it hides, like a dead link); the board itself stays.
@@ -129,7 +136,11 @@ def _real_picture(text: object) -> Path | None:
 
 
 def _entries(root: Path) -> list[dict]:
-    """The list, oldest first. A line that is damaged or the wrong shape is skipped."""
+    """The list, oldest first. A line that is damaged or the wrong shape is skipped.
+
+    A line from before identities were kept has no "identity": it is accepted as it always was (a file at that path
+    is accepted without a replacement check). A damaged identity value is treated the same way as a missing one.
+    """
     try:
         lines = (root / FILE).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
@@ -141,8 +152,33 @@ def _entries(root: Path) -> list[dict]:
         except ValueError:
             continue
         if isinstance(item, dict) and isinstance(item.get("path"), str) and re.fullmatch(_ID, str(item.get("id"))):
-            found.append({"id": item["id"], "path": item["path"]})
+            entry = {"id": item["id"], "path": item["path"]}
+            identity = item.get("identity")
+            if isinstance(identity, str) and re.fullmatch(_IDENTITY, identity):
+                entry["identity"] = identity
+            found.append(entry)
     return found
+
+
+def _identity_of(real: Path) -> str | None:
+    """The bytes-hash identity of the picture now at `real`, or None when it cannot be read."""
+    digest = hashlib.sha256()
+    try:
+        with real.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def _still_the_same(entry: dict, real: Path) -> bool:
+    """Whether the file now at the entry's path is the one that was noted. An entry without an identity (a line
+    written before identities were kept) is accepted as before; one with an identity must match the bytes now."""
+    noted = entry.get("identity")
+    if noted is None:
+        return True
+    return _identity_of(real) == noted
 
 
 def _write(root: Path, entries: list[dict]) -> None:
@@ -164,7 +200,9 @@ def _write(root: Path, entries: list[dict]) -> None:
 
 def remember(path: object, root: Path) -> str | None:
     """Note a picture image_generate saved and give back its id, or None when it may not be drawn: the setting is off,
-    it is not inside the image folder, or it is no picture file. Noting the same file again gives the same id.
+    it is not inside the image folder, or it is no picture file. Noting the same file again gives the same id; noting
+    a different file standing at a noted path gives a NEW id (the old id stops working). A list line written before
+    identities were kept keeps its id and has the identity recorded from then on.
 
     remember("<home>/cache/generated/images/a.png", root) → "saved-image:3f9a…" (32 hex);  "/etc/passwd" → None
     """
@@ -173,11 +211,21 @@ def remember(path: object, root: Path) -> str | None:
     real = _real_picture(path)
     if real is None:
         return None
+    identity = _identity_of(real)
+    if identity is None:
+        return None
     try:
         with _LOCK:
             entries = _entries(root)
             kept = next((item for item in entries if item["path"] == str(real)), None)
-            item = kept or {"id": secrets.token_hex(16), "path": str(real)}
+            if kept is None:
+                item = {"id": secrets.token_hex(16), "path": str(real), "identity": identity}
+            elif "identity" not in kept:
+                item = {**kept, "identity": identity}  # an older list line: same id, identity recorded now
+            elif kept["identity"] == identity:
+                item = kept
+            else:
+                item = {"id": secrets.token_hex(16), "path": str(real), "identity": identity}  # a replaced file
             others = [e for e in entries if e is not kept]
             _write(root, others[-(MAX_KEPT - 1):] + [item])
     except OSError:
@@ -187,7 +235,8 @@ def remember(path: object, root: Path) -> str | None:
 
 def resolve(ref: object, root: Path, on: bool | None = None) -> str | None:
     """The real path behind an id, checked again now, or None. It must be in this profile's list, and its file must
-    still be exactly the file noted: in the profile's image folder, a picture, and reached through no link.
+    still be exactly the file noted: in the profile's image folder, a picture, reached through no link, and with the
+    same bytes as when it was noted (a list line without an identity is accepted as before).
 
     `on` is the setting where the caller read it itself (the REST door); None asks `enabled()`.
     """
@@ -198,20 +247,24 @@ def resolve(ref: object, root: Path, on: bool | None = None) -> str | None:
     if entry is None:
         return None
     real = _real_picture(entry["path"])
-    return str(real) if real is not None and str(real) == entry["path"] else None
+    if real is None or str(real) != entry["path"] or not _still_the_same(entry, real):
+        return None
+    return str(real)
 
 
 def ref_for(path: object, root: Path) -> str | None:
     """The id of a picture already noted, for the path as image_generate returned it; None when it was never noted or
-    no longer qualifies."""
+    no longer qualifies (its file was replaced, so only a fresh remember() gives an id again)."""
     if not enabled():
         return None
     real = _real_picture(path)
     if real is None:
         return None
     entry = next((item for item in _entries(root) if item["path"] == str(real)), None)
-    ref = REF_PREFIX + entry["id"] if entry else None
-    return ref if ref and resolve(ref, root) == str(real) else None
+    if entry is None or not _still_the_same(entry, real):
+        return None
+    ref = REF_PREFIX + entry["id"]
+    return ref if resolve(ref, root) == str(real) else None
 
 
 def _path_like(url: str) -> bool:
@@ -221,9 +274,14 @@ def _path_like(url: str) -> bool:
     return url.startswith((REF_PREFIX, "\\\\")) or Path(url).is_absolute() or drive
 
 
+# How far into a board the images walk goes. A board deeper than this is refused before it is copied: copying it
+# recurses once per level and would run out of stack on a board nested a few hundred deep (RecursionError).
+_WALK_DEPTH = 40
+
+
 def _images_blocks(node: object, where: str = "", depth: int = 0):
     """Every images block in a board, at any depth, as (where, block) with `where` the way problems name a place."""
-    if depth > 40:
+    if depth > _WALK_DEPTH:
         return
     if isinstance(node, list):
         for i, item in enumerate(node):
@@ -235,16 +293,41 @@ def _images_blocks(node: object, where: str = "", depth: int = 0):
             yield from _images_blocks(value, f"{where}{key}.", depth + 1)
 
 
+def _nested_too_deep(blocks: object) -> str | None:
+    """The first place a board goes deeper than the images walk can look, or None. Walked with a list, never
+    recursion, so a board nested hundreds deep gives an answer instead of a RecursionError.
+
+    The words are the block checker's own ("nested too deep"); show_blocks refuses first with core/check.py's
+    too_deep message (which names the place and the limit), so this is for a direct caller of localize.
+    """
+    stack = [(f"{i}", block, 1) for i, block in reversed(list(enumerate(blocks if isinstance(blocks, list) else [])))]
+    while stack:
+        here, block, depth = stack.pop()
+        if isinstance(block, list):
+            if depth > _WALK_DEPTH:
+                return f"{here}: nested too deep"
+            stack += [(f"{here}.{j}", item, depth + 1) for j, item in reversed(list(enumerate(block)))]
+        elif isinstance(block, dict):
+            if depth > _WALK_DEPTH:
+                return f"{here}: nested too deep"
+            stack += [(f"{here}.{key}", value, depth + 1) for key, value in reversed(list(block.items()))]
+    return None
+
+
 def localize(blocks: list, root: Path) -> tuple[list, list[str]]:
     """The blocks with each images photo whose url is a saved picture's path swapped for its id, and the problems. A
     path, or an id, that does not pass is a problem that does not repeat it. A copy is returned when anything was
-    swapped; with the setting off the blocks come back as they are, and nothing is read.
+    swapped; with the setting off the blocks come back as they are, and nothing is read. A board nested too deep
+    is refused before it is copied (the copy walks the board by recursion).
 
     [{"type": "images", "images": [{"url": "<home>/cache/generated/images/a.png"}]}]
     → ([{"type": "images", "images": [{"url": "saved-image:3f9a…"}]}], [])
     """
     if not enabled():
         return blocks, []
+    deep = _nested_too_deep(blocks)
+    if deep:
+        return blocks, [deep]
     copy = deepcopy(blocks)
     problems: list[str] = []
     swapped = False

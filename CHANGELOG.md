@@ -20,7 +20,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - **A board can show a picture Hermes made and saved on this computer** (Desktop only, off by default). Switch on
   **Show pictures Hermes saved** in the plugin's settings and an `images` block can draw a file `image_generate` saved.
   It must be a picture file inside the profile's own image folder, checked by the plugin again each time the file is
-  read (a picture already read stays on screen until the page is reloaded); the Desktop app's file reader keeps its
+  read (Desktop keeps the 16 most recently read pictures for the open page; a picture read before them is asked for
+  again and checked again when it is drawn); the Desktop app's file reader keeps its
   own refusals and size limit. A refused, missing or too large picture is left out,
   as a dead link is.
 - **The board keeps a reference, not the path.** The path stays in one private list in the profile (the newest 200
