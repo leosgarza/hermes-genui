@@ -1,5 +1,6 @@
 """images: a strip of photos with captions and sources."""
 
+from ..core.saved_pictures import is_ref
 from .atoms import text_image
 from .common import safe_text
 from .info_text import info_line
@@ -8,18 +9,24 @@ from .info_text import info_line
 def check_images(block: dict, path: str) -> list[tuple[str, str]]:
     images = block.get("images")
     if isinstance(images, list) and any(
-        isinstance(im, dict) and str(im.get("url", "")).startswith("https://") for im in images
+        isinstance(im, dict) and (str(im.get("url", "")).startswith("https://") or is_ref(im.get("url")))
+        for im in images
     ):
         return []
     return [(path, "images needs at least one https url")]
 
 
 def text_images(block: dict) -> str:
-    """The title, then a line per photo: "![Fushimi Inari](https://...) [Wikimedia]"; a bad URL keeps the caption."""
+    """The title, then a line per photo: "![Fushimi Inari](https://...) [Wikimedia]"; a bad URL keeps the caption. A
+    picture Hermes saved is a text app's "(generated image)": it can't read the file, and its id is no use."""
     photos = block.get("images") if isinstance(block.get("images"), list) else []
     lines = []
     for photo in photos[:12]:
         if not isinstance(photo, dict):
+            continue
+        if is_ref(photo.get("url")):
+            caption = safe_text(photo.get("caption"))
+            lines.append(f"{caption} (generated image)" if caption else "Generated image")
             continue
         line, source = text_image(photo), safe_text(photo.get("source"))
         if line:

@@ -62,6 +62,24 @@ def test_the_standin_tool_is_registered_only_when_switched_on():
     assert "standin_photos" in on.tools
 
 
+def test_saved_pictures_is_read_from_the_plugin_settings_and_is_off_without_them():
+    saved = importlib.import_module("hermes_genui.core.saved_pictures")
+
+    class SavedContext(FakeContext):
+        def get_config(self, key, default=None):
+            return True if key == "saved_pictures" else default
+
+    try:
+        plugin.register(SavedContext())
+        assert saved.enabled() is True
+        plugin.register(FakeContext())  # a host that gives no settings reader: back to off
+        assert saved.enabled() is False
+        plugin.register(ConfiguredContext())  # another setting on, this one left alone
+        assert saved.enabled() is False
+    finally:
+        saved.configure(None)
+
+
 def test_market_rules_are_in_the_tool_description():
     text = markets.MARKET_HISTORY_SCHEMA["description"]
     assert "NIFTY 50" in text

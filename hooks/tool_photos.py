@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..core import store
+from ..core import saved_pictures, store
 
 # A short, named allowlist. Adding a tool here is a deliberate decision, not a pattern match over every tool result.
 PHOTO_TOOLS: frozenset[str] = frozenset({"image_generate"})
@@ -73,5 +73,22 @@ def note_tool_photos(*, tool_name: str, result: Any = None, **kwargs: Any) -> No
         urls = _urls(result)
         if urls:
             store.remember_photo_urls(urls)
+    except Exception:  # noqa: BLE001 - an observer must never break the tool call it watches
+        pass
+    if tool_name == "image_generate":
+        _note_saved_picture(result)
+
+
+def _note_saved_picture(result: Any) -> None:
+    """With the saved_pictures setting on, note the file a successful image_generate saved (core/saved_pictures.py
+    checks that it lies in the profile's image folder). A failed or malformed result, and the setting off, note
+    nothing and read nothing."""
+    try:
+        if not saved_pictures.enabled():
+            return
+        if isinstance(result, str):
+            result = json.loads(result)
+        if isinstance(result, dict) and result.get("success") is True and isinstance(result.get("image"), str):
+            saved_pictures.remember(result["image"], store.default_root())
     except Exception:  # noqa: BLE001 - an observer must never break the tool call it watches
         pass

@@ -5,6 +5,7 @@ Hermes freezes it into each new session's prompt (`register_system_prompt_sectio
 every other surface (Telegram, the CLI, …) is told to answer in text.
 """
 
+from ..core import saved_pictures
 from ..core.manifest import NAME
 from ..core.guide import GUIDE
 from ..core.recipes import Recipe, shipped
@@ -51,5 +52,8 @@ def drawing_rule(session: dict) -> str:
     """The section's text for one session: the drawing rule in the Desktop app, the text-only rule elsewhere.
 
     {"platform": "local"} → DRAW;  {"platform": "telegram"} → TEXT;  {} → TEXT
+    With the saved_pictures setting on, the Desktop rule ends with one more short line (saved_pictures.PROMPT_LINE).
     """
-    return DRAW if session.get("platform") in DRAWING_PLATFORMS else TEXT
+    if session.get("platform") not in DRAWING_PLATFORMS:
+        return TEXT
+    return f"{DRAW}\n{saved_pictures.PROMPT_LINE}" if saved_pictures.enabled() else DRAW

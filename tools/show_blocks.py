@@ -6,7 +6,7 @@ import math
 from ..blocks.chart import CHART_KINDS
 from ..blocks.common import align_word, board_address, follow_up_problems, follow_up_words, link_problems, link_words
 from ..blocks.notes import FIRST_LOOK, look_of, with_looks
-from ..core import advanced, drawn, store, surface
+from ..core import advanced, drawn, saved_pictures, store, surface
 from ..core.catalog_text import describe, icons_line, spec
 from ..core.catalog_text import menu as core_menu
 from ..core.guide import GUIDE
@@ -339,6 +339,12 @@ def show_blocks(params: dict, **kwargs) -> str:
     refusal = _gate(blocks, **kwargs)
     if refusal:  # a widget refused by the setting or the model's gate is never stored
         return refusal
+    # With saved pictures on, a picture image_generate saved is swapped for its id before anything is checked or stored.
+    # Off, nothing here runs: the blocks go on as they are.
+    if saved_pictures.enabled():
+        blocks, problems = saved_pictures.localize(blocks, store.default_root())
+        if problems:
+            return _not_drawn(problems)
     problems = check_blocks(blocks) + follow_up_problems(params.get("follow_ups"))
     if problems:  # the check's problems come with how to write the blocks they're about
         return _not_drawn(problems, blocks)
@@ -371,7 +377,8 @@ def show_blocks(params: dict, **kwargs) -> str:
     refusal = too_big(board)
     if refusal:
         return refusal
-    problems = unknown_photos(blocks, store.known_photo_urls())
+    known = store.known_photo_urls() | saved_pictures.known_refs(blocks, store.default_root())
+    problems = unknown_photos(blocks, known)
     if problems:
         return _not_drawn(problems)
     if target is not None:  # update-in-place: a new version at the SAME address, the old ones archived

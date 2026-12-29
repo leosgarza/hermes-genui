@@ -7,7 +7,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from ..core import store
+from ..core import saved_pictures, store
 from ..core.check import check_blocks
 from ..core.pages import calls as recorded
 from ..core.pages import store as pages
@@ -124,7 +124,7 @@ def check_page(blocks: list, kind: str, root: Path) -> list[str]:
     refusal = too_big(blocks)
     if refusal:
         return [refusal.replace("Not drawn: ", "")]
-    problems = unknown_photos(blocks, store.known_photo_urls(root))
+    problems = unknown_photos(blocks, store.known_photo_urls(root) | saved_pictures.known_refs(blocks, root))
     if not problems and kind == "today":
         problems = [f"Today draws its work inside one section, so no section or tabs blocks: {p}"
                     for p in check_blocks([{"type": "section", "title": "Work", "children": blocks}])]

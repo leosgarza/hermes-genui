@@ -44,6 +44,7 @@ pages_layout = _load_by_path("hermes_genui_pages_layout", "core", "pages", "layo
 pages_refresh = _load_by_path("hermes_genui_pages_refresh", "core", "pages", "refresh.py")
 prompts_store = _load_by_path("hermes_genui_prompts_store", "core", "prompts", "store.py")
 live_feeds = _load_by_path("hermes_genui_live_feeds", "core", "live", "feeds.py")
+saved_pictures = _load_by_path("hermes_genui_saved_pictures", "core", "saved_pictures.py")
 router = APIRouter()
 BUTTON_STATUSES = ("done", "dismissed", "pending", "suggested")
 _MODULES: dict = {}
@@ -451,6 +452,21 @@ async def put_state(block_id: str, request: Request):
     except store.StateTooBig:
         return JSONResponse(TOO_BIG, status_code=413)
     return {"ok": True}
+
+
+@router.get("/saved-pictures/{picture_id}")
+def get_saved_picture(picture_id: str):
+    """The file behind a saved picture's id, for the Desktop app, which reads it with its own file reader: {"path": …}.
+    Every failure answers the same 404 (setting off, no such id, another profile's id, the file gone, replaced by a
+    link or moved out of this profile's image folder), and never says why or where. The only place a path leaves
+    the plugin; boards, versions, exports and text hold the id only."""
+    gone = JSONResponse({"error": "not found"}, status_code=404, headers={"Cache-Control": "no-store"})
+    if not saved_pictures.enabled_in(_hermes_config()):
+        return gone
+    path = saved_pictures.resolve(saved_pictures.REF_PREFIX + picture_id, store.default_root(), on=True)
+    if path is None:
+        return gone
+    return JSONResponse({"path": path}, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/prompts")

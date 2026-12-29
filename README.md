@@ -218,6 +218,30 @@ they're stored by Hermes, never by the plugin.
 | `PEXELS_API_KEY` | Pexels photos | [pexels.com/api](https://www.pexels.com/api/) |
 | `TAVILY_API_KEY` | Tavily image search | [tavily.com](https://tavily.com) |
 
+### 🖼️ Pictures Hermes saved (Desktop only, off by default)
+
+When Hermes's own image tool (`image_generate`) saves a picture as a file on your computer, a board can show it. Switch
+on **Show pictures Hermes saved** under **Settings → Plugins → hermes-genui**, or in that profile's `config.yaml`
+(`plugins.entries.hermes-genui.settings.saved_pictures: true`). It is **off by default**: while it is off nothing is
+recorded or read, and the plugin works as before.
+
+- **Only pictures Hermes made.** A picture counts only if `image_generate` reported it in a successful result and its
+  file, with links and `..` resolved, lies inside this profile's own image folder (the one Hermes saves generated
+  images in; the plugin asks Hermes for it) and is a `.png`, `.jpg`, `.gif` or `.webp` file. The plugin checks this
+  itself, again each time the file is read, on top of the Desktop app's own refusals; a picture already read stays on
+  screen until the page is reloaded.
+- **The board keeps a reference, never the path.** The file's location (which has your user name in it) stays in one
+  private list in the profile (`saved-pictures.jsonl`, the newest 200 pictures). A reference works only in the profile
+  that made it. Once the file is gone, moved out of the folder or pushed off the list, the picture is simply left out.
+- **Desktop only.** The Desktop app reads the file with its own file reader, so its size limit and its refusal of
+  sensitive files decide. The Webapp, phone apps, standalone pages and exports have no such reader, so the picture is
+  left out there and the text version says *(generated image)*. A saved picture that opens a details panel's
+  collage is left out of it. In Desktop the picture can also be downloaded, with the same button a web photo has:
+  it saves the full-size picture the board already read, named after its caption (or "picture") with the picture's
+  own extension, and neither the path nor the reference appears in the button or the file name.
+- **The path can be asked for by any signed-in client that holds an id**, not only the Desktop app, at the plugin's
+  address `GET /saved-pictures/<id>`.
+
 ## 📬 Today: a personal assistant in your own Hermes
 
 ![The Today page: a band with the greeting, the weather and "1 overdue, 8 need you, 4 handled"; Up next cards for a bill, a delivery and a renewal; a Needs you list with an overdue bill and a mail flagged as fake; and photo ideas prepared for a family Christmas](assets/screens/today.jpg)
@@ -490,8 +514,12 @@ not a claim that Conduit or other dashboard apps already support it.
   already there keeps its own rules, and git still commits a page it already tracks or that is added by force. Check
   before you share a project.
 - **Photo URLs** (`photo-urls.txt`): the URLs `find_photos` returned, plus https image URLs returned by Hermes's own
-  `image_generate`. Local file paths are never recorded. These are the only images a block may draw, besides the cover
-  picture YouTube or Vimeo keeps for a video on the board.
+  `image_generate`. Local file paths are never recorded here. These are the only images a block may draw, besides the
+  cover picture YouTube or Vimeo keeps for a video on the board, and the pictures below.
+- **Saved pictures** (`saved-pictures.jsonl`): only while **Show pictures Hermes saved** is on. A random reference
+  and the file's path for each of the newest 200 pictures `image_generate` saved in this profile's image folder. It is
+  readable by you only. A board holds the reference, never the path; the path leaves the plugin only when the Desktop app
+  asks for it to draw the picture.
 - **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
   `check_render_capability`, whether its last check passed and how many checks it has had. No board, message or
   prompt is kept there.

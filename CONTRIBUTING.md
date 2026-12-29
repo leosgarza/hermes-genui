@@ -21,6 +21,8 @@ core/                 shared by every tool and hook
                       from dates, Needs you, Handled, safe links; pure), demo.py and seed.json (the sample mailbox)
   dashboard/          Today as a spec of sections: spec.py, sources.py (each source makes blocks), assemble.py
   pages/              kept dashboards: store.py, calls.py (the read-only calls a refresh repeats), refresh.py
+  saved_pictures.py   pictures Hermes saved (off by default): the setting, the private list of ids and paths, and the
+                      image-folder check; the board holds only the id
   live/               what the plugin fetches itself (weather, stock prices, system stats) and its cache
 blocks/               one module per type or family: check_<type>(block, path) and text_<type>(block)
   __init__.py         the registry: TYPES = {"chart": (check_chart, text_chart), ...}

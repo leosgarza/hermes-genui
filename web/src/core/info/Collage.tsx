@@ -11,6 +11,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { PhotoOverlay } from "../../blocks/images/Images";
 import type { Photo } from "../../blocks/images/read";
+import { isSavedRef } from "../../blocks/images/savedImage";
 
 export function Collage({ photos, compact }: { photos: Photo[]; compact: boolean }) {
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
@@ -27,7 +28,8 @@ export function Collage({ photos, compact }: { photos: Photo[]; compact: boolean
     if (at !== null) root.current?.querySelectorAll<HTMLElement>(".hb-collage-tile")[at]?.focus();
   }, [all]);
 
-  const shown = photos.filter((p) => !failed.has(p.url));
+  // A picture Hermes saved is drawn by the images block's own strip only; the collage leaves it out.
+  const shown = photos.filter((p) => !failed.has(p.url) && !isSavedRef(p.url));
   if (!shown.length) return null;
   const room = compact ? 2 : 3;
   const tiles = shown.slice(0, room);

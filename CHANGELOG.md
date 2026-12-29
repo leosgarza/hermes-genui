@@ -15,6 +15,22 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   exactly where it was when it closes. A chart's detail opened inside the expanded board still lets Escape reach the
   app, as it did before.
 
+### Pictures Hermes saved
+
+- **A board can show a picture Hermes made and saved on this computer** (Desktop only, off by default). Switch on
+  **Show pictures Hermes saved** in the plugin's settings and an `images` block can draw a file `image_generate` saved.
+  It must be a picture file inside the profile's own image folder, checked by the plugin again each time the file is
+  read (a picture already read stays on screen until the page is reloaded); the Desktop app's file reader keeps its
+  own refusals and size limit. A refused, missing or too large picture is left out,
+  as a dead link is.
+- **The board keeps a reference, not the path.** The path stays in one private list in the profile (the newest 200
+  pictures); boards, their versions, exports and the text version never hold it. The Webapp, phone apps and exports
+  leave the picture out, and the text version says *(generated image)*. With the setting off, nothing is recorded or
+  read.
+- **A saved picture can be downloaded.** In Desktop, the picture has the same download button as a web photo.
+  It saves the full-size picture the board already read, named after its caption (or "picture") with the
+  picture's own extension. The path and the reference never appear in the button or the file name.
+
 ## 0.6.1 — boards in Hermex, in every Conduit chat, and from Hermes on Windows
 
 A repair release for boards in phone apps. Answers already in a chat stay as they are; ask again to get the board.

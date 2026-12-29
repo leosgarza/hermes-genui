@@ -12,4 +12,15 @@ describe("images", () => {
   it("is dropped when no photo has an https url", () => {
     expect(readBlocks([{ type: "images", images: [{ url: "http://x.example/a.jpg" }] }])).toEqual([]);
   });
+  it("keeps a saved picture's id, but never a path or an id given as src", () => {
+    const ref = "saved-image:" + "a".repeat(32);
+    const b = readBlocks([{ type: "images", images: [
+      { url: ref, caption: "Sunset" }, { url: "/Users/x/.hermes/cache/a.png" }, { url: "file:///a.png" },
+      { src: ref }, { url: "saved-image:abc" }, { url: "https://x.example/a.jpg" }] }])[0] as any;
+    expect(b.images).toEqual([{ url: ref, caption: "Sunset" }, { url: "https://x.example/a.jpg" }]);
+  });
+  it("is kept with only a saved picture, and dropped with only a path", () => {
+    expect(readBlocks([{ type: "images", images: [{ url: "saved-image:" + "b".repeat(32) }] }]).length).toBe(1);
+    expect(readBlocks([{ type: "images", images: [{ url: "/Users/x/a.png" }] }])).toEqual([]);
+  });
 });

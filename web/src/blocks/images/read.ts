@@ -2,13 +2,15 @@ import { clean, firstText, https, keepFirst, str, type Trail } from "../../core/
 import { readItemInfo } from "../../core/info/read";
 import type { ItemInfo } from "../../core/info/types";
 import type { ReadChild } from "../../core/types";
+import { isSavedRef } from "./savedImage";
 
 export type Photo = { url: string; caption?: string; source?: string } & ItemInfo;
 export type ImagesBlock = { type: "images"; title?: string; images: Photo[] };
 
 /**
  * images: a strip of real photos. Each needs an https url (also `src`); caption also `alt` or `title`, source also
- * `credit`. At most 12.
+ * `credit`. At most 12. A `url` may instead be the id of a picture Hermes saved ("saved-image:" and 32 hex characters,
+ * which the plugin writes in place of the file's path; Desktop only, see savedImage.ts). A path is never kept.
  *   {type: "images", title: "Lisbon", images: [{url: "https://x.example/a.jpg", caption: "Alfama"}, {url: "http://x.example/b.jpg"}]}
  *   → {type: "images", title: "Lisbon", images: [{url: "https://x.example/a.jpg", caption: "Alfama"}]}
  * A photo may carry `info` (and `info_title`): the blocks its ⓘ opens, read by readItemInfo.
@@ -18,7 +20,7 @@ export function readImages(raw: any, here: Trail, depth: number, readChild: Read
   const list = Array.isArray(raw.images) ? raw.images : Array.isArray(raw.photos) ? raw.photos : [];
   const photos: Photo[] = [];
   list.forEach((p: any, i: number) => {
-    const url = https(p?.url) ?? https(p?.src);
+    const url = https(p?.url) ?? (isSavedRef(p?.url) ? p.url : https(p?.src));
     if (!url) {
       here.at("images").at(i).drop("photo needs an https url");
       return;

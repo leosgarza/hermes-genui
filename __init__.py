@@ -7,7 +7,7 @@ The plugin's name is read once from plugin.yaml (core/manifest.py).
 
 from dataclasses import replace
 
-from .core import advanced, recipes, surface
+from .core import advanced, recipes, saved_pictures, surface
 from .core.guide import GUIDE
 from .core.manifest import NAME
 from .hooks.prompt_section import MAX_CHARS, drawing_rule
@@ -39,6 +39,8 @@ def register(ctx):
     if callable(get_config):
         assistant.set_config_reader(get_config)
         advanced.configure(get_config)
+    # Off unless the profile switched saved_pictures on; a host with no settings reader leaves it off.
+    saved_pictures.configure(get_config if callable(get_config) else None)
     standin_on = bool(get_config("photo_test_tool", False)) if callable(get_config) else False
     # The stand-in walks the whole path (tool, hook, board) only while its setting is on.
     tool_photos.record_standin(standin_on)

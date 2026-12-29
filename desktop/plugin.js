@@ -1131,14 +1131,14 @@ async function migrateArchived(rest, blockId, loadVersion, next, version2) {
   const specs = /* @__PURE__ */ new Map([[version2, next]]);
   const specOf2 = async (v) => {
     if (!specs.has(v)) {
-      let read = null;
+      let read2 = null;
       try {
         const answer = await loadVersion(v);
-        if (answer !== null && answer.length > 0) read = answer;
+        if (answer !== null && answer.length > 0) read2 = answer;
       } catch {
-        read = null;
+        read2 = null;
       }
-      specs.set(v, read);
+      specs.set(v, read2);
     }
     return specs.get(v) ?? null;
   };
@@ -5435,6 +5435,47 @@ import { useCallback as useCallback4, useLayoutEffect as useLayoutEffect6, useRe
 
 // src/blocks/images/Images.tsx
 import { useContext as useContext19, useEffect as useEffect4, useState as useState17 } from "react";
+
+// src/blocks/images/savedImage.ts
+var ID3 = /^saved-image:[0-9a-f]{32}$/;
+function isSavedRef(v) {
+  return typeof v === "string" && ID3.test(v);
+}
+function bridge() {
+  return typeof window === "undefined" ? void 0 : window.hermesDesktop;
+}
+function canReadSavedImages() {
+  return typeof bridge()?.readFileDataUrl === "function";
+}
+var reads = /* @__PURE__ */ new Map();
+async function read(ref, rest) {
+  const host2 = bridge();
+  if (!host2?.readFileDataUrl || !rest) throw new Error("no desktop file reader");
+  const answer = await rest(`/saved-pictures/${ref.slice("saved-image:".length)}`);
+  const path = answer && typeof answer === "object" ? answer.path : void 0;
+  if (typeof path !== "string" || !path) throw new Error("the plugin gave no file");
+  const data = await host2.readFileDataUrl(path);
+  if (typeof data === "string" && data.startsWith("data:image/")) return data;
+  throw new Error("the desktop file reader gave no picture");
+}
+function savedImageDataUrl(ref, rest) {
+  if (!isSavedRef(ref)) return Promise.reject(new Error("not a saved picture"));
+  let one = reads.get(ref);
+  if (!one) {
+    one = read(ref, rest).catch((e) => {
+      reads.delete(ref);
+      throw e;
+    });
+    reads.set(ref, one);
+    if (reads.size > 16) {
+      const oldest = reads.keys().next().value;
+      if (oldest !== void 0 && oldest !== ref) reads.delete(oldest);
+    }
+  }
+  return one;
+}
+
+// src/blocks/images/Images.tsx
 import { Fragment as Fragment10, jsx as jsx34, jsxs as jsxs27 } from "react/jsx-runtime";
 var GRID_FROM = 4;
 function Images({ block }) {
@@ -5447,7 +5488,8 @@ function Images({ block }) {
       "Photos hidden"
     ] });
   }
-  const shown = block.images.map((photo, i) => ({ photo, i })).filter(({ photo }) => !failed.has(photo.url));
+  const readable = canReadSavedImages();
+  const shown = block.images.map((photo, i) => ({ photo, i })).filter(({ photo }) => !failed.has(photo.url) && (readable || !isSavedRef(photo.url)));
   if (!shown.length) return null;
   const fail2 = (url) => setFailed((before) => new Set(before).add(url));
   const grid = shown.length >= GRID_FROM;
@@ -5459,18 +5501,34 @@ function Images({ block }) {
         photo,
         grid,
         id: `images.${i}`,
-        onOpen: () => setOpen(photo),
+        onOpen: (src) => setOpen({ photo, src }),
         onFail: () => fail2(photo.url)
       },
       photo.url
     )) }) }),
-    open && /* @__PURE__ */ jsx34(PhotoOverlay, { photo: open, onClose: () => setOpen(null) })
+    open && /* @__PURE__ */ jsx34(PhotoOverlay, { photo: open.photo, src: open.src, onClose: () => setOpen(null) })
   ] });
 }
 function PhotoCard({ photo: p, grid, id, onOpen, onFail }) {
   const details2 = useInfo({ info: p.info, title: p.infoTitle ?? p.caption ?? "Photo", id });
   const { externalResources } = useContext19(RenderCapabilities);
-  const download = externalResources ? /* @__PURE__ */ jsx34(
+  const src = usePictureSrc(p.url, onFail);
+  if (src === null) return null;
+  const download = externalResources ? isSavedRef(p.url) ? /* @__PURE__ */ jsx34(
+    "a",
+    {
+      className: "hb-photo-download",
+      href: "#",
+      download: savedDownloadName(p.caption, src),
+      "aria-label": `Download ${p.caption ?? "photo"}`,
+      onClick: (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        saveSavedPicture(src, p.caption);
+      },
+      children: /* @__PURE__ */ jsx34("span", { "aria-hidden": "true", children: "\u2193" })
+    }
+  ) : /* @__PURE__ */ jsx34(
     "a",
     {
       className: "hb-photo-download",
@@ -5481,20 +5539,20 @@ function PhotoCard({ photo: p, grid, id, onOpen, onFail }) {
       children: /* @__PURE__ */ jsx34("span", { "aria-hidden": "true", children: "\u2193" })
     }
   ) : null;
-  const picture = /* @__PURE__ */ jsx34("img", { src: p.url, alt: p.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: onFail });
+  const picture = /* @__PURE__ */ jsx34("img", { src, alt: p.caption ?? "", loading: "lazy", referrerPolicy: "no-referrer", onError: onFail });
   const words = /* @__PURE__ */ jsxs27(Fragment10, { children: [
     p.caption && /* @__PURE__ */ jsx34("span", { className: "hb-photo-caption", children: p.caption }),
     p.source && /* @__PURE__ */ jsx34("span", { className: "hb-photo-source", children: p.source })
   ] });
   const drawn2 = grid ? /* @__PURE__ */ jsxs27("div", { className: details2.has ? "hb-photo hb-photo-info" : "hb-photo", children: [
-    /* @__PURE__ */ jsx34("button", { type: "button", className: "hb-photo-open", onClick: onOpen, "aria-label": p.caption ?? "Open photo", children: picture }),
+    /* @__PURE__ */ jsx34("button", { type: "button", className: "hb-photo-open", onClick: () => onOpen(src), "aria-label": p.caption ?? "Open photo", children: picture }),
     /* @__PURE__ */ jsxs27("div", { className: "hb-photo-text", children: [
-      /* @__PURE__ */ jsx34("button", { type: "button", className: "hb-photo-label", onClick: onOpen, children: words }),
+      /* @__PURE__ */ jsx34("button", { type: "button", className: "hb-photo-label", onClick: () => onOpen(src), children: words }),
       download
     ] }),
     details2.mark
   ] }) : /* @__PURE__ */ jsxs27("div", { className: details2.has ? "hb-photo hb-photo-info" : "hb-photo", children: [
-    /* @__PURE__ */ jsxs27("button", { type: "button", className: "hb-photo-open", onClick: onOpen, "aria-label": p.caption ?? "Open photo", children: [
+    /* @__PURE__ */ jsxs27("button", { type: "button", className: "hb-photo-open", onClick: () => onOpen(src), "aria-label": p.caption ?? "Open photo", children: [
       picture,
       (p.caption || p.source) && /* @__PURE__ */ jsx34("span", { className: "hb-photo-text", children: words })
     ] }),
@@ -5507,7 +5565,50 @@ function PhotoCard({ photo: p, grid, id, onOpen, onFail }) {
     /* @__PURE__ */ jsx34(ItemPeek, { peek: details2.peek })
   ] });
 }
-function PhotoOverlay({ photo, onClose }) {
+function usePictureSrc(url, onFail) {
+  const { rest } = useContext19(BlockActions);
+  const [src, setSrc] = useState17(isSavedRef(url) ? null : url);
+  useEffect4(() => {
+    if (!isSavedRef(url)) return;
+    let live = true;
+    savedImageDataUrl(url, rest).then((data) => live && setSrc(data), () => live && onFail());
+    return () => {
+      live = false;
+    };
+  }, [url, rest]);
+  return src;
+}
+function savedDownloadName(caption2, dataUrl) {
+  const ext = /^\s*data:image\/(png|jpe?g|gif|webp)\b/i.exec(dataUrl)?.[1]?.toLowerCase();
+  const suffix = ext === "jpeg" ? "jpg" : ext ?? "png";
+  const slug2 = (caption2 ?? "").trim().toLowerCase().replace(/[\s_]+/g, "-").replace(/[^a-z0-9-]+/g, "").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+  return `${slug2 || "picture"}.${suffix}`;
+}
+function saveSavedPicture(dataUrl, caption2) {
+  const blob = dataUrlToBlob(dataUrl);
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = savedDownloadName(caption2, dataUrl);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 6e4);
+}
+function dataUrlToBlob(dataUrl) {
+  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/is.exec(dataUrl);
+  if (!m) return null;
+  try {
+    const binary2 = atob(m[2].replace(/\s/g, ""));
+    const bytes = new Uint8Array(binary2.length);
+    for (let i = 0; i < binary2.length; i++) bytes[i] = binary2.charCodeAt(i);
+    return new Blob([bytes], { type: m[1] });
+  } catch {
+    return null;
+  }
+}
+function PhotoOverlay({ photo, src, onClose }) {
   useEffect4(() => {
     const layer = pushLayer();
     const onKey = (e) => {
@@ -5522,7 +5623,7 @@ function PhotoOverlay({ photo, onClose }) {
     };
   }, [onClose]);
   return /* @__PURE__ */ jsxs27("div", { className: "hb-photo-overlay", role: "dialog", "aria-label": photo.caption ?? "Photo", onClick: onClose, children: [
-    /* @__PURE__ */ jsx34("img", { src: photo.url, alt: photo.caption ?? "", referrerPolicy: "no-referrer" }),
+    /* @__PURE__ */ jsx34("img", { src: src ?? photo.url, alt: photo.caption ?? "", referrerPolicy: "no-referrer" }),
     (photo.caption || photo.source) && /* @__PURE__ */ jsxs27("div", { className: "hb-photo-overlay-text", children: [
       photo.caption,
       photo.source && /* @__PURE__ */ jsxs27("span", { children: [
@@ -5547,7 +5648,7 @@ function Collage({ photos, compact }) {
     focusAt.current = null;
     if (at2 !== null) root.current?.querySelectorAll(".hb-collage-tile")[at2]?.focus();
   }, [all]);
-  const shown = photos.filter((p) => !failed.has(p.url));
+  const shown = photos.filter((p) => !failed.has(p.url) && !isSavedRef(p.url));
   if (!shown.length) return null;
   const room = compact ? 2 : 3;
   const tiles = shown.slice(0, room);
@@ -5653,18 +5754,18 @@ function asRead(label2) {
 function actToDraw(act, info) {
   if (!act) return void 0;
   const sent = /* @__PURE__ */ new Set();
-  const read = /* @__PURE__ */ new Set();
+  const read2 = /* @__PURE__ */ new Set();
   for (const block of info) {
     let buttons = [];
     if (block.type === "button") buttons = [block];
     if (block.type === "actions") buttons = block.items ?? [];
     for (const button of buttons) {
       if (button.run) sent.add(button.run);
-      if (button.label) read.add(asRead(button.label));
+      if (button.label) read2.add(asRead(button.label));
     }
   }
   const sendsTheSame = act.run !== void 0 && sent.has(act.run);
-  const readsTheSame = read.has(asRead(act.label));
+  const readsTheSame = read2.has(asRead(act.label));
   if (sendsTheSame || readsTheSame) return void 0;
   return act;
 }
@@ -9838,8 +9939,8 @@ function ringSize(v) {
 }
 function readCards(raw, here, depth, readChild) {
   const list = firstList([raw.items, raw.cards]);
-  const read = list ? readList2(list, here.at("items"), depth, readChild) : [];
-  const items = read.length ? read : void 0;
+  const read2 = list ? readList2(list, here.at("items"), depth, readChild) : [];
+  const items = read2.length ? read2 : void 0;
   const shelves = !items && Array.isArray(raw.shelves) ? readShelves(raw.shelves, here.at("shelves"), depth, readChild) : void 0;
   if (!items && !shelves) return here.drop("cards needs items or shelves");
   const columns = raw.columns === 1 ? 1 : raw.columns === 2 ? 2 : raw.columns === 3 ? 3 : void 0;
@@ -10342,8 +10443,8 @@ function collectItems(raw, here, depth, readChild) {
   const found = [];
   const flat = firstList([raw.items, raw.tasks, raw.steps]);
   flat?.forEach((item, i) => {
-    const read = readItem2(item, void 0, here.at("items").at(i), depth, readChild);
-    if (read) found.push(read);
+    const read2 = readItem2(item, void 0, here.at("items").at(i), depth, readChild);
+    if (read2) found.push(read2);
     else here.at("items").at(i).drop("item has no text");
   });
   const groups = firstList([raw.groups, raw.sections]) ?? [];
@@ -10351,8 +10452,8 @@ function collectItems(raw, here, depth, readChild) {
     const label2 = firstText([g?.label, g?.title, g?.name], 60);
     const list = firstList([g?.items, g?.tasks]) ?? [];
     list.forEach((item, i) => {
-      const read = readItem2(item, label2, here.at("groups").at(gi).at("items").at(i), depth, readChild);
-      if (read) found.push(read);
+      const read2 = readItem2(item, label2, here.at("groups").at(gi).at("items").at(i), depth, readChild);
+      if (read2) found.push(read2);
       else here.at("groups").at(gi).at("items").at(i).drop("item has no text");
     });
   });
@@ -11050,10 +11151,10 @@ function rowsArriveMs(slide) {
   return ROW_FIRST_MS + (turns - 1) * ROW_STEP_MS + ROW_ARRIVES_MS;
 }
 function stayMs(slide) {
-  const read = (slide.title.length + (slide.text?.length ?? 0)) * MS_A_CHARACTER;
-  let stay = read;
-  if (slide.children?.some((block) => block.type === "motion")) stay = read + FILM_MS;
-  else if (slide.children) stay = read + Math.max(BLOCKS_MS, rowsArriveMs(slide) + ROWS_READ_MS);
+  const read2 = (slide.title.length + (slide.text?.length ?? 0)) * MS_A_CHARACTER;
+  let stay = read2;
+  if (slide.children?.some((block) => block.type === "motion")) stay = read2 + FILM_MS;
+  else if (slide.children) stay = read2 + Math.max(BLOCKS_MS, rowsArriveMs(slide) + ROWS_READ_MS);
   return Math.max(STAY_MIN_MS, Math.min(STAY_MAX_MS, stay));
 }
 function pointMs(point) {
@@ -13040,9 +13141,9 @@ function readAxis(raw) {
   return clean({ label: str(raw.label, 30), unit: str(raw.unit, 12), log });
 }
 function readBar2(value) {
-  const read = plainNumber(value);
-  if (read === null || read < 0) return null;
-  return read;
+  const read2 = plainNumber(value);
+  if (read2 === null || read2 < 0) return null;
+  return read2;
 }
 function readPoint2(value) {
   return plainNumber(value);
@@ -13191,12 +13292,12 @@ function Drawing({ title, caption: caption2, svg, ratio }) {
   useLayoutEffect13(() => {
     const el = box.current;
     if (!el) return;
-    const read = () => setInk(getComputedStyle(el).color);
-    read();
+    const read2 = () => setInk(getComputedStyle(el).color);
+    read2();
     if (typeof window.matchMedia !== "function") return;
     const scheme = window.matchMedia("(prefers-color-scheme: dark)");
-    scheme.addEventListener("change", read);
-    return () => scheme.removeEventListener("change", read);
+    scheme.addEventListener("change", read2);
+    return () => scheme.removeEventListener("change", read2);
   }, []);
   const source = useMemo12(() => {
     let shown = svg;
@@ -15593,7 +15694,7 @@ function readImages(raw, here, depth, readChild) {
   const list = Array.isArray(raw.images) ? raw.images : Array.isArray(raw.photos) ? raw.photos : [];
   const photos = [];
   list.forEach((p, i) => {
-    const url = https(p?.url) ?? https(p?.src);
+    const url = https(p?.url) ?? (isSavedRef(p?.url) ? p.url : https(p?.src));
     if (!url) {
       here.at("images").at(i).drop("photo needs an https url");
       return;
@@ -16621,7 +16722,7 @@ function readProgress(raw, here) {
 }
 
 // src/blocks/simulate/read.ts
-var ID3 = /^[A-Za-z_][A-Za-z0-9_]{0,23}$/;
+var ID4 = /^[A-Za-z_][A-Za-z0-9_]{0,23}$/;
 var MAX_INPUTS2 = 4;
 var MAX_VALUES = 8;
 var MAX_PILES = 3;
@@ -16636,7 +16737,7 @@ function readSimulate(raw, here) {
   const rawValues = raw.values && typeof raw.values === "object" && !Array.isArray(raw.values) ? raw.values : {};
   for (const [name, v] of Object.entries(rawValues)) {
     const n = num(v);
-    if (!ID3.test(name) || isHelper(name) || taken.has(name) || n === null) {
+    if (!ID4.test(name) || isHelper(name) || taken.has(name) || n === null) {
       here.at("values").drop(`value "${name}" left out: a new name and a number, please`);
       continue;
     }
@@ -16677,7 +16778,7 @@ function readTime(raw) {
   if (!raw || typeof raw !== "object") return null;
   const name = str(raw.name, 24);
   const to = num(raw.to);
-  if (!name || !ID3.test(name) || isHelper(name) || to === null || to <= 0) return null;
+  if (!name || !ID4.test(name) || isHelper(name) || to === null || to <= 0) return null;
   const given = num(raw.step);
   const step = Math.max(given !== null && given > 0 ? given : 1, to / MAX_STEPS);
   const speed = num(raw.speed);
@@ -18036,9 +18137,9 @@ function readOne(raw, here, depth) {
     here.drop(`unknown type "${kind}"`);
     return [];
   }
-  const read = entry2.read(raw, here, depth, readOne);
-  if (!read) return [];
-  const blocks = Array.isArray(read) ? read : [read];
+  const read2 = entry2.read(raw, here, depth, readOne);
+  if (!read2) return [];
+  const blocks = Array.isArray(read2) ? read2 : [read2];
   if (raw.info != null && NO_OWN_INFO.has(kind)) {
     here.at("info").drop(`${kind} takes no details of its own`);
   } else if (blocks.length === 1) {
@@ -18900,8 +19001,8 @@ function BlockTag({ id, streaming, load }) {
               const known = await kept();
               if (known !== null && !known.has(v)) return null;
               const answer = await rest(`/blocks/${id}?version=${v}`);
-              const read = readBlocksNoted(answer).blocks;
-              return read.length > 0 ? read : null;
+              const read2 = readBlocksNoted(answer).blocks;
+              return read2.length > 0 ? read2 : null;
             },
             blocks,
             boardVersion ?? 2
@@ -20465,7 +20566,7 @@ import { jsx as jsx103 } from "react/jsx-runtime";
 var PROMPTS_AREA = "composer.actions";
 var SPIN_SEEN_KEY = "promptButtonSpinSeen";
 function registerPrompts(ctx, { fill, viewport, layer }) {
-  const read = (key) => {
+  const read2 = (key) => {
     try {
       return ctx.storage?.get(key, false) === true;
     } catch {
@@ -20482,7 +20583,7 @@ function registerPrompts(ctx, { fill, viewport, layer }) {
     load: () => ctx.rest("/prompts"),
     save: async (mine) => (await ctx.rest("/prompts/mine", { method: "PUT", body: { mine } })).mine
   };
-  let spinNext = !read(SPIN_SEEN_KEY);
+  let spinNext = !read2(SPIN_SEEN_KEY);
   const takeSpin = () => {
     if (!spinNext) return false;
     spinNext = false;
@@ -25386,7 +25487,7 @@ function stylesInHermes() {
 }
 
 // src/plugin.tsx
-var ID4 = "hermes-genui";
+var ID5 = "hermes-genui";
 var STYLE_ID = "hermes-genui-css";
 function injectStyles() {
   let el = document.getElementById(STYLE_ID);
@@ -25408,7 +25509,7 @@ function openLinksOutside(ctx) {
   scope[LINKS_KEY] = installLinkOpener(document, open);
 }
 var plugin_default = {
-  id: ID4,
+  id: ID5,
   name: "Hermes GenUI",
   register(ctx) {
     injectStyles();

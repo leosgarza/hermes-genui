@@ -84,7 +84,8 @@ def test_the_photo_keys_are_optional_secrets_in_the_settings_form():
     declared = {}
     for key, body in entries:
         if "    type: bool\n" in body:
-            assert key in ("local_only", "photo_test_tool", "prompt_button"), key  # behaviour settings, not keys
+            # behaviour settings, not keys
+            assert key in ("local_only", "photo_test_tool", "prompt_button", "saved_pictures"), key
             # The ✦ button is on until turned off; the others are off until turned on.
             assert f"    default: {'true' if key == 'prompt_button' else 'false'}\n" in body
             continue
