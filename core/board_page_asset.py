@@ -6,6 +6,7 @@ import stat
 from pathlib import Path
 from typing import NamedTuple
 
+from . import held_folder
 from .board_page_html import MAX_PAGE_BYTES, PageUnavailable, _verified_renderer
 
 _ASSET_DIR = Path(__file__).resolve().parent / "assets"
@@ -20,10 +21,9 @@ class RendererAsset(NamedTuple):
     expected_sha256: str
 
 
-def _read_asset(directory: int, name: str, limit: int) -> bytes:
-    # The directory descriptor anchors both reads to the same package folder.
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
-    fd = os.open(name, flags, dir_fd=directory)
+def _read_asset(directory: int | held_folder.ByPath, name: str, limit: int) -> bytes:
+    # The held folder anchors both reads to the same package folder.
+    fd = held_folder.open_in(directory, name)
     try:
         before = os.fstat(fd)
         if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
@@ -46,8 +46,7 @@ def _read_asset(directory: int, name: str, limit: int) -> bytes:
 def load_renderer() -> RendererAsset:
     """Load a fresh, verified pair from fixed package-relative paths."""
     try:
-        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
-        directory = os.open(_ASSET_DIR, flags)
+        directory = held_folder.open_folder(_ASSET_DIR)
         try:
             metadata = _read_asset(directory, "standalone.sha256", 65)
             if re.fullmatch(rb"[0-9a-f]{64}\n", metadata) is None:
@@ -57,6 +56,6 @@ def load_renderer() -> RendererAsset:
             _verified_renderer(renderer, expected)
             return RendererAsset(renderer, expected)
         finally:
-            os.close(directory)
+            held_folder.close_folder(directory)
     except (OSError, PageUnavailable, AttributeError, NotImplementedError) as exc:
         raise AssetUnavailable("Standalone renderer unavailable") from exc

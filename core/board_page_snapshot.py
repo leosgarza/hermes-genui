@@ -16,6 +16,7 @@ import stat
 from pathlib import Path
 from typing import NamedTuple
 
+from . import held_folder
 from .store import BOARD_LIMIT, HISTORY_SUFFIX, ID_PATTERN, STATE_LIMIT
 
 MAX_ATTEMPTS = 3
@@ -51,35 +52,15 @@ class _File(NamedTuple):
     data: bytes | None = None
 
 
-def _stamp(info: os.stat_result) -> tuple[int, ...]:
-    # Access times are intentionally excluded: reading may change them.
-    return (
-        info.st_dev,
-        info.st_ino,
-        info.st_mode,
-        info.st_size,
-        info.st_mtime_ns,
-        info.st_ctime_ns,
-    )
-
-
-def _identity(info: os.stat_result) -> tuple[int, ...]:
-    return info.st_dev, info.st_ino, info.st_mode
-
-
-def _stat_at(directory: int, name: str) -> os.stat_result | None:
+def _stat_at(directory: int | held_folder.ByPath, name: str) -> os.stat_result | None:
     try:
-        return os.stat(
-            name,
-            dir_fd=directory,
-            follow_symlinks=False,
-        )
+        return held_folder.stat_in(directory, name)
     except FileNotFoundError:
         return None
 
 
 def _observe(
-    directory: int,
+    directory: int | held_folder.ByPath,
     name: str,
     limit: int,
 ) -> _File:
@@ -90,7 +71,7 @@ def _observe(
     if before is None:
         return _File("missing")
 
-    expected = _stamp(before)
+    expected = held_folder.stamp(before)
 
     if not stat.S_ISREG(before.st_mode):
         return _File("invalid", expected)
@@ -98,15 +79,8 @@ def _observe(
     if before.st_size > limit:
         return _File("oversized", expected)
 
-    flags = (
-        os.O_RDONLY
-        | os.O_NOFOLLOW
-        | os.O_NONBLOCK
-        | os.O_CLOEXEC
-    )
-
     try:
-        fd = os.open(name, flags, dir_fd=directory)
+        fd = held_folder.open_in(directory, name)
     except OSError as exc:
         if exc.errno in (
             errno.ENOENT,
@@ -121,14 +95,14 @@ def _observe(
 
         if (
             not stat.S_ISREG(opened.st_mode)
-            or _stamp(opened) != expected
+            or held_folder.stamp(opened) != expected
         ):
             raise _Changed
 
         data = handle.read(limit + 1)
         after = os.fstat(handle.fileno())
 
-        if _stamp(after) != expected:
+        if held_folder.stamp(after) != expected:
             raise _Changed
 
         if len(data) != before.st_size:
@@ -136,7 +110,7 @@ def _observe(
 
     current = _stat_at(directory, name)
 
-    if current is None or _stamp(current) != expected:
+    if current is None or held_folder.stamp(current) != expected:
         raise _Changed
 
     if len(data) > limit:
@@ -146,12 +120,12 @@ def _observe(
 
 
 def _history_stamp(
-    directory: int,
+    directory: int | held_folder.ByPath,
     name: str,
 ) -> tuple[int, ...] | None:
     # Observe history metadata only; never follow or read its contents.
     info = _stat_at(directory, name)
-    return _stamp(info) if info is not None else None
+    return held_folder.stamp(info) if info is not None else None
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:
@@ -294,14 +268,14 @@ def _decode_state(observed: _File) -> dict:
 
 def _verify_store(
     root: Path,
-    directory: int,
+    directory: int | held_folder.ByPath,
 ) -> None:
     try:
-        current = root.stat(follow_symlinks=False)
+        same = held_folder.still_there(directory, root)
     except FileNotFoundError:
         raise _Changed from None
 
-    if _identity(current) != _identity(os.fstat(directory)):
+    if not same:
         raise _Changed
 
 
@@ -310,17 +284,10 @@ def _read_attempt(block_id: str, root: Path) -> BoardSnapshot:
     state_name = f"{block_id}.state.json"
     history_name = f"{block_id}{HISTORY_SUFFIX}"
 
-    # Hold an open directory descriptor so file operations do not
-    # independently resolve the store path on every read.
-    flags = (
-        os.O_RDONLY
-        | os.O_DIRECTORY
-        | os.O_NOFOLLOW
-        | os.O_CLOEXEC
-    )
-
+    # Hold the folder open so file operations do not independently
+    # resolve the store path on every read (by path on Windows).
     try:
-        directory = os.open(root, flags)
+        directory = held_folder.open_folder(root)
     except FileNotFoundError:
         raise SnapshotNotFound("Board not found") from None
 
@@ -413,7 +380,7 @@ def _read_attempt(block_id: str, root: Path) -> BoardSnapshot:
         )
 
     finally:
-        os.close(directory)
+        held_folder.close_folder(directory)
 
 
 def read_snapshot(

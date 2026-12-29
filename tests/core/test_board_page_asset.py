@@ -7,6 +7,8 @@ import os
 import pytest
 from conftest import load_plugin_package
 
+pytestmark = pytest.mark.usefixtures("folder_reads")
+
 RENDERER = b'window.genuiFixture = "<script";'
 LIMIT = 4_000_000
 
@@ -118,6 +120,8 @@ def test_oversized_renderer_even_with_matching_digest(loader):
 @pytest.mark.parametrize("name", ["standalone.js", "standalone.sha256"])
 @pytest.mark.parametrize("kind", ["symlink", "directory", "fifo"])
 def test_non_regular_asset_rejected(loader, name, kind):
+    if kind == "fifo" and not hasattr(os, "mkfifo"):
+        pytest.skip("no fifo on this system")
     module, root = loader
     install(root)
     path = root / name

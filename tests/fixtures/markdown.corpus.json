@@ -377,7 +377,7 @@
     ]
    }
   ],
-  "expected": "**Revenue vs profit** (₹Cr): Revenue 67,087 → 72,275 (▲ 7.7%), 1 gap (Q2); Flat 0 → 0"
+  "expected": "**Revenue vs profit** (₹Cr): Revenue 67,087 → 72,275 (▲ 7.7%), 1 gap (Q2); Flat 0 → 0\nRevenue: Q1 67,087, Q2 –, Q3 72,275\nFlat: Q1 0, Q2 0"
  },
  {
   "name": "chart pie slices",
@@ -405,7 +405,7 @@
     ]
    }
   ],
-  "expected": "**Chart**: A 50%, B 20%, C 15%, D 10%, +1 more"
+  "expected": "**Chart**: A 50%, B 20%, C 15%, D 10%, +1 more\nA 50, B 20, C 15, D 10, E 5"
  },
  {
   "name": "chart scatter and histogram",
@@ -445,7 +445,7 @@
     ]
    }
   ],
-  "expected": ""
+  "expected": "Samples: 1 → 10, 2 → 14, 3 → 12\n\n(5 points)"
  },
  {
   "name": "chart bar hbar words",
@@ -471,7 +471,7 @@
     ]
    }
   ],
-  "expected": "**Costs**: Cost 42,000 → -28,000 (▼ 166.7%)"
+  "expected": "**Costs**: Cost 42,000 → -28,000 (▼ 166.7%)\nCost: Stay 42,000, Flights 31,500, Local -28,000"
  },
  {
   "name": "images strip",
@@ -1286,7 +1286,7 @@
     ]
    }
   ],
-  "expected": "**Price against mileage** (₹L): 3 points; mileage 9 to 62, price 1.2 to 24.6; highest 24.6 at 62 (Fortuner)"
+  "expected": "**Price against mileage** (₹L): 3 points; mileage 9 to 62, price 1.2 to 24.6; highest 24.6 at 62 (Fortuner)\nPetrol: 9 → 1.2, 62 → 24.6, 30 → 9.9\n\nSamples: 1 → 10, 2 → 14, 3 → 12"
  },
  {
   "name": "chart waterfall bridge",
@@ -1352,7 +1352,7 @@
     "caveat": "Q3 onward is a projection."
    }
   ],
-  "expected": "**Ties**: Score 30 → 10 (▼ 66.7%), 1 gap (C)\n_Q3 onward is a projection._"
+  "expected": "**Ties**: Score 30 → 10 (▼ 66.7%), 1 gap (C)\n_Q3 onward is a projection._\nScore: A 10, B –, C 30"
  },
  {
   "name": "kpis previous and no data",

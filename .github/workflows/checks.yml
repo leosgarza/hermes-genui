@@ -25,6 +25,17 @@ jobs:
       - name: Lint
         run: uvx ruff check --select E,F,W,UP,PTH --line-length 120 --exclude web .
 
+  windows:
+    # Windows can't hold a folder open, so the pages for phone apps are read another way there (core/held_folder.py).
+    runs-on: windows-latest
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Tests of the pages for phone apps
+        run: uv run --no-project -q --with pytest --with httpx --with fastapi --with "opentelemetry-api<1.46" --with "opentelemetry-sdk<1.46" --with psutil pytest -c tests/pytest.ini --rootdir=tests tests/core/test_held_folder.py tests/core/test_board_page_asset.py tests/core/test_board_page_snapshot.py tests/core/test_board_page_snapshot_races.py tests/core/test_phone_page.py tests/core/test_store.py tests/dashboard/test_board_page_api.py tests/hooks/test_text_fallback.py
+
   web:
     runs-on: ubuntu-latest
     defaults:

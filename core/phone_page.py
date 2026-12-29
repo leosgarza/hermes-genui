@@ -15,21 +15,29 @@ Three things differ from the page served at /blocks/{id}/page:
 
 import base64
 import contextlib
+import hashlib
 import html
+import json
 import os
-import re
 import tempfile
+import threading
 import zlib
 from collections.abc import Callable
 from pathlib import Path
 
-from . import store
+from . import held_folder, store, surface
 from .board_page_asset import load_renderer
 from .board_page_html import render_page
 from .board_page_snapshot import read_snapshot
 
 FOLDER = "genui-boards"
 MAX_PAGES = 500  # about 190 MB; past it the oldest pages go, and their old replies show an empty card
+
+# The pages this plugin wrote, beside the profile's boards: {"/work/genui-boards/7f3a09bc.html": "<sha256>"}. A file is
+# ours only while it is listed here and still holds what we wrote; nothing else is ever replaced or removed.
+PAGE_LIST = "phone-pages.json"
+NAMES = 20  # a board's page takes the first free one of <id>.html, <id>-2.html, … <id>-20.html
+_list_lock = threading.Lock()
 
 MAX_FILE_BYTES = 512 * 1024  # what Hermes 1.0 reads of a previewed file
 
@@ -124,14 +132,7 @@ document.body.append(script);
 
 def session_cwd() -> str:
     """The chat's working folder, where the client may read a page from; "" when Hermes names none."""
-    try:
-        from hermes_cli.plugin_session import (
-            session_cwd as cwd,  # only importable inside Hermes
-        )
-
-        return str(cwd() or "")
-    except Exception:
-        return ""
+    return surface.session_cwd()
 
 
 def _packed(page: bytes, csp: str, renderer: bytes) -> bytes:
@@ -147,11 +148,68 @@ def _packed(page: bytes, csp: str, renderer: bytes) -> bytes:
     return page.replace(old, new).replace(plain, packed + b"</script>\n<script>" + LOADER + b"</script>")
 
 
-def _drop_oldest(folder: Path, keep: int = MAX_PAGES) -> None:
-    """Keep the newest `keep` pages. Only files named the way a board's page is are ever removed."""
-    pages = [p for p in folder.glob("*.html") if re.fullmatch(store.ID_PATTERN, p.stem) and p.is_file()]
-    for page in sorted(pages, key=lambda p: p.stat().st_mtime, reverse=True)[keep:]:
-        page.unlink(missing_ok=True)
+def _listed(root: Path) -> dict[str, str]:
+    """The pages this plugin wrote, as path → sha256 of what it wrote; {} for a missing or damaged list."""
+    try:
+        found = json.loads((root / PAGE_LIST).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in found.items() if isinstance(v, str)} if isinstance(found, dict) else {}
+
+
+def _ours(page: Path, pages: dict[str, str]) -> bool:
+    """Whether a file is a page this plugin wrote and nobody has changed since."""
+    known = pages.get(str(page))
+    if not known or page.is_symlink() or not page.is_file():
+        return False
+    try:
+        return hashlib.sha256(page.read_bytes()).hexdigest() == known
+    except OSError:
+        return False
+
+
+def _drop_oldest(folder: Path, pages: dict[str, str], keep: int = MAX_PAGES) -> None:
+    """Keep the newest `keep` of this plugin's pages in a folder, and take the rest off the list. A listed file that is
+    no longer ours (someone changed it) stays where it is."""
+    here = [Path(path) for path in pages if Path(path).parent == folder]
+    for gone in [p for p in here if not p.is_file()]:
+        del pages[str(gone)]
+    kept = [p for p in here if str(p) in pages]
+    for page in sorted(kept, key=lambda p: p.stat().st_mtime, reverse=True)[keep:]:
+        if _ours(page, pages):
+            page.unlink(missing_ok=True)
+        del pages[str(page)]
+
+
+def _place(folder: Path, block_id: str, document: bytes, pages: dict[str, str]) -> Path | None:
+    """Write a board's page: over its last one if that is ours, else under the first free name. A file that isn't ours
+    is left alone. None when every name is taken."""
+    for n in range(1, NAMES + 1):
+        target = folder / (f"{block_id}.html" if n == 1 else f"{block_id}-{n}.html")
+        if _ours(target, pages):
+            handle, part = tempfile.mkstemp(dir=folder, suffix=".part")
+            try:
+                with os.fdopen(handle, "wb") as made:
+                    made.write(document)
+                Path(part).replace(target)
+            except OSError:
+                Path(part).unlink(missing_ok=True)
+                raise
+            return target
+        try:
+            # Only a new file, never one that is there or a link; and only for this user, as the replaced ones are.
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+            made = os.fdopen(os.open(target, flags, 0o600), "wb")
+        except FileExistsError:
+            continue
+        try:
+            with made:
+                made.write(document)
+        except OSError:
+            target.unlink(missing_ok=True)
+            raise
+        return target
+    return None
 
 
 def write_page(block_id: str, cwd: str, root: Path | None = None) -> Path | None:
@@ -160,29 +218,31 @@ def write_page(block_id: str, cwd: str, root: Path | None = None) -> Path | None
     if folder is None or not folder.is_absolute() or not folder.is_dir() or '"' in cwd or "\n" in cwd:
         return None
     try:
+        root = root or store.default_root()
         asset = load_renderer()
-        page = render_page(read_snapshot(block_id, root=root or store.default_root()), renderer=asset.renderer,
+        page = render_page(read_snapshot(block_id, root=root), renderer=asset.renderer,
                            expected_sha256=asset.expected_sha256, remote_images=True)
         document = _packed(page.html, page.csp, asset.renderer)
         if len(document) > MAX_FILE_BYTES:
             return None
-        target = folder / FOLDER / f"{block_id}.html"
-        target.parent.mkdir(exist_ok=True)
-        if target.parent.is_symlink():  # a project's own link would send the pages somewhere else
-            return None
-        ignore = target.parent / ".gitignore"  # the chat's folder may be a project: its git leaves the pages out
-        with contextlib.suppress(FileExistsError):
-            with ignore.open("x") as made:  # "x": never through a link, nor over the user's own
-                made.write("*\n")
-        handle, part = tempfile.mkstemp(dir=target.parent, suffix=".part")  # a new file, so never one that is a link
+        home = folder / FOLDER
         try:
-            with os.fdopen(handle, "wb") as made:
-                made.write(document)
-            Path(part).replace(target)
-        except OSError:
-            Path(part).unlink(missing_ok=True)
-            raise
-        _drop_oldest(target.parent)
+            home.mkdir()
+        except FileExistsError:
+            if held_folder.is_link(home.lstat()):  # a project's own link would send the pages somewhere else
+                return None
+        else:  # our own new folder: ask the project's git to skip it. A folder that was there keeps its own rules.
+            (home / ".gitignore").write_text("*\n", encoding="utf-8")
+        with _list_lock:
+            pages = _listed(root)
+            target = _place(home, block_id, document, pages)
+            if target is None:
+                return None
+            pages[str(target)] = hashlib.sha256(document).hexdigest()
+            with contextlib.suppress(OSError):  # an old page that can't be removed doesn't cost this one
+                _drop_oldest(home, pages)
+            with contextlib.suppress(OSError):  # not listed, the page is never touched again
+                store._write_whole(root / PAGE_LIST, json.dumps(pages, indent=0))
     except Exception:  # the reply still has its text
         return None
     return target
@@ -191,4 +251,9 @@ def write_page(block_id: str, cwd: str, root: Path | None = None) -> Path | None
 def preview_line(block_id: str, cwd: Callable[[], str] = session_cwd) -> str:
     """'::preview{file="/work/genui-boards/7f3a09bc.html"}', or "" when there is no page to show."""
     page = write_page(block_id, cwd())
-    return f'::preview{{file="{page}"}}' if page else ""
+    if page is None:
+        return ""
+    # On Windows, C:/Users/me/... is the same file to the app and has no backslash for Markdown to eat. A network folder
+    # keeps its backslashes: the app knows it only by them.
+    path = str(page) if page.drive.startswith("\\\\") else page.as_posix()
+    return f'::preview{{file="{path}"}}'

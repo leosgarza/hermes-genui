@@ -13,6 +13,8 @@ import pytest
 
 from conftest import load_plugin_package
 
+pytestmark = pytest.mark.usefixtures("folder_reads")
+
 load_plugin_package()
 
 reader = importlib.import_module(
@@ -288,29 +290,31 @@ def test_replacement_between_stat_and_open(
     ["root", "board", "state"],
 )
 def test_permission_failure_is_unavailable(
-    root, monkeypatch, attempts, location
+    root, monkeypatch, attempts, location, folder_reads
 ):
     write_json(root / STATE_NAME, STATE)
 
     denied_path = {
         "root": root,
-        "board": BOARD_NAME,
-        "state": STATE_NAME,
+        "board": root / BOARD_NAME,
+        "state": root / STATE_NAME,
     }[location]
 
-    original = reader.os.open
+    # By path, a folder is looked at but never opened.
+    call = "lstat" if (location, folder_reads) == ("root", "by path") else "open"
+    original = getattr(os, call)
     fired = []
 
-    def denied(path, flags, *args, **kwargs):
-        if path == denied_path:
+    def denied(path, *args, **kwargs):
+        if root / path == denied_path:  # a name inside the held folder, or a whole path
             fired.append(path)
             raise PermissionError(
                 errno.EACCES, "Injected access denial"
             )
 
-        return original(path, flags, *args, **kwargs)
+        return original(path, *args, **kwargs)
 
-    monkeypatch.setattr(reader.os, "open", denied)
+    monkeypatch.setattr(os, call, denied)
 
     with pytest.raises(reader.SnapshotUnavailable):
         reader.read_snapshot(BOARD_ID, root=root)
@@ -366,6 +370,7 @@ def test_symlinked_store_root_is_unavailable(
         reader.read_snapshot(BOARD_ID, root=root)
 
 
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no fifo on this system")
 @pytest.mark.parametrize("name", [BOARD_NAME, STATE_NAME])
 def test_fifo_is_refused_without_opening(
     root, monkeypatch, name
@@ -380,7 +385,7 @@ def test_fifo_is_refused_without_opening(
     original = reader.os.open
 
     def guarded(filename, flags, *args, **kwargs):
-        if filename == name:
+        if root / filename == path:
             pytest.fail("Nonregular file was opened")
 
         return original(filename, flags, *args, **kwargs)
