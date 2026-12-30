@@ -227,10 +227,10 @@ recorded or read, and the plugin works as before.
 
 - **Only pictures Hermes made.** A picture counts only if `image_generate` reported it in a successful result and its
   file, with links and `..` resolved, lies inside this profile's own image folder (the one Hermes saves generated
-  images in; the plugin asks Hermes for it) and is a `.png`, `.jpg`, `.gif` or `.webp` file. The plugin checks this
-  itself, again each time the file is read, on top of the reading app's own refusals (the Desktop app's file reader
-  has its own size limit and refusal of sensitive files; in the Webapp the Hermes server's checks and size limit
-  apply). Desktop and the Webapp keep a 16-entry read cache for looking up pictures on the open page: a picture
+  images in; the plugin asks Hermes for it) and is a `.png`, `.jpg`, `.jpeg`, `.gif` or `.webp` file. The plugin checks
+  this itself, again each time the file is read, on top of the reading app's own refusals (the Desktop app's file
+  reader has its own size limit and refusal of sensitive files; in the Webapp the Hermes server's checks and size
+  limit apply). Desktop and the Webapp keep a 16-entry read cache for looking up pictures on the open page: a picture
   already on screen stays visible until it is redrawn, and a picture no longer in the cache is asked for again (and
   checked again) the next time it is drawn.
 - **The board keeps a reference, never the path.** The file's location (which has your user name in it) stays in one
@@ -242,9 +242,9 @@ recorded or read, and the plugin works as before.
   refused, missing or too large picture is left out, like a dead https link. Phone apps and standalone pages have no
   file reader: on a phone page or a standalone page a saved picture is shown as plain words in its place, its caption
   followed by *(generated image)*, or *Generated image* with no caption, with its details still reachable from the ⓘ
-  mark; the text version says *(generated image)*. A JSON export keeps the stored board, reference included. A saved
-  picture that opens a details panel's collage is left out of it. In Desktop and the Webapp the picture can also be
-  downloaded, with the same button a web photo has: it
+  mark; the text version says *(generated image)*, or *Generated image* with no caption. A JSON export keeps the
+  stored board, reference included. A saved picture that opens a details panel's collage is left out of it. In
+  Desktop and the Webapp the picture can also be downloaded, with the same button a web photo has: it
   saves the full-size picture the board already read, named after its caption (or "picture") with the picture's own
   extension, and neither the path nor the reference appears in the button or the file name.
 - **The path can be asked for by any signed-in client that holds an id**, not only Hermes Desktop and the Webapp, at

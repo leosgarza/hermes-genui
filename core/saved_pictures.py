@@ -5,14 +5,16 @@ Off by default (the `saved_pictures` setting). When it is on, a picture can be d
 - Hermes's own `image_generate` reported it in a successful result (hooks/tool_photos.py records it here);
 - its real file, with links and ".." resolved, lies inside this profile's image folder, taken from the host's own
   function (`cache_dir`), and has a picture's file extension;
-- it is still that same file, in that same folder, and its bytes are still the same, when it is read.
+- it is still inside that same folder when it is read, and, for an entry recorded with an identity, its bytes are
+  still the same.
 
 A board never holds the path, only an id (`saved-image:<32 hex>`). The ids and their paths are kept in one file per
 profile, beside its boards: saved-pictures.jsonl, one `{"id", "path", "identity"}` line each, readable by the owner
 only, the newest MAX_KEPT. `identity` is the sha256 of the file's bytes when it was noted: for an entry recorded
-with an identity, replacing the file at a path stops the old id working, and noting the new file gives a new id. A
-line written before identities were kept (no `identity`) is accepted as it always was. Hermes Desktop and the Webapp
-ask the plugin for the path of an id when they draw, and the plugin checks the folder again.
+with an identity, different bytes at a path stop the old id working, and noting the new file gives a new id (a
+replacement with identical bytes still resolves and keeps its id). A line written before identities were kept (no
+`identity`) is accepted as it always was. Hermes Desktop and the Webapp ask the plugin for the path of an id when
+they draw, and the plugin checks the folder again.
 
 This module imports nothing from the plugin package: dashboard/plugin_api.py loads it by path.
 """
@@ -35,7 +37,7 @@ PLUGIN = "hermes-genui"
 REF_PREFIX = "saved-image:"
 _ID = r"[0-9a-f]{32}"
 # The file's identity: sha256 of its bytes, in hex. It survives a normal restart (only the list file is read) and
-# changes whenever the file at the path is replaced, even if the new file keeps the old name, size or timestamp.
+# changes whenever the bytes at the path change, even if the new file keeps the old name, size or timestamp.
 _IDENTITY = r"[0-9a-f]{64}"
 FILE = "saved-pictures.jsonl"
 # Enough for the boards of many conversations. A board older than the newest MAX_KEPT pictures loses its picture
@@ -254,7 +256,8 @@ def resolve(ref: object, root: Path, on: bool | None = None) -> str | None:
 
 def ref_for(path: object, root: Path) -> str | None:
     """The id of a picture already noted, for the path as image_generate returned it; None when it was never noted or
-    no longer qualifies (its file was replaced, so only a fresh remember() gives an id again)."""
+    no longer qualifies (for a line with an identity, its bytes changed, so only a fresh remember() gives an id
+    again)."""
     if not enabled():
         return None
     real = _real_picture(path)

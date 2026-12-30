@@ -28,8 +28,8 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   pictures); boards, their versions, exports and the text version never hold it. Phone apps and standalone pages
   have no file reader: a phone page or a standalone page shows a saved picture as plain words in its place, its
   caption followed by *(generated image)* (or *Generated image* with no caption), with its details still reachable
-  from the ⓘ mark; the text version says *(generated image)*. A JSON export keeps the stored board, reference
-  included. With the setting off, nothing is recorded or read.
+  from the ⓘ mark; the text version says *(generated image)*, or *Generated image* with no caption. A JSON export
+  keeps the stored board, reference included. With the setting off, nothing is recorded or read.
 - **A saved picture can be downloaded.** In Desktop and the Webapp, the picture has the same download button as a web
   photo. It saves the full-size picture the board already read, named after its caption (or "picture") with the
   picture's own extension. The path and the reference never appear in the button or the file name.
