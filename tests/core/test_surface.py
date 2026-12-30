@@ -1,6 +1,6 @@
 import importlib
-import sys
-import types
+import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -137,35 +137,46 @@ def nobody():
     return {}
 
 
-def seen(**kinds):
-    return lambda source: [{"kind": kind, "named": True, "idle": None} for kind in kinds.get(source, ())]
+def on(**kinds):
+    """Who is connected: on(session_viewers=[("desktop", 0.1)]) → a Desktop with this chat open, used 0.1 s ago."""
+    return lambda source: [{"kind": kind, "idle": idle} for kind, idle in kinds.get(source, ())]
+
+
+UNSAID = surface.UNSAID
+THREE = [("desktop", 0.0), ("mobile", 1.0), (UNSAID, 2.0)]
 
 
 def test_the_client_that_sent_the_message_is_the_reader():
-    everywhere = seen(session_viewers={"mobile"}, active_clients={"mobile"})
-    assert surface.phone_reader("r1", client=lambda: IPHONE, connections=seen()) is True
-    assert surface.phone_reader("r1", client=lambda: {"kind": "desktop"}, connections=everywhere) is False
+    everywhere = on(session_viewers=THREE, active_clients=THREE)
+    assert surface.phone_reader("r1", client=lambda: IPHONE, connections=on()) is True
+    for kind in ("desktop", "webapp", "tui"):
+        assert surface.phone_reader("r1", client=lambda k=kind: {"kind": k}, connections=everywhere) is False
 
 
 def test_a_background_result_goes_to_the_client_the_chat_was_last_used_from():
     surface.note_client("r2", client=lambda: IPHONE)
-    surface.note_client("r2", client=nobody)  # the background turn itself changes nothing
-    assert surface.phone_reader("r2", client=nobody, connections=seen(session_viewers={"desktop"})) is True
+    surface.note_client("r2", client=nobody, connections=on())  # the background turn itself changes nothing
+    assert surface.phone_reader("r2", client=nobody, connections=on(session_viewers=[("desktop", None)])) is True
     surface.note_client("r2", client=lambda: {"kind": "desktop"})
-    assert surface.phone_reader("r2", client=nobody, connections=seen(session_viewers={"mobile"})) is False
+    assert surface.phone_reader("r2", client=nobody, connections=on(session_viewers=[("mobile", None)])) is False
 
 
-@pytest.mark.parametrize(("kinds", "phone"), [
-    ({"session_viewers": {"mobile"}}, True),
-    ({"session_viewers": {"mobile", "desktop"}}, False),
-    ({"session_viewers": {"desktop"}, "active_clients": {"mobile"}}, False),
-    ({"active_clients": {"mobile"}}, True),
-    ({"active_clients": {"mobile", "webapp"}}, False),
-    ({"session_viewers": {""}, "active_clients": {""}}, False),  # a client that says nothing of itself
-    ({}, False),
+@pytest.mark.parametrize(("viewers", "active", "phone"), [
+    (["mobile"], [], True),
+    ([UNSAID], [], True),
+    (["mobile", "desktop"], [], False),
+    ([UNSAID, "desktop"], [], False),
+    (["desktop"], ["mobile"], False),
+    ([], ["mobile"], True),
+    ([], [UNSAID], True),
+    ([], ["mobile", "webapp"], False),
+    ([], [UNSAID, "webapp"], False),
+    ([], ["tui"], False),
+    ([], [], False),
 ])
-def test_with_no_client_known_the_open_apps_decide(kinds, phone):
-    assert surface.phone_reader("r-unknown", client=nobody, connections=seen(**kinds)) is phone
+def test_with_no_client_known_the_open_apps_decide(viewers, active, phone):
+    seen = on(session_viewers=[(k, None) for k in viewers], active_clients=[(k, None) for k in active])
+    assert surface.phone_reader("r-unknown", client=nobody, connections=seen) is phone
 
 
 def test_the_reader_is_unknown_outside_hermes_and_the_list_stays_small():
@@ -175,78 +186,94 @@ def test_the_reader_is_unknown_outside_hermes_and_the_list_stays_small():
     assert len(surface._clients) <= surface.MAX_SESSIONS
 
 
-# --- Conduit: it names no kind to Hermes, so its connection's headers say which app it is ---------------------------
-
-CONDUIT_PHONE = {"X-Conduit-Client": "conduit", "X-Conduit-Platform": "ios", "User-Agent": "Conduit/212 CFNetwork/3826"}
-CONDUIT_DESKTOP = {"X-Conduit-Client": "conduit", "X-Conduit-Platform": "desktop", "User-Agent": "node"}
+# --- Conduit and Hermex: they tell Hermes no kind -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("headers", "kind"), [
-    (CONDUIT_PHONE, "mobile"),
-    ({b"x-conduit-client": b"conduit", b"x-conduit-platform": b"ios"}, "mobile"),
-    ({"X-Conduit-Client": "conduit", "User-Agent": "Conduit/212 CFNetwork/3826"}, "mobile"),  # says no platform
-    (CONDUIT_DESKTOP, "desktop"),
-    ({"X-Conduit-Client": "conduit", "User-Agent": "node"}, ""),
-    ({"X-Conduit-Platform": "ios"}, ""),
-    ({"User-Agent": "Mozilla/5.0 Electron/38"}, ""),
-    (None, ""),
-])
-def test_app_kind(headers, kind):
-    assert surface.app_kind(headers) == kind
-
-
-def unnamed(*clients):
-    return lambda source: [{"kind": kind, "named": False, "idle": idle} for kind, idle in clients]
-
-
-def test_a_message_from_an_unnamed_phone_app_is_for_the_phone():
-    open_on = unnamed(("desktop", 300.0), ("mobile", 0.2))  # just used on the phone, open on the desktop too
-    surface.note_client("c1", client=nobody, connections=open_on)
+def test_a_message_from_an_app_that_names_no_kind_gets_a_page_even_with_desktop_open():
+    both = on(session_viewers=[("desktop", 0.0), (UNSAID, 0.4)])
+    surface.note_client("c1", client=nobody, connections=both)
+    assert surface.phone_reader("c1", client=nobody, connections=both) is True
     # The phone may be gone by the time the reply is ready.
-    assert surface.phone_reader("c1", client=nobody, connections=lambda source: []) is True
-    surface.note_client("c1", client=nobody, connections=unnamed(("desktop", 0.1), ("mobile", 60.0)))
-    assert surface.phone_reader("c1", client=nobody, connections=open_on) is False
+    assert surface.phone_reader("c1", client=nobody, connections=on(session_viewers=[("desktop", 0.0)])) is True
+    surface.note_client("c1", client=lambda: {"kind": "desktop"}, connections=both)  # then a question from Desktop
+    assert surface.phone_reader("c1", client=nobody, connections=both) is False
 
 
-def test_an_unnamed_message_did_not_come_from_a_named_client():
-    def both(source):
-        return [{"kind": "desktop", "named": True, "idle": 0.0}, {"kind": "mobile", "named": False, "idle": 0.4}]
-    surface.note_client("c2", client=nobody, connections=both)
-    assert surface.phone_reader("c2", client=nobody, connections=both) is True
+def test_an_app_that_gives_a_name_but_no_kind_counts_as_unsaid():
+    surface.note_client("c2", client=lambda: {"name": "some-app"}, connections=on(session_viewers=[(UNSAID, 0.1)]))
+    assert surface.phone_reader("c2", client=lambda: {"name": "some-app"}, connections=on()) is True
 
 
-def test_a_background_result_is_not_taken_for_a_message(monkeypatch):
+def test_a_turn_nobody_typed_keeps_the_reader_it_had():
     surface.note_client("c3", client=lambda: {"kind": "desktop"})
+    # a loop's turn, while the chat also stands open on a phone nobody touched
+    surface.note_client("c3", client=nobody, connections=on(session_viewers=[("desktop", 9.0), (UNSAID, None)]))
+    assert surface.phone_reader("c3", client=nobody, connections=on()) is False
+
+
+@pytest.mark.parametrize("producer", sorted(surface.STARTED_BY_HERMES))
+def test_a_background_result_is_not_taken_for_a_message(monkeypatch, producer):
     monkeypatch.setattr(surface, "_started_by_hermes", lambda: True)
-    surface.note_client("c3", client=nobody, connections=unnamed(("mobile", 0.0)))
-    assert surface.phone_reader("c3", client=nobody, connections=unnamed(("mobile", 0.0))) is False
+    surface.note_client("c4", client=lambda: {"kind": "desktop"})
+    surface.note_client("c4", client=nobody, connections=on(session_viewers=[(UNSAID, 0.0)]))
+    assert surface.phone_reader("c4", client=nobody, connections=on(session_viewers=[(UNSAID, 0.0)])) is False
 
 
-def fake_hermes(monkeypatch, headers):
-    """Hermes' own modules, as far as surface.py reads them: one connection that announced nothing."""
-    socket = types.SimpleNamespace(connection_id="abc", _ws=types.SimpleNamespace(headers=headers))
-    session = types.ModuleType("hermes_cli.plugin_session")
-    session.session_viewers = lambda: [{"name": None, "kind": None, "idle_seconds": 0.1, "connection_id": "abc"}]
-    session.active_clients = session.session_viewers
-    session.turn_client = session.turn_origin = lambda: None
-    session._turn_authority = lambda: types.SimpleNamespace(events={"t1": socket})
-    package = types.ModuleType("hermes_cli")
-    package.plugin_session = session
-    monkeypatch.setitem(sys.modules, "hermes_cli", package)
-    monkeypatch.setitem(sys.modules, "hermes_cli.plugin_session", session)
-    return session
+class Host:
+    """ctx, as far as surface.py asks it."""
+
+    def __init__(self, client=None, origin=None, viewers=()):
+        self.client, self.origin, self.viewers = client, origin, list(viewers)
+
+    def turn_client(self):
+        return self.client
+
+    def turn_origin(self):
+        return self.origin
+
+    def session_viewers(self):
+        return self.viewers
+
+    def active_clients(self):
+        return []
+
+    def session_cwd(self):
+        return "/work"
 
 
-@pytest.mark.parametrize(("headers", "phone"), [(CONDUIT_PHONE, True), (CONDUIT_DESKTOP, False), ({}, False)])
-def test_the_headers_are_read_from_the_live_connection(monkeypatch, headers, phone):
-    fake_hermes(monkeypatch, headers)
-    session_id = f"live-{phone}-{len(headers)}"
-    surface.note_client(session_id)
-    assert surface.phone_reader(session_id) is phone
+SILENT = {"name": None, "kind": None, "idle_seconds": 0.1, "connection_id": "abc"}
+DESKTOP = {"name": "hermes-desktop", "kind": "desktop", "idle_seconds": 0.0, "connection_id": "def"}
 
 
-def test_a_hermes_that_keeps_its_connections_elsewhere_only_costs_the_answer(monkeypatch):
-    session = fake_hermes(monkeypatch, CONDUIT_PHONE)
-    del session._turn_authority
-    surface.note_client("live-changed")
-    assert surface.phone_reader("live-changed") is False
+@pytest.mark.parametrize(("host", "phone"), [
+    (Host(viewers=[SILENT]), True),
+    (Host(viewers=[SILENT, DESKTOP]), True),
+    (Host(client=IPHONE), True),
+    (Host(client={"kind": "desktop"}, viewers=[SILENT, DESKTOP]), False),
+    (Host(client={"kind": "webapp"}), False),
+    (Host(origin="process_notification", viewers=[SILENT, DESKTOP]), False),
+    (Host(viewers=[DESKTOP]), False),
+    (Host(), False),
+    (object(), False),  # an older Hermes, whose ctx has none of these calls
+])
+def test_the_reader_as_hermes_ctx_reports_it(monkeypatch, host, phone):
+    monkeypatch.setattr(surface, "_host", host)
+    monkeypatch.setattr(surface, "_clients", {})
+    surface.note_client("live")
+    assert surface.phone_reader("live") is phone
+
+
+def test_the_chats_folder_comes_from_ctx(monkeypatch):
+    monkeypatch.setattr(surface, "_host", Host())
+    assert surface.session_cwd() == "/work"
+    monkeypatch.setattr(surface, "_host", object())
+    assert surface.session_cwd() == ""
+
+
+def test_no_private_part_of_hermes_is_read():
+    """The plugin catalog takes public Hermes calls only: nothing here imports Hermes' session modules or reads a
+    connection."""
+    core = Path(surface.__file__).parent
+    for file in ("surface.py", "phone_page.py"):
+        text = (core / file).read_text(encoding="utf-8")
+        assert not re.search(r"hermes_cli|_turn_authority|_ws\b|headers", text), file

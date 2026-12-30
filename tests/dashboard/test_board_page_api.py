@@ -11,6 +11,8 @@ from conftest import ROOT
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("folder_reads")
+
 ID = "7f3a09bc"
 PREFIX = "/api/plugins/hermes-genui"
 URL = f"{PREFIX}/blocks/{ID}/page"

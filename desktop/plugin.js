@@ -11852,8 +11852,9 @@ function Picture2({ picture, on }) {
 function Counting({ to, unit, on, lasts = 900 }) {
   const [counted, setCounted] = useState28(0);
   const still = lessMotion();
-  useEffect9(() => {
+  useLayoutEffect12(() => {
     if (!on || still) return;
+    setCounted(0);
     const began = performance.now();
     let frame = 0;
     const step = (now) => {
@@ -11864,7 +11865,7 @@ function Counting({ to, unit, on, lasts = 900 }) {
     frame = requestAnimationFrame(step);
     return () => {
       cancelAnimationFrame(frame);
-      setCounted(0);
+      setCounted(to);
     };
   }, [on, to, lasts, still]);
   let shown = counted;
@@ -18782,6 +18783,22 @@ function committedVersion(data, said, viewing) {
   return envelope ? 1 : null;
 }
 var NO_BLOCKS = [];
+function keptVersions(rest, id) {
+  let asked2 = null;
+  return () => {
+    asked2 ??= Promise.resolve().then(() => rest(`/blocks/${id}/versions`)).then((answer) => {
+      const list = answer && typeof answer === "object" && Array.isArray(answer.versions) ? answer.versions : null;
+      if (list === null) return null;
+      const kept = /* @__PURE__ */ new Set();
+      for (const row of list) {
+        const v = row?.version;
+        if (typeof v === "number" && Number.isInteger(v)) kept.add(v);
+      }
+      return kept;
+    }, () => null);
+    return asked2;
+  };
+}
 function BlockTag({ id, streaming, load }) {
   const validId = typeof id === "string" && ID_PATTERN.test(id);
   const actions = useContext51(BlockActions);
@@ -18792,6 +18809,8 @@ function BlockTag({ id, streaming, load }) {
   const hostRef = useRef37(null);
   const expandRef = useRef37(null);
   const closeRef = useRef37(null);
+  const popShown = useRef37(false);
+  const threadScrollSaved = useRef37(null);
   const drawn2 = useRef37(null);
   const tagRef = useRef37(null);
   const previousId = useRef37(id);
@@ -18873,10 +18892,13 @@ function BlockTag({ id, streaming, load }) {
         };
         if (headless && actions.rest !== void 0) {
           const rest = actions.rest;
+          const kept = keptVersions(rest, id);
           void migrateArchived(
             rest,
             id,
             async (v) => {
+              const known = await kept();
+              if (known !== null && !known.has(v)) return null;
               const answer = await rest(`/blocks/${id}?version=${v}`);
               const read = readBlocksNoted(answer).blocks;
               return read.length > 0 ? read : null;
@@ -18901,23 +18923,78 @@ function BlockTag({ id, streaming, load }) {
       alive = false;
     };
   }, [address, id, validId, role, refresh, viewing]);
+  const rememberThreadScroll = () => {
+    if (threadScrollSaved.current) return;
+    let el = hostRef.current?.parentElement ?? null;
+    while (el && el !== document.body) {
+      const oy = getComputedStyle(el).overflowY;
+      if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) break;
+      el = el.parentElement;
+    }
+    if (el && el !== document.body) threadScrollSaved.current = { el, top: el.scrollTop };
+  };
+  const openBoard = () => {
+    rememberThreadScroll();
+    setExpanded(true);
+  };
   const close = () => {
+    const host2 = hostRef.current;
+    if (host2 && popShown.current) {
+      popShown.current = false;
+      try {
+        host2.hidePopover();
+      } catch {
+      }
+    }
     setExpanded(false);
-    expandRef.current?.focus();
+    expandRef.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => expandRef.current?.focus({ preventScroll: true }));
   };
   useEffect23(() => {
     if (expanded) closeRef.current?.focus();
   }, [expanded]);
   useEffect23(() => {
+    if (expanded || !threadScrollSaved.current) return;
+    const saved = threadScrollSaved.current;
+    threadScrollSaved.current = null;
+    const frame = requestAnimationFrame(() => {
+      saved.el.scrollTop = saved.top;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expanded]);
+  useEffect23(() => {
+    if (!expanded) return;
+    const host2 = hostRef.current;
+    if (!host2) return;
+    rememberThreadScroll();
+    if (typeof host2.showPopover === "function" && !host2.matches(":popover-open")) {
+      try {
+        host2.showPopover();
+        popShown.current = true;
+      } catch {
+        popShown.current = false;
+      }
+    }
+    return () => {
+      if (popShown.current) {
+        popShown.current = false;
+        try {
+          host2.hidePopover();
+        } catch {
+        }
+      }
+    };
+  }, [expanded]);
+  useEffect23(() => {
     if (!expanded) return;
     const layer = pushLayer();
+    const onEscape = (e) => {
+      if (e.key !== "Escape" || !isTopLayer(layer)) return;
+      e.stopPropagation();
+      e.preventDefault();
+      close();
+    };
     const onKey = (e) => {
-      if (e.key === "Escape") {
-        if (!isTopLayer(layer)) return;
-        e.stopImmediatePropagation();
-        close();
-        return;
-      }
       if (e.key !== "Tab" || !hostRef.current) return;
       const items = tabbableIn(hostRef.current);
       if (!items.length) return;
@@ -18928,8 +19005,10 @@ function BlockTag({ id, streaming, load }) {
       const next = at2 === -1 ? e.shiftKey ? items.length - 1 : 0 : (at2 + step + items.length) % items.length;
       items[next].focus();
     };
+    window.addEventListener("keydown", onEscape, true);
     window.addEventListener("keydown", onKey);
     return () => {
+      window.removeEventListener("keydown", onEscape, true);
       window.removeEventListener("keydown", onKey);
       popLayer(layer);
     };
@@ -18957,7 +19036,7 @@ function BlockTag({ id, streaming, load }) {
           className: "hb-expand",
           "aria-label": "Expand board",
           "aria-haspopup": "dialog",
-          onClick: () => setExpanded(true),
+          onClick: openBoard,
           children: /* @__PURE__ */ jsx93(IconExpand, {})
         }
       ),
@@ -18968,17 +19047,21 @@ function BlockTag({ id, streaming, load }) {
           ref: hostRef,
           className: expanded ? "hb-board-host hb-board-overlay" : "hb-board-host",
           ...expanded ? { role: "dialog", "aria-modal": "true", "aria-label": "Expanded board" } : {},
+          ...expanded ? { popover: "manual" } : {},
           onClick: expanded ? (e) => e.target === e.currentTarget && close() : void 0,
           children: [
-            expanded && /* @__PURE__ */ jsx93(
+            expanded && /* @__PURE__ */ jsxs82(
               "button",
               {
                 ref: closeRef,
                 type: "button",
-                className: "hb-overlay-close",
+                className: "hb-overlay-close hb-board-close",
                 "aria-label": "Close expanded board",
                 onClick: close,
-                children: /* @__PURE__ */ jsx93(IconClose, {})
+                children: [
+                  /* @__PURE__ */ jsx93(IconClose, {}),
+                  /* @__PURE__ */ jsx93("span", { className: "hb-overlay-close-word", children: "Close" })
+                ]
               }
             ),
             /* @__PURE__ */ jsx93(
@@ -19469,7 +19552,12 @@ var BLOCK_NAMES = {
   story: "Slides to swipe",
   motion: "Numbers that play",
   drawing: "Its own drawing",
-  notes: "Notes like a book"
+  notes: "Notes like a book",
+  video: "Video",
+  options: "Option cards",
+  gauge: "Gauge",
+  funnel: "Funnel",
+  pareto: "Pareto chart"
 };
 var DETECT = [
   ["up next", "upnext"],
@@ -19495,7 +19583,22 @@ var DETECT = [
   ["streak", "streak"],
   ["heatmap", "heatmap"],
   ["section", "sections"],
-  ["button", "buttons"]
+  ["button", "buttons"],
+  ["slides?\\b", "story"],
+  ["presentation", "story"],
+  ["bar race", "motion"],
+  ["race of", "motion"],
+  ["moving numbers", "motion"],
+  ["drawing", "drawing"],
+  ["animated picture", "drawing"],
+  ["like a book", "notes"],
+  ["study notes", "notes"],
+  ["page of a book", "notes"],
+  ["video", "video"],
+  ["option card", "options"],
+  ["gauge", "gauge"],
+  ["funnel", "funnel"],
+  ["pareto", "pareto"]
 ];
 var BLANK2 = /\[([^\]\n]+)\]/g;
 var blockName = (kind) => BLOCK_NAMES[kind] ?? kind;
@@ -19574,6 +19677,7 @@ var BAR = /* @__PURE__ */ jsx100("svg", { className: "hb-pr-sk-svg", viewBox: "0
   },
   i
 )) });
+var PLAY = /* @__PURE__ */ jsx100("svg", { className: "hb-pr-sk-play", viewBox: "0 0 20 20", "aria-hidden": "true", children: /* @__PURE__ */ jsx100("path", { d: "M6 4 L16 10 L6 16 Z" }) });
 var SHAPES2 = {
   upnext: () => /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-strip", children: bars(7) }),
   calendar: () => /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-cal", children: bars(16, (i) => [2, 5, 9, 12, 14].includes(i) ? "on" : void 0) }),
@@ -19603,6 +19707,57 @@ var SHAPES2 = {
       /* @__PURE__ */ jsx100("svg", { className: "hb-pr-sk-svg hb-pr-sk-short", viewBox: "0 0 200 24", preserveAspectRatio: "none", "aria-hidden": "true", children: /* @__PURE__ */ jsx100("polyline", { className: "hb-pr-sk-stroke", points: "4,20 60,12 120,15 196,4" }) })
     ] }),
     /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-sec", children: /* @__PURE__ */ jsx100("u", {}) })
+  ] }),
+  story: () => /* @__PURE__ */ jsxs87(Fragment39, { children: [
+    /* @__PURE__ */ jsxs87("div", { className: "hb-pr-sk-slide", children: [
+      /* @__PURE__ */ jsx100("u", {}),
+      widths(62, 44)
+    ] }),
+    /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-dots", children: bars(5, (i) => i ? void 0 : "on") })
+  ] }),
+  motion: () => /* @__PURE__ */ jsxs87(Fragment39, { children: [
+    /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-race", children: widths(92, 74, 58, 36) }),
+    /* @__PURE__ */ jsxs87("div", { className: "hb-pr-sk-time", children: [
+      PLAY,
+      /* @__PURE__ */ jsx100("i", {})
+    ] })
+  ] }),
+  drawing: () => /* @__PURE__ */ jsxs87("svg", { className: "hb-pr-sk-art", viewBox: "0 0 200 56", "aria-hidden": "true", children: [
+    /* @__PURE__ */ jsx100("circle", { className: "hb-pr-sk-hot", cx: "156", cy: "16", r: "9" }),
+    /* @__PURE__ */ jsx100("path", { className: "hb-pr-sk-fill", d: "M14 48 L58 14 L84 34 L104 20 L142 48 Z" }),
+    /* @__PURE__ */ jsx100("path", { className: "hb-pr-sk-stroke", d: "M8 50 q12 -7 24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t24 0 t16 0" })
+  ] }),
+  notes: () => /* @__PURE__ */ jsxs87("div", { className: "hb-pr-sk-book", children: [
+    /* @__PURE__ */ jsxs87("div", { children: [
+      /* @__PURE__ */ jsx100("u", {}),
+      widths(100, 92, 96)
+    ] }),
+    /* @__PURE__ */ jsx100("div", { children: widths(96, 100, 88, 60) })
+  ] }),
+  video: () => /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-video", children: PLAY }),
+  options: () => /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-opts", children: [0, 1, 2].map((i) => /* @__PURE__ */ jsxs87("div", { className: i === 1 ? "on" : void 0, children: [
+    /* @__PURE__ */ jsx100("u", {}),
+    widths(80, 60)
+  ] }, i)) }),
+  gauge: () => /* @__PURE__ */ jsxs87("svg", { className: "hb-pr-sk-art", viewBox: "0 0 200 56", "aria-hidden": "true", children: [
+    /* @__PURE__ */ jsx100("path", { className: "hb-pr-sk-arc", d: "M58 50 A42 42 0 0 1 142 50" }),
+    /* @__PURE__ */ jsx100("path", { className: "hb-pr-sk-arc on", d: "M58 50 A42 42 0 0 1 121 13.6" })
+  ] }),
+  funnel: () => /* @__PURE__ */ jsx100("div", { className: "hb-pr-sk-funnel", children: widths(100, 72, 46, 26) }),
+  pareto: () => /* @__PURE__ */ jsxs87("svg", { className: "hb-pr-sk-svg", viewBox: "0 0 200 46", preserveAspectRatio: "none", "aria-hidden": "true", children: [
+    [12, 24, 33, 38].map((y, i) => /* @__PURE__ */ jsx100(
+      "rect",
+      {
+        className: i ? "hb-pr-sk-fill" : "hb-pr-sk-hot",
+        x: 12 + i * 48,
+        y,
+        width: "30",
+        height: 44 - y,
+        rx: "3"
+      },
+      i
+    )),
+    /* @__PURE__ */ jsx100("polyline", { className: "hb-pr-sk-stroke", points: "27,12 75,7 123,4 171,2" })
   ] })
 };
 function Sketch({ blocks }) {
@@ -20726,6 +20881,15 @@ var blockTag_default = `/* The block tag's own states */
   padding: 32px;
   background: rgba(0, 0, 0, 0.82);
   animation: hb-appear 0.18s ease-out;
+  /* Shown as a popover (host/BlockTag.tsx): put back what the browser's own popover look takes away. */
+  margin: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  border: 0;
+  color: inherit;
 }
 /* The wider container, in the ONE shipped rule: the expanded board box is a single element \u2014 it sheds the
    reading cap and its margin (folded into the panel's own padding) and carries the paper of its own accord.
@@ -20762,6 +20926,23 @@ var blockTag_default = `/* The block tag's own states */
   cursor: pointer;
 }
 .hb-overlay-close:hover { background: rgba(0, 0, 0, 0.65); }
+/* The board's own Close says its word: an icon alone is easy to miss on a full-window view. */
+.hb-overlay-close.hb-board-close {
+  z-index: 5;
+  gap: 6px;
+  width: auto;
+  min-width: 64px;
+  height: 36px;
+  padding: 0 12px;
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(0, 0, 0, 0.62);
+  font: inherit;
+  font-size: calc(13.5 * var(--hb-px, 1px));
+  font-weight: 650;
+}
+.hb-overlay-close.hb-board-close:hover { background: rgba(0, 0, 0, 0.78); }
+.hb-overlay-close.hb-board-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.hb-overlay-close-word { white-space: nowrap; }
 
 .hb-tag:hover .hb-export, .hb-export:focus-visible, .hb-export[aria-expanded="true"] { opacity: 1; }
 .hb-export-menu {
@@ -24689,9 +24870,9 @@ var prompts_default = `/* The \u2726 button in the message box and its list (pro
   --hb-pr-danger: var(--ui-danger, var(--dt-destructive, #b42318));
   --hb-pr-surface: var(--ui-bg-elevated, var(--popover, var(--background, Canvas)));
   --hb-pr-radius: var(--radius-md, 0.375rem);
-  /* The theme's field colour. Hermes's older --ui-bg-input is #fcfcfc in the dark theme too, which left the blanks
-     and the prompt box white, their light text hard to read. */
-  --hb-pr-field: var(--portal-surface-field, var(--ui-bg-input, var(--background, Canvas)));
+  /* The theme's field colour, else its page colour. Not Hermes's --ui-bg-input: that is #fcfcfc in the dark theme
+     too, and the classic interface sets no --portal-surface-field, so the blanks were white with white labels. */
+  --hb-pr-field: var(--portal-surface-field, var(--background, Canvas));
   display: inline-flex;
   color: var(--hb-pr-ink);
   font-family: var(--dt-font-sans, inherit);
@@ -25038,6 +25219,41 @@ body:has(.hb-pr-sheet) .portal-composer-edge { visibility: hidden; }
 .hb-pr-sk-chk i { height: 7px; margin-left: 11px; border-radius: 2px; background: var(--sk); position: relative; }
 .hb-pr-sk-chk i::before { content: ""; position: absolute; left: -11px; top: 0; width: 7px; height: 7px;
   box-sizing: border-box; border: 1.5px solid var(--sk2); border-radius: 2px; }
+.hb-pr-sk-slide { display: flex; flex-direction: column; justify-content: center; gap: 4px; height: 58px; padding: 0 12px;
+  border: 1px solid var(--sk2); border-radius: 6px; background: linear-gradient(150deg, var(--ska), var(--sk)); }
+.hb-pr-sk-slide u { display: block; width: 74%; height: 9px; border-radius: 2px; background: var(--skb); }
+.hb-pr-sk-slide i { height: 5px; border-radius: 2px; background: var(--sk2); }
+.hb-pr-sk-dots { display: flex; justify-content: center; gap: 4px; margin-top: 5px; }
+.hb-pr-sk-dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--sk2); }
+.hb-pr-sk-dots i.on { width: 13px; border-radius: 3px; background: var(--skb); }
+.hb-pr-sk-race { display: flex; flex-direction: column; gap: 3px; }
+.hb-pr-sk-race i { height: 9px; border-radius: 0 3px 3px 0; background: var(--sk2); }
+.hb-pr-sk-race i:first-child { background: var(--skb); }
+.hb-pr-sk-race i:nth-child(2) { background: var(--ska); }
+.hb-pr-sk-time { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+.hb-pr-sk-time i { flex: 1; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--skb) 40%, var(--sk2) 40%); }
+.hb-pr-sk-play { display: block; flex: none; width: 13px; height: 13px; fill: var(--skb); }
+.hb-pr-sk-art { display: block; width: 100%; height: 56px; }
+.hb-pr-sk-arc { fill: none; stroke: var(--sk2); stroke-width: 9; stroke-linecap: round; }
+.hb-pr-sk-arc.on { stroke: var(--skb); }
+.hb-pr-sk-book { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--sk2); border-radius: 4px; }
+.hb-pr-sk-book > div { display: flex; flex-direction: column; gap: 4px; padding: 8px 9px; }
+.hb-pr-sk-book > div + div { border-left: 1px solid var(--sk2); }
+.hb-pr-sk-book u { display: block; width: 54%; height: 7px; border-radius: 2px; background: var(--skb); }
+.hb-pr-sk-book i { height: 4px; border-radius: 2px; background: var(--sk2); }
+.hb-pr-sk-video { display: grid; place-items: center; height: 62px; border-radius: 6px;
+  background: linear-gradient(160deg, var(--sk2), var(--sk)); }
+.hb-pr-sk-video .hb-pr-sk-play { width: 26px; height: 26px; }
+.hb-pr-sk-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.hb-pr-sk-opts > div { display: flex; flex-direction: column; gap: 4px; padding: 7px 6px; border: 1px solid var(--sk2);
+  border-radius: 5px; }
+.hb-pr-sk-opts > div.on { border-color: var(--hb-pr-accent); background: var(--sk); }
+.hb-pr-sk-opts u { display: block; width: 50%; height: 9px; border-radius: 2px; background: var(--sk2); }
+.hb-pr-sk-opts > div.on u { background: var(--skb); }
+.hb-pr-sk-opts i { height: 4px; border-radius: 2px; background: var(--sk2); }
+.hb-pr-sk-funnel { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.hb-pr-sk-funnel i { height: 10px; border-radius: 3px; background: var(--ska); }
+.hb-pr-sk-funnel i:first-child { background: var(--skb); }
 `;
 
 // src/styles/aboveHost.ts

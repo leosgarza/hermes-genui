@@ -3,6 +3,7 @@ and blocks/ keep their relative imports. Tests then import its modules by name, 
 importlib.import_module("hermes_genui.core.store"). The plugin folder itself is not put on sys.path, so its
 package names (tools, core, ...) can't shadow Hermes's own."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -41,3 +42,29 @@ def videos_are_not_asked_about(monkeypatch):
         raise httpx.ConnectError("no network in tests")
 
     monkeypatch.setattr(videos, "new_client", lambda: httpx.Client(transport=httpx.MockTransport(down)))
+
+
+FOLDER_FLAGS = ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK", "O_CLOEXEC")
+
+
+@pytest.fixture(params=["held open", "by path"])
+def folder_reads(request, monkeypatch):
+    """Runs a test twice: with the folder held open (macOS, Linux) and by path, with everything Python lacks on Windows
+    taken away (core/held_folder.py)."""
+    if request.param == "held open":
+        if not hasattr(os, "O_DIRECTORY"):
+            pytest.skip("this system can't hold a folder open")
+        return request.param
+
+    def without_dir_fd(call):
+        def windows(*args, dir_fd=None, **kwargs):
+            if dir_fd is not None:
+                raise NotImplementedError("dir_fd unavailable on this platform")
+            return call(*args, **kwargs)
+        return windows
+
+    for flag in FOLDER_FLAGS:
+        monkeypatch.delattr(os, flag, raising=False)
+    monkeypatch.setattr(os, "open", without_dir_fd(os.open))
+    monkeypatch.setattr(os, "stat", without_dir_fd(os.stat))
+    return request.param

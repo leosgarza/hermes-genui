@@ -1,5 +1,6 @@
 """A board as an HTML file for the Hermes phone app (core/phone_page.py)."""
 import base64
+import hashlib
 import importlib
 import json
 import os
@@ -10,6 +11,8 @@ import zlib
 
 import pytest
 from conftest import load_plugin_package
+
+pytestmark = pytest.mark.usefixtures("folder_reads")
 
 load_plugin_package()
 page = importlib.import_module("hermes_genui.core.phone_page")
@@ -43,7 +46,7 @@ def test_the_page_fits_what_hermes_reads_and_carries_the_renderer_whole(board):
     assert {p.name for p in made.parent.iterdir()} == {made.name, ".gitignore"}  # no half-written file left
 
 
-def test_a_projects_git_leaves_the_pages_out_and_a_file_of_the_users_stays(board):
+def test_a_new_folder_asks_git_to_skip_it_and_one_that_was_there_keeps_its_own_rules(board):
     block_id, work, root = board
     page.write_page(block_id, str(work), root)
     ignore = work / "genui-boards" / ".gitignore"
@@ -51,6 +54,56 @@ def test_a_projects_git_leaves_the_pages_out_and_a_file_of_the_users_stays(board
     ignore.write_text("mine\n")
     page.write_page(block_id, str(work), root)
     assert ignore.read_text() == "mine\n"
+    ignore.unlink()
+    page.write_page(block_id, str(work), root)
+    assert not ignore.exists()
+
+
+def test_the_same_board_again_replaces_its_own_page(board):
+    block_id, work, root = board
+    first = page.write_page(block_id, str(work), root)
+    store.update(block_id, [{"type": "heading", "text": "New plans"}], root=root)
+    before = first.read_bytes()
+    assert page.write_page(block_id, str(work), root) == first and first.read_bytes() != before
+    assert [p.name for p in first.parent.glob("*.html")] == [first.name]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no such file modes")
+def test_a_page_is_only_for_this_user_new_or_replaced(board):
+    block_id, work, root = board
+    before = os.umask(0o022)
+    try:
+        modes = [page.write_page(block_id, str(work), root).stat().st_mode & 0o777 for _ in range(2)]
+    finally:
+        os.umask(before)
+    assert modes == [0o600, 0o600]
+
+
+def test_a_file_that_isnt_ours_is_never_replaced(board):
+    block_id, work, root = board
+    home = work / "genui-boards"
+    home.mkdir()
+    (home / f"{block_id}.html").write_text("the project's own file")
+    made = page.write_page(block_id, str(work), root)
+    assert made.name == f"{block_id}-2.html" and page.write_page(block_id, str(work), root) == made
+    assert (home / f"{block_id}.html").read_text() == "the project's own file"
+    made.write_text("changed by the user")  # ours once, theirs now
+    assert page.write_page(block_id, str(work), root).name == f"{block_id}-3.html"
+    assert made.read_text() == "changed by the user"
+    for n in range(4, page.NAMES + 1):
+        (home / f"{block_id}-{n}.html").write_text("theirs")
+    (home / f"{block_id}-3.html").write_text("theirs")
+    assert page.write_page(block_id, str(work), root) is None  # every name taken: the reply gets text
+
+
+def test_a_damaged_list_makes_no_file_ours(board):
+    block_id, work, root = board
+    made = page.write_page(block_id, str(work), root)
+    kept = made.read_bytes()
+    for damage in ("{not json", "[]", json.dumps({str(made): 5})):
+        (root / page.PAGE_LIST).write_text(damage)
+        assert page.write_page(block_id, str(work), root) != made
+        assert made.read_bytes() == kept
 
 
 def test_a_link_in_the_chats_folder_never_sends_a_page_elsewhere(board, tmp_path):
@@ -62,12 +115,11 @@ def test_a_link_in_the_chats_folder_never_sends_a_page_elsewhere(board, tmp_path
     assert page.write_page(block_id, str(work), root) is None and list(away.iterdir()) == []
     (work / "genui-boards").unlink()
     (work / "genui-boards").mkdir()
-    for name in (f"{block_id}.html", f"{block_id}.part"):
-        (work / "genui-boards" / name).symlink_to(kept)
-    (work / "genui-boards" / ".gitignore").symlink_to(tmp_path / "not-there.txt")
+    link = work / "genui-boards" / f"{block_id}.html"
+    link.symlink_to(kept)
     made = page.write_page(block_id, str(work), root)
-    assert made.is_file() and not made.is_symlink()
-    assert kept.read_text() == "mine" and not (tmp_path / "not-there.txt").exists()
+    assert made.name == f"{block_id}-2.html" and made.is_file() and not made.is_symlink()
+    assert link.is_symlink() and kept.read_text() == "mine"
 
 
 @pytest.mark.parametrize("cwd", ["", ".", "no/such", "/no/such/folder"])
@@ -83,15 +135,34 @@ def test_an_unknown_board_or_a_folder_that_cant_be_written_means_no_page(board):
     assert page.write_page(block_id, str(work), root) is None
 
 
-def test_only_the_oldest_board_pages_are_dropped(tmp_path):
-    for i in range(5):
+def test_only_the_oldest_of_our_own_pages_are_dropped(tmp_path):
+    pages = {}
+    for i in range(6):
         file = tmp_path / f"0000000{i}.html"
         file.write_text("x")
         os.utime(file, (i, i))
-    (tmp_path / "my-own-page.html").write_text("keep me")
-    os.utime(tmp_path / "my-own-page.html", (0, 0))
-    page._drop_oldest(tmp_path, keep=2)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["00000003.html", "00000004.html", "my-own-page.html"]
+        if i:  # the oldest is named like a page, but this plugin did not write it
+            pages[str(file)] = hashlib.sha256(b"x").hexdigest()
+    (tmp_path / "00000001.html").write_text("changed by the user")
+    os.utime(tmp_path / "00000001.html", (1, 1))
+    pages[str(tmp_path / "0000000f.html")] = "gone"
+    other = str(tmp_path / "elsewhere" / "00000009.html")
+    pages[other] = "another chat's"
+    page._drop_oldest(tmp_path, pages, keep=2)
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "00000000.html", "00000001.html", "00000004.html", "00000005.html"]
+    assert sorted(pages) == sorted([str(tmp_path / "00000004.html"), str(tmp_path / "00000005.html"), other])
+
+
+def test_past_the_limit_writing_a_page_drops_the_oldest(board, monkeypatch):
+    block_id, work, root = board
+    monkeypatch.setattr(page._drop_oldest, "__defaults__", (2,))
+    ids = [block_id, *(store.save(BOARD, root=root) for _ in range(3))]
+    for i, each in enumerate(ids):
+        os.utime(page.write_page(each, str(work), root), (i, i))
+    page.write_page(ids[3], str(work), root)
+    left = {p.stem for p in (work / "genui-boards").glob("*.html")}
+    assert left == set(ids[2:]) and len(page._listed(root)) == 2
 
 
 CHROME = os.environ.get("HB_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
