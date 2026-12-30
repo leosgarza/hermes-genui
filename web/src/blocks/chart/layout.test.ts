@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chartScales, type ChartSpec } from "./chartData";
 import { pinLocale } from "../../lib/locale.testing";
-import { scatterLayout, scatterTip, startLabelY, waterfallLayout, waterfallTip, waterfallValue, xyLayout, xyTip } from "./layout";
+import { TICK_GAP, scatterLayout, scatterTip, startLabelY, waterfallLayout, waterfallTip, waterfallValue, xyLayout, xyTip } from "./layout";
+import { textWidth } from "./geometry";
 
 beforeEach(() => pinLocale("en-US"));
 afterEach(() => vi.restoreAllMocks());
@@ -69,6 +70,98 @@ describe("gridlines", () => {
   it("leave one line, and bars, without them", () => {
     expect(layoutOf({ ...rebased, series: rebased.series.slice(0, 1) }).ticks).toEqual([]);
     expect(layoutOf(bars(4, 2)).ticks).toEqual([]);
+  });
+});
+
+describe("calculator line axes", () => {
+  const spec: ChartSpec = { type: "line", x: ["x -3", "x -1", "x 1", "x 3"],
+    calculatorX: [-3, -1, 1, 3], series: [{ data: [9, 1, 1, 9] }] };
+  it("scales a positive single curve down to zero and interpolates x = 0 between samples", () => {
+    const l = layoutOf(spec);
+    expect(l.ticks).toContain(0);
+    expect(l.yAt(0)).toBeCloseTo(l.base);
+    expect(l.axisX).toBeCloseTo((l.xAt(1) + l.xAt(2)) / 2);
+  });
+  it("keeps the value axis at left for a range on either side of zero", () => {
+    for (const xs of [[1, 2, 3, 4], [-4, -3, -2, -1]]) {
+      const l = layoutOf({ ...spec, calculatorX: xs });
+      expect(l.axisX).toBe(l.left);
+    }
+  });
+  it("includes zero for a wholly negative or flat zero curve", () => {
+    for (const data of [[-9, -1, -1, -9], [0, 0, 0, 0]]) {
+      const l = layoutOf({ ...spec, series: [{ data }] });
+      expect(l.ticks).toContain(0);
+      expect(Number.isFinite(l.yAt(0))).toBe(true);
+      expect(l.yAt(0)).toBeGreaterThanOrEqual(l.top);
+      expect(l.yAt(0)).toBeLessThanOrEqual(l.base);
+    }
+  });
+  it("leaves ordinary single-series charts unchanged", () => {
+    const l = layoutOf({ ...spec, calculatorX: undefined });
+    expect(l.ticks).toEqual([]);
+    expect(l.axisX).toBeUndefined();
+  });
+  it("keeps a scale for tiny calculator values instead of collapsing the ticks to zero", () => {
+    for (const v of [1e-12, 1e-150]) {
+      const l = layoutOf({ ...spec, calculatorX: [-1, 0, 1, 2], series: [{ data: [-v, 0, v, v] }] });
+      expect(l.ticks.length).toBeGreaterThan(1);
+      expect(l.ticks[0]).toBeLessThan(l.ticks[l.ticks.length - 1]);
+      expect(l.ticks).toContain(0);
+    }
+  });
+  it("reserves room for the precision-aware tick labels", () => {
+    const x = ["0", "1", "2", "3", "4", "5", "6"];
+    const l = layoutOf({ type: "line", x, calculatorX: [0, 1, 2, 3, 4, 5, 6],
+      series: [{ data: x.map((_, i) => i / 1e6) }] });
+    expect(l.ticks).toEqual([0, 2e-6, 4e-6, 6e-6]);
+    expect(l.left - TICK_GAP).toBeGreaterThanOrEqual(textWidth("0.000002"));
+  });
+  it("does not drag the scale to zero for a curve far from zero", () => {
+    const temp = layoutOf({ type: "line", x: ["0", "1", "2", "3"], calculatorX: [0, 1, 2, 3],
+      series: [{ data: [24, 23.4, 22.8, 22.8] }] });
+    expect(temp.ticks).toEqual([22.5, 23, 23.5, 24]);
+    const plans = layoutOf({ type: "line", x: ["0", "1", "2", "3", "4", "5"], calculatorX: [0, 1, 2, 3, 4, 5],
+      series: [{ data: [20, 25, 30, 35, 40, 45] }] });
+    expect(plans.ticks).toEqual([20, 30, 40, 50]);
+  });
+  it("still includes zero when the curve crosses it", () => {
+    const l = layoutOf({ ...spec, series: [{ data: [-4, -1, 3, 9] }] });
+    expect(l.ticks).toContain(0);
+  });
+  it("keeps the x = 0 label when it is one of the samples", () => {
+    const labels = Array.from({ length: 41 }, (_, i) => String(-10 + i * 0.5));
+    const l = layoutOf({ ...spec, x: labels, calculatorX: labels.map(Number),
+      series: [{ data: labels.map((v) => Number(v) ** 2) }] }, 340);
+    const zero = labels.indexOf("0");
+    expect(l.xLabels).toContain(zero);
+  });
+  it("writes a 0 label at the axis when zero falls between samples, clearing labels too close to it", () => {
+    const l = layoutOf({ type: "line", x: ["x -3", "x -1", "x 1", "x 3"], calculatorX: [-3, -1, 1, 3],
+      calculatorZeroLabel: "x = 0", series: [{ data: [9, 1, 1, 9] }] }, 340);
+    expect(l.axisZero).toEqual({ x: l.axisX, text: "x = 0" });
+    expect(l.xLabels.length).toBeGreaterThan(0);
+    for (const i of l.xLabels) expect(Math.abs(l.xAt(i) - l.axisX!)).toBeGreaterThanOrEqual(80);
+  });
+  it("keeps the synthetic zero label inside the chart when the axis sits near an edge", () => {
+    const text = "a very long label for x = {x}";
+    const l = layoutOf({ type: "line", x: ["-2.99", "-1.99", "-0.99", "0.01"],
+      calculatorX: [-2.99, -1.99, -0.99, 0.01], calculatorZeroLabel: text,
+      series: [{ data: [9, 1, 1, 9] }] }, 340);
+    expect(l.axisZero).toBeDefined();
+    const half = textWidth(text) / 2;
+    expect(l.axisZero!.x - half).toBeGreaterThanOrEqual(0);
+    expect(l.axisZero!.x + half).toBeLessThanOrEqual(340);
+  });
+  it("measures sampled labels from the clamped zero label, not the unclamped axis", () => {
+    const labels = ["Years from start = -2.99", "Years from start = -1.99",
+      "Years from start = -0.99", "Years from start = 0.01"];
+    const l = layoutOf({ type: "line", x: labels, calculatorX: [-2.99, -1.99, -0.99, 0.01],
+      calculatorZeroLabel: "Years from start = 0", series: [{ data: [9, 1, 1, 9] }] }, 600);
+    expect(l.axisZero).toBeDefined();
+    const minGap = Math.max(80, Math.max(...labels.map((label) => textWidth(label))) + 12);
+    expect(l.axisZero!.x).not.toBe(l.axisX);
+    for (const i of l.xLabels) expect(Math.abs(l.xAt(i) - l.axisZero!.x)).toBeGreaterThanOrEqual(minGap);
   });
 });
 

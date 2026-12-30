@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pinLocale } from "../../lib/locale.testing";
 import { readBlocks, readBlocksNoted } from "../../core/readBlocks";
 import type { ChartBlock } from "./read";
-import { chartLabel, fmt, missingLabels } from "./chartData";
+import { chartLabel, fmt, fmtTick, missingLabels } from "./chartData";
 import { lineRuns } from "./geometry";
 import { Blocks } from "../../core/Blocks";
 
@@ -458,6 +458,40 @@ describe("fmt", () => {
   it("puts % after the number and keeps points plain", () => {
     expect(fmt(18.6, "%")).toBe("18.6%");
     expect(fmt(24310.5, "pts")).toBe("24,311");
+  });
+});
+
+describe("fmtTick", () => {
+  it("keeps the usual tick labels when ticks are far enough apart", () => {
+    expect(fmtTick(10, undefined, 10)).toBe("10");
+    expect(fmtTick(18.6, "%", 5)).toBe("18.6%");
+  });
+  it("shows enough decimals to tell close ticks apart, and exponent form for microscopic ones", () => {
+    expect(fmtTick(0.002, undefined, 0.002)).toBe("0.002");
+    expect(fmtTick(0.004, undefined, 0.002)).toBe("0.004");
+    expect(fmtTick(2e-12, undefined, 1e-12)).toBe("2e-12");
+    expect(fmtTick(1e-150, undefined, 1e-150)).toBe("1e-150");
+    expect(fmtTick(0, undefined, 1e-12)).toBe("0");
+  });
+  it("keeps distinct tick values distinct across unit formats", () => {
+    const distinct = (ticks: number[], unit?: string) => {
+      const gap = ticks[1] - ticks[0];
+      const labels = ticks.map((t) => fmtTick(t, unit, gap));
+      expect(new Set(labels).size).toBe(ticks.length);
+    };
+    expect([0, 0.02, 0.04].map((t) => fmtTick(t, "%", 0.02))).toEqual(["0%", "0.02%", "0.04%"]);
+    distinct([1000, 1000.5, 1001]);
+    distinct([4210000, 4212000, 4214000]);
+    distinct([4210000, 4212000, 4214000], "$");
+    distinct([0, 0.002, 0.004], "$M");
+    distinct([1e-6, 1.000001e-6, 1.000002e-6]);
+  });
+  it("keeps the fractional digit of 2.5-step ticks", () => {
+    expect([0, 0.25, 0.5, 0.75].map((t) => fmtTick(t, "%", 0.25))).toEqual(["0%", "0.25%", "0.5%", "0.75%"]);
+    expect([100000, 102500, 105000, 107500].map((t) => fmtTick(t, undefined, 2500)))
+      .toEqual(["100K", "102.5K", "105K", "107.5K"]);
+    expect([0, 2.5e-12, 5e-12, 7.5e-12].map((t) => fmtTick(t, undefined, 2.5e-12)))
+      .toEqual(["0", "2.5e-12", "5e-12", "7.5e-12"]);
   });
 });
 

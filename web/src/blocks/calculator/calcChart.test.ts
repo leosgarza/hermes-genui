@@ -77,6 +77,15 @@ describe("the chart worked out from the sliders", () => {
   it("labels with the number itself when there's no template", () => {
     const spec = calcChartSpec(loanChart({ x: { name: "y", from: 0, to: 1, step: 0.25 } }), values)!;
     expect(spec.x).toEqual(["0", "0.25", "0.5", "0.75", "1"]);
+    expect(spec.calculatorX).toEqual([0, 0.25, 0.5, 0.75, 1]);
+  });
+  it("marks only generated calculator line charts, not bar or single-series area charts", () => {
+    const line = calcChartSpec(loanChart(), values)!;
+    expect(line.calculatorX?.slice(0, 3)).toEqual([0, 1, 2]);
+    for (const kind of ["bar", "area"] as const) {
+      const spec = calcChartSpec(loanChart({ kind, series: [{ name: "B", formula: "y" }] }), values)!;
+      expect(spec.calculatorX).toBeUndefined();
+    }
   });
   it(`never draws more than ${MAX_POINTS} points: the step grows to fit`, () => {
     const spec = calcChartSpec(loanChart({ x: { name: "y", from: 0, to: 1000, step: 1 } }), values)!;

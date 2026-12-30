@@ -487,13 +487,14 @@ function formatChange(change, unit = "%") {
 }
 var MONEY = /^([$₹€£¥])(Cr|K|M|B)?$/;
 var MONEY_IN_WORDS = /^([$₹€£¥])(\s?\p{L}[\p{L} .]{0,11})$/u;
-function formatAmount(v, unit) {
+function formatAmount(v, unit, { minDigits = 0 } = {}) {
   const usual = MONEY.exec(unit ?? "");
   const m = usual ?? MONEY_IN_WORDS.exec(unit ?? "");
   if (!m) return null;
   const [, sym, scale = ""] = m;
   const abs = Math.abs(v);
-  const digits = abs >= 1e3 ? 0 : usual ? scale ? 1 : 2 : abs >= 100 ? 1 : 2;
+  const natural = abs >= 1e3 ? 0 : usual ? scale ? 1 : 2 : abs >= 100 ? 1 : 2;
+  const digits = Math.max(natural, minDigits);
   const n = sym === "\u20B9" ? formatIndian(abs, digits) : formatNumber(abs, { digits });
   return `${v < 0 ? "-" : ""}${sym}${n}${scale === "Cr" ? " Cr" : scale}`;
 }
@@ -502,8 +503,8 @@ function formatNumber(v, { digits } = {}) {
   if (digits === void 0) digits = abs >= 1e3 ? 0 : abs >= 100 ? 1 : 2;
   return v.toLocaleString(userLocale(), { maximumFractionDigits: digits });
 }
-function formatCompact(v, locale = userLocale()) {
-  return new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: 3 }).format(v);
+function formatCompact(v, locale = userLocale(), significant = 3) {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: Math.min(21, Math.max(1, significant)) }).format(v);
 }
 function formatPercent(v, digits = 1) {
   return `${formatNumber(v, { digits })}%`;
@@ -1636,18 +1637,50 @@ function numbersOf(data) {
 }
 var SHORT_FROM = 1e5;
 var MAX_UNIT = 12;
-function fmt(v, unit, { full = false } = {}) {
+function fmt(v, unit, { full = false, digits } = {}) {
   const scaled = (unit?.length ?? 0) > 1 ? formatAmount(v, unit) : null;
   if (scaled !== null) return scaled;
-  if (unit === "%") return formatPercent(v);
+  if (unit === "%") return formatPercent(v, digits);
   const abs = Math.abs(v);
   const rupees = unit === "\u20B9" || unit === "INR";
   const sign = rupees ? "\u20B9" : unit && /^[$€£¥]$/.test(unit) ? unit : "";
   const short2 = !full && abs >= SHORT_FROM;
-  const digits = abs >= 1e3 ? 0 : 2;
-  const s = short2 ? formatCompact(abs, rupees || usesLakhCrore() ? "en-IN" : void 0) : rupees ? formatIndian(abs, digits) : formatNumber(abs, { digits });
+  const shown = digits ?? (abs >= 1e3 ? 0 : 2);
+  const s = short2 ? formatCompact(abs, rupees || usesLakhCrore() ? "en-IN" : void 0) : rupees ? formatIndian(abs, shown) : formatNumber(abs, { digits: shown });
   const signed2 = `${v < 0 ? "-" : ""}${sign}${s}`;
   return sign || !unit || unit === "pts" || unit.length > MAX_UNIT ? signed2 : `${signed2} ${unit}`;
+}
+function expTick(v, unit, significant) {
+  const exp = v.toExponential(Math.min(100, Math.max(0, significant - 1))).replace(/\.?0+e/, "e");
+  if (unit === "%") return `${exp}%`;
+  const money = /^([$₹€£¥])(Cr|K|M|B)?$/.exec(unit ?? "") ?? /^([$₹€£¥])(\s?\p{L}[\p{L} .]{0,11})$/u.exec(unit ?? "");
+  if (money) return `${money[1]}${exp}${money[2] ?? ""}`;
+  return unit && unit !== "pts" && unit.length <= MAX_UNIT ? `${exp} ${unit}` : exp;
+}
+function fmtTick(v, unit, gap2) {
+  if (!(gap2 > 0) || !Number.isFinite(gap2)) return fmt(v, unit);
+  if (Object.is(v, -0)) v = 0;
+  if (v === 0) return fmt(0, unit);
+  const abs = Math.abs(v);
+  const [mantissa, exponent] = Number(gap2.toPrecision(3)).toExponential().split("e");
+  const fraction = Math.max(0, mantissa.length - 2);
+  const decimals2 = Math.min(20, Math.max(0, fraction - Number(exponent)));
+  const significant = Math.max(1, Math.floor(Math.log10(abs)) - Number(exponent) + 1 + fraction);
+  if (gap2 < 1e-9 || significant > 21) return expTick(v, unit, significant);
+  if (unit === "%") return formatPercent(v, Math.max(1, decimals2));
+  if ((unit?.length ?? 0) > 1) {
+    const money = formatAmount(v, unit, { minDigits: decimals2 });
+    if (money !== null) return money;
+  }
+  if (abs >= SHORT_FROM) {
+    const rupees = unit === "\u20B9" || unit === "INR";
+    const sign = rupees ? "\u20B9" : unit && /^[$€£¥]$/.test(unit) ? unit : "";
+    const s = formatCompact(abs, rupees || usesLakhCrore() ? "en-IN" : void 0, Math.max(3, significant));
+    const signed2 = `${v < 0 ? "-" : ""}${sign}${s}`;
+    return sign || !unit || unit === "pts" || unit.length > MAX_UNIT ? signed2 : `${signed2} ${unit}`;
+  }
+  const natural = abs >= 1e3 ? 0 : abs >= 100 ? 1 : 2;
+  return fmt(v, unit, { digits: Math.max(natural, decimals2) });
 }
 function fmtSpan(low, high, unit, { full = false } = {}) {
   if (low === null || high === null) {
@@ -1994,7 +2027,16 @@ function calcChartSpec(chart, values) {
   if (series.every((s) => s.data.every((v) => v === null))) return null;
   const label2 = (xv) => chart.x.label ? chart.x.label.split(`{${chart.x.name}}`).join(String(xv)) : String(xv);
   const type = chart.kind === "area" && series.length > 1 ? "line" : chart.kind;
-  return clean({ type, title: chart.title, x: xs.map(label2), series, unit: chart.unit, figure: false });
+  return clean({
+    type,
+    title: chart.title,
+    x: xs.map(label2),
+    series,
+    unit: chart.unit,
+    figure: false,
+    calculatorX: type === "line" ? xs : void 0,
+    calculatorZeroLabel: type === "line" ? label2(0) : void 0
+  });
 }
 function pointsAlong(from, to, step) {
   if (!(step > 0) || to < from) return [];
@@ -2026,11 +2068,12 @@ var HostCapsContext = createContext5({ remoteImages: true, openOutside: true });
 function textWidth(text, size = 11) {
   return text.length * size * 0.6;
 }
-function xLabelsShown(n, step, minGap) {
+function xLabelsShown(n, step, minGap, anchor) {
   if (n <= 1 || step <= 0) return [0];
   const every = Math.max(1, Math.ceil(minGap / step));
+  const offset = anchor === void 0 || anchor < 0 ? 0 : anchor % every;
   const shown = [];
-  for (let i = 0; i < n; i += every) shown.push(i);
+  for (let i = offset; i < n; i += every) shown.push(i);
   return shown;
 }
 var MAX_SLOT = 96;
@@ -2109,9 +2152,20 @@ function niceTicks(lo, hi, steps = 3) {
   const raw = (hi - lo) / steps;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = power * ([1, 2, 2.5, 5].find((f) => raw / power <= f) ?? 10);
+  if (!(step > 0) || !Number.isFinite(step)) return lo === hi ? [lo - 1, lo + 1] : lo < 0 && hi > 0 ? [lo, 0, hi] : [lo, hi];
+  const magnitude = Math.max(Math.abs(lo), Math.abs(hi));
+  const significant = Math.min(21, Math.max(12, Math.ceil(Math.log10(magnitude / step)) + 3));
+  const start = Math.floor(lo / step), end = Math.ceil(hi / step);
+  const fallback = () => lo === hi ? [lo - 1, lo + 1] : lo < 0 && hi > 0 ? [lo, 0, hi] : [lo, hi];
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return fallback();
+  const span = end - start;
+  if (!(span >= 0) || !Number.isFinite(span) || span > 1e3) return fallback();
   const ticks = [];
-  for (let k = Math.floor(lo / step); k <= Math.ceil(hi / step); k++) ticks.push(+(k * step).toFixed(10));
-  return ticks;
+  for (let i = 0; i <= span; i++) {
+    const tick = Number(((start + i) * step).toPrecision(significant));
+    if (Number.isFinite(tick) && (!ticks.length || tick !== ticks[ticks.length - 1])) ticks.push(tick);
+  }
+  return ticks.length >= 2 ? ticks : fallback();
 }
 
 // src/blocks/chart/layout.ts
@@ -2153,7 +2207,8 @@ function xyLayout(spec, width, scales) {
   const base = H - BOTTOM - xRoom;
   const endTexts = spec.type === "line" ? lineEndTexts(spec) : [];
   const ticks = gridTicks(spec);
-  const tickRoom = ticks.length ? TICK_GAP + Math.max(...ticks.map((t) => textWidth(fmt(t, spec.unit)))) : 0;
+  const tickGap = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : 0;
+  const tickRoom = ticks.length ? TICK_GAP + Math.max(...ticks.map((t) => textWidth(fmtTick(t, spec.unit, tickGap)))) : 0;
   const left = (slotted ? 4 : SIDE) + tickRoom;
   const endRoom = endTexts.length ? Math.min(110, 14 + Math.max(...endTexts.map((e) => textWidth(e.text, 11.5)))) : 0;
   const right = width - (endRoom || (slotted ? 4 : SIDE));
@@ -2161,7 +2216,17 @@ function xyLayout(spec, width, scales) {
   const perSlot = spec.type === "bar" ? spec.series.length : 1;
   const columns = columnLayout(plotWidth, n, perSlot, spec.roomy);
   const xAt = (i) => slotted ? left + columns.start + columns.slot * (i + 0.5) : left + (n === 1 ? plotWidth / 2 : plotWidth * i / (n - 1));
+  const xs = spec.type === "line" ? spec.calculatorX : void 0;
+  let axisX;
+  if (xs?.length) {
+    axisX = left;
+    const i = xs.findIndex((x) => x >= 0);
+    if (i >= 0 && xs[0] <= 0) {
+      axisX = xs[i] === 0 ? xAt(i) : xAt(i - 1) + (xAt(i) - xAt(i - 1)) * (-xs[i - 1] / (xs[i] - xs[i - 1]));
+    }
+  }
   const step = slotted ? columns.slot : n > 1 ? plotWidth / (n - 1) : 0;
+  const zeroSample = xs ? xs.indexOf(0) : -1;
   const valueLabels = (spec.type === "bar" || spec.type === "histogram") && n * perSlot <= MAX_VALUE_LABELS && spec.series.every((s) => s.data.every((v) => v === null || textWidth(fmt(v, unitOf(spec, s)), 11.5) <= columns.slot / perSlot));
   const top = TOP + (valueLabels ? VALUE_ROOM : 0) + yRoom;
   const scaleY = ({ min, max }) => (v) => top + (base - top) * (1 - (v - min) / (max - min || 1));
@@ -2170,7 +2235,20 @@ function xyLayout(spec, width, scales) {
   const yOf = (s) => s.right ? yRight : yAt;
   const longest = Math.max(...spec.x.map((label2) => textWidth(String(label2))));
   const minGap = slotted ? longest + 8 : Math.max(LINE_LABEL_GAP, longest + 12);
-  const xLabels = xLabelsShown(n, step, minGap);
+  const crossesZero = xs !== void 0 && xs.length > 0 && xs[0] < 0 && xs[xs.length - 1] > 0;
+  let xLabels;
+  let axisZero;
+  if (axisX !== void 0 && zeroSample >= 0 && step > 0) {
+    xLabels = xLabelsShown(n, step, minGap, zeroSample);
+  } else if (axisX !== void 0 && crossesZero) {
+    const text = spec.calculatorZeroLabel ?? "0";
+    const half = Math.min(textWidth(text) / 2, width / 2);
+    const zeroX = Math.min(width - half, Math.max(half, axisX));
+    xLabels = xLabelsShown(n, step, minGap).filter((i) => Math.abs(xAt(i) - zeroX) >= minGap);
+    axisZero = { x: zeroX, text };
+  } else {
+    xLabels = xLabelsShown(n, step, minGap);
+  }
   const dotYs = endTexts.map((e) => yAt(e.value));
   const textYs = spreadLabels(dotYs, 14, base);
   const placedEnds = endTexts.map((e, j) => ({
@@ -2198,11 +2276,13 @@ function xyLayout(spec, width, scales) {
     xLabels,
     valueLabels,
     ends: placedEnds,
-    ticks
+    ticks,
+    axisX,
+    axisZero
   };
 }
 function gridTicks(spec) {
-  if (spec.type === "line" && spec.series.length < 2) return [];
+  if (spec.type === "line" && spec.series.length < 2 && !spec.calculatorX) return [];
   if (spec.type !== "line" && spec.type !== "range") return [];
   const values = spec.type === "range" ? spec.series.flatMap((s) => (s.span ?? []).flatMap((b) => b ? [b.low, b.high, b.now] : [])).filter((v) => v !== null) : spec.series.flatMap((s) => s.data.filter((v) => v !== null));
   return values.length ? niceTicks(Math.min(...values), Math.max(...values)) : [];
@@ -2890,7 +2970,7 @@ function LineMarks({ spec, layout, gid, hover }) {
   const one = spec.series.length === 1;
   const start = isChangeLine(spec) ? seriesEnds(spec.series[0].data).first : null;
   const zero = yAt(0);
-  const showZero = !one && zero > top && zero < base;
+  const showZero = layout.axisX === void 0 && !one && zero > top && zero < base;
   return /* @__PURE__ */ jsxs6("g", { children: [
     layout.ticks.length ? /* @__PURE__ */ jsx12(Gridlines, { spec, layout }) : /* @__PURE__ */ jsx12("line", { x1: left, x2: right, y1: base, y2: base, className: "hb-chart-rule" }),
     showZero && /* @__PURE__ */ jsx12("line", { x1: left, x2: right, y1: zero, y2: zero, className: "hb-chart-rule-strong", strokeDasharray: "3 3" }),
@@ -2934,11 +3014,26 @@ function LineMarks({ spec, layout, gid, hover }) {
   ] });
 }
 function Gridlines({ spec, layout }) {
-  const { left, right, yAt } = layout;
-  return /* @__PURE__ */ jsx12("g", { children: layout.ticks.map((t) => /* @__PURE__ */ jsxs6("g", { children: [
-    /* @__PURE__ */ jsx12("line", { x1: left, x2: right, y1: yAt(t), y2: yAt(t), className: "hb-chart-rule" }),
-    /* @__PURE__ */ jsx12("text", { x: left - TICK_GAP, y: yAt(t) + 4, textAnchor: "end", className: "hb-chart-tick", children: fmt(t, spec.unit) })
-  ] }, t)) });
+  const { left, right, yAt, axisX, top, base } = layout;
+  const axis = axisX ?? left;
+  const gap2 = layout.ticks.length > 1 ? Math.abs(layout.ticks[1] - layout.ticks[0]) : 0;
+  return /* @__PURE__ */ jsxs6("g", { children: [
+    axisX !== void 0 && /* @__PURE__ */ jsx12("line", { x1: axis, x2: axis, y1: top, y2: base, className: "hb-chart-rule-strong" }),
+    layout.ticks.map((t) => /* @__PURE__ */ jsxs6("g", { children: [
+      /* @__PURE__ */ jsx12("line", { x1: left, x2: right, y1: yAt(t), y2: yAt(t), className: axisX !== void 0 && t === 0 ? "hb-chart-rule-strong" : "hb-chart-rule" }),
+      axisX !== void 0 && /* @__PURE__ */ jsx12("line", { x1: axis - 3, x2: axis + 3, y1: yAt(t), y2: yAt(t), className: "hb-chart-rule-strong" }),
+      /* @__PURE__ */ jsx12(
+        "text",
+        {
+          x: axis - TICK_GAP,
+          y: yAt(t) + 4,
+          textAnchor: "end",
+          className: axisX === void 0 ? "hb-chart-tick" : "hb-chart-tick hb-chart-halo",
+          children: fmtTick(t, spec.unit, gap2)
+        }
+      )
+    ] }, t))
+  ] });
 }
 function pointsOf(data, { xAt, yAt }) {
   return data.flatMap((v, i) => v === null ? [] : [[xAt(i), yAt(v)]]);
@@ -5082,7 +5177,10 @@ function Headline({ spec, hover }) {
 function XLabels({ spec, layout }) {
   const last = spec.x.length - 1;
   const anchor = (i) => layout.slotted ? "middle" : i === 0 && last > 0 ? "start" : i === last && last > 0 ? "end" : "middle";
-  return /* @__PURE__ */ jsx29("g", { children: layout.xLabels.map((i) => /* @__PURE__ */ jsx29("text", { x: layout.xAt(i), y: layout.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i)) });
+  return /* @__PURE__ */ jsxs23("g", { children: [
+    layout.xLabels.map((i) => /* @__PURE__ */ jsx29("text", { x: layout.xAt(i), y: layout.base + 19, textAnchor: anchor(i), className: "hb-chart-axis", children: String(spec.x[i]) }, i)),
+    layout.axisZero && /* @__PURE__ */ jsx29("text", { x: layout.axisZero.x, y: layout.base + 19, textAnchor: "middle", className: "hb-chart-axis hb-chart-axis-zero", children: layout.axisZero.text })
+  ] });
 }
 function AxisTitles({ spec, layout }) {
   return /* @__PURE__ */ jsxs23("g", { children: [

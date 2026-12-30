@@ -15,6 +15,13 @@ describe("xLabelsShown", () => {
     expect(xLabelsShown(1, 0, 80)).toEqual([0]);
     expect(xLabelsShown(3, 0, 80)).toEqual([0]);
   });
+  it("anchors the ladder so a chosen sample is always labelled", () => {
+    expect(xLabelsShown(12, 50, 80, 4)).toEqual([0, 2, 4, 6, 8, 10]);
+    expect(xLabelsShown(12, 50, 80, 3)).toEqual([1, 3, 5, 7, 9, 11]);
+    const labels = xLabelsShown(41, 7, 80, 20);
+    expect(labels).toContain(20);
+    for (let k = 1; k < labels.length; k++) expect((labels[k] - labels[k - 1]) * 7).toBeGreaterThanOrEqual(80);
+  });
 });
 
 describe("columnLayout", () => {
@@ -83,5 +90,26 @@ describe("niceTicks", () => {
   });
   it("treats ends a rounding error apart as one value (it looped until the page ran out of memory)", () => {
     expect(niceTicks(0.3, 0.1 + 0.2).length).toBeLessThan(6);
+  });
+  it("keeps tiny steps distinct instead of rounding them all to zero", () => {
+    expect(niceTicks(-1e-12, 1e-12)).toEqual([-1e-12, 0, 1e-12]);
+    const ticks = niceTicks(-1e-150, 1e-150);
+    expect(ticks).toContain(0);
+    expect(ticks[0]).toBeLessThan(0);
+    expect(ticks[ticks.length - 1]).toBeGreaterThan(0);
+    expect(new Set(ticks).size).toBe(ticks.length);
+  });
+  it("keeps 0 in the fallback when the step would underflow (values near Number.MIN_VALUE)", () => {
+    expect(niceTicks(-1e-323, 1e-323)).toEqual([-1e-323, 0, 1e-323]);
+    expect(niceTicks(0, 1e-323)).toEqual([0, 1e-323]);
+  });
+  it("keeps unit spacing on a large offset with a narrow range", () => {
+    expect(niceTicks(1e12, 1e12 + 2)).toEqual([1e12, 1e12 + 1, 1e12 + 2]);
+  });
+  it("terminates at magnitudes where incrementing the index cannot advance", () => {
+    const ticks = niceTicks(1e17, 1e17 + 16);
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+    expect(ticks.every(Number.isFinite)).toBe(true);
+    expect(ticks[0]).toBeLessThan(ticks[ticks.length - 1]);
   });
 });

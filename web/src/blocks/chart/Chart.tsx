@@ -238,6 +238,9 @@ function XLabels({ spec, layout }: { spec: ChartSpec; layout: XYLayout }) {
       {layout.xLabels.map((i) => (
         <text key={i} x={layout.xAt(i)} y={layout.base + 19} textAnchor={anchor(i)} className="hb-chart-axis">{String(spec.x[i])}</text>
       ))}
+      {layout.axisZero && (
+        <text x={layout.axisZero.x} y={layout.base + 19} textAnchor="middle" className="hb-chart-axis hb-chart-axis-zero">{layout.axisZero.text}</text>
+      )}
     </g>
   );
 }

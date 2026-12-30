@@ -9,14 +9,16 @@ export function textWidth(text: string, size = 11): number {
 
 /**
  * Which x labels are written: the first, then every k-th, so neighbours are at least `minGap` px apart (`step` is the
- * distance between two points).
+ * distance between two points). With `anchor`, the ladder starts at `anchor % every` instead, so that index is
+ * always written.
  *   (4 points 150px apart, gap 80) → [0, 1, 2, 3];  (12, 50, 80) → [0, 2, 4, 6, 8, 10];  (1, 0, 80) → [0]
  */
-export function xLabelsShown(n: number, step: number, minGap: number): number[] {
+export function xLabelsShown(n: number, step: number, minGap: number, anchor?: number): number[] {
   if (n <= 1 || step <= 0) return [0];
   const every = Math.max(1, Math.ceil(minGap / step));
+  const offset = anchor === undefined || anchor < 0 ? 0 : anchor % every;
   const shown: number[] = [];
-  for (let i = 0; i < n; i += every) shown.push(i);
+  for (let i = offset; i < n; i += every) shown.push(i);
   return shown;
 }
 
@@ -147,7 +149,23 @@ export function niceTicks(lo: number, hi: number, steps = 3): number[] {
   const raw = (hi - lo) / steps;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = power * ([1, 2, 2.5, 5].find((f) => raw / power <= f) ?? 10);
+  // A step that underflows to zero (values near Number.MIN_VALUE) would leave the loop below standing still.
+  // Keep 0 in the fallback so the y = 0 line is still drawn.
+  if (!(step > 0) || !Number.isFinite(step)) return lo === hi ? [lo - 1, lo + 1] : lo < 0 && hi > 0 ? [lo, 0, hi] : [lo, hi];
+  // Round away float noise (0.30000000000000004 → 0.3) with enough significant digits for the tick spacing at this
+  // magnitude: 12 at least (tiny and ordinary values), more for a wide offset like 1e12 + 1.
+  const magnitude = Math.max(Math.abs(lo), Math.abs(hi));
+  const significant = Math.min(21, Math.max(12, Math.ceil(Math.log10(magnitude / step)) + 3));
+  const start = Math.floor(lo / step), end = Math.ceil(hi / step);
+  const fallback = () => lo === hi ? [lo - 1, lo + 1] : lo < 0 && hi > 0 ? [lo, 0, hi] : [lo, hi];
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return fallback();
+  const span = end - start;
+  // Counted steps, not k++: above 2^53 advancing k can round back to itself and never terminate.
+  if (!(span >= 0) || !Number.isFinite(span) || span > 1000) return fallback();
   const ticks: number[] = [];
-  for (let k = Math.floor(lo / step); k <= Math.ceil(hi / step); k++) ticks.push(+(k * step).toFixed(10));
-  return ticks;
+  for (let i = 0; i <= span; i++) {
+    const tick = Number(((start + i) * step).toPrecision(significant));
+    if (Number.isFinite(tick) && (!ticks.length || tick !== ticks[ticks.length - 1])) ticks.push(tick);
+  }
+  return ticks.length >= 2 ? ticks : fallback();
 }

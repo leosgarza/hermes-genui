@@ -43,6 +43,10 @@ export type ChartSpec = {
   xLabel?: string; yLabel?: string;
   /** false: no headline number or change chip (a what-if chart, where the last point isn't news); values show on hover. */
   figure?: boolean;
+  /** Numeric samples supplied internally by a calculator line, independently of its formatted labels. */
+  calculatorX?: number[];
+  /** The formatted label for x = 0 on a calculator line, used when 0 falls between two samples. */
+  calculatorZeroLabel?: string;
   /** "change": a one-series line is green above its first value and orange below it, with the start marked. */
   tone?: "change";
   /** stepped: line and combo lines hold each value until the next x label, then jump (no diagonal). */
@@ -459,19 +463,61 @@ const MAX_UNIT = 12;
  *  (109417, "$M") → "$109,417M";  (16.39, "₹L Cr") → "₹16.39L Cr";  (4.2, "$bn") → "$4.2bn";
  *  (1500000, "kg") → "1.5M kg";  (12, "people") → "12 people";
  *  (4213500000, undefined, {full: true}) → "4,213,500,000" */
-export function fmt(v: number, unit?: string, { full = false }: { full?: boolean } = {}) {
+export function fmt(v: number, unit?: string, { full = false, digits }: { full?: boolean; digits?: number } = {}) {
   const scaled = (unit?.length ?? 0) > 1 ? formatAmount(v, unit) : null;  // not a bare "$" or "₹": those shorten
   if (scaled !== null) return scaled;
-  if (unit === "%") return formatPercent(v);
+  if (unit === "%") return formatPercent(v, digits);
   const abs = Math.abs(v);
   const rupees = unit === "₹" || unit === "INR";
   const sign = rupees ? "₹" : unit && /^[$€£¥]$/.test(unit) ? unit : "";
   const short = !full && abs >= SHORT_FROM;
-  const digits = abs >= 1000 ? 0 : 2;
+  const shown = digits ?? (abs >= 1000 ? 0 : 2);
   const s = short ? formatCompact(abs, rupees || usesLakhCrore() ? "en-IN" : undefined)
-    : rupees ? formatIndian(abs, digits) : formatNumber(abs, { digits });
+    : rupees ? formatIndian(abs, shown) : formatNumber(abs, { digits: shown });
   const signed = `${v < 0 ? "-" : ""}${sign}${s}`;
   return sign || !unit || unit === "pts" || unit.length > MAX_UNIT ? signed : `${signed} ${unit}`;
+}
+
+/** Scientific tick text with the value's unit: `$M` keeps the sign before and scale after the exponent.
+ *  (2e-12, "%") → "2e-12%";  (2e-6, "$M") → "$2e-6M" */
+function expTick(v: number, unit: string | undefined, significant: number): string {
+  const exp = v.toExponential(Math.min(100, Math.max(0, significant - 1))).replace(/\.?0+e/, "e");
+  if (unit === "%") return `${exp}%`;
+  const money = /^([$₹€£¥])(Cr|K|M|B)?$/.exec(unit ?? "") ?? /^([$₹€£¥])(\s?\p{L}[\p{L} .]{0,11})$/u.exec(unit ?? "");
+  if (money) return `${money[1]}${exp}${money[2] ?? ""}`;
+  return unit && unit !== "pts" && unit.length <= MAX_UNIT ? `${exp} ${unit}` : exp;
+}
+
+/** A value-axis tick label: `fmt`, with enough precision from both tick spacing (`gap`) and magnitude to keep
+ *  distinct values distinct in every unit format, and scientific notation for microscopic or extreme cases.
+ *  (0.002, undefined, 0.002) → "0.002";  (2e-12, undefined, 1e-12) → "2e-12";
+ *  (4212000, undefined, 2000) → "4.212M";  (0.002, "$M", 0.002) → "$0.002M" */
+export function fmtTick(v: number, unit: string | undefined, gap: number): string {
+  if (!(gap > 0) || !Number.isFinite(gap)) return fmt(v, unit);
+  if (Object.is(v, -0)) v = 0;
+  if (v === 0) return fmt(0, unit);
+  const abs = Math.abs(v);
+  // The gap's mantissa matters as well as its power of ten: a 2.5 step needs one more digit than a 2 step.
+  const [mantissa, exponent] = Number(gap.toPrecision(3)).toExponential().split("e");
+  const fraction = Math.max(0, mantissa.length - 2);  // digits after the point: 1 for 2.5, 0 for 2
+  const decimals = Math.min(20, Math.max(0, fraction - Number(exponent)));
+  // Significant digits needed to separate numbers a `gap` apart at this magnitude: 4 for 4,210,000 vs 4,212,000.
+  const significant = Math.max(1, Math.floor(Math.log10(abs)) - Number(exponent) + 1 + fraction);
+  if (gap < 1e-9 || significant > 21) return expTick(v, unit, significant);
+  if (unit === "%") return formatPercent(v, Math.max(1, decimals));
+  if ((unit?.length ?? 0) > 1) {
+    const money = formatAmount(v, unit, { minDigits: decimals });
+    if (money !== null) return money;
+  }
+  if (abs >= SHORT_FROM) {
+    const rupees = unit === "₹" || unit === "INR";
+    const sign = rupees ? "₹" : unit && /^[$€£¥]$/.test(unit) ? unit : "";
+    const s = formatCompact(abs, rupees || usesLakhCrore() ? "en-IN" : undefined, Math.max(3, significant));
+    const signed = `${v < 0 ? "-" : ""}${sign}${s}`;
+    return sign || !unit || unit === "pts" || unit.length > MAX_UNIT ? signed : `${signed} ${unit}`;
+  }
+  const natural = abs >= 1000 ? 0 : abs >= 100 ? 1 : 2;
+  return fmt(v, unit, { digits: Math.max(natural, decimals) });
 }
 
 /** A range's window as text: both ends with the unit on each, the one end that is known, or a dash when neither is.

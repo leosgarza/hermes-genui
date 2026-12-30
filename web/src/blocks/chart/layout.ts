@@ -2,7 +2,7 @@
 // and in a waterfall, worked out from the spec and the width it has on screen: the plot's edges, where a label or
 // value sits, how wide a column is, which x labels and value labels are written, and the labels at the ends of lines.
 // Also what the hover card says at a point.
-import { axisNames, fmt, fmtSpan, kindToDraw, partColour, scatterPoints, seriesName, waterfallBars,
+import { axisNames, fmt, fmtSpan, fmtTick, kindToDraw, partColour, scatterPoints, seriesName, waterfallBars,
   type ChartPoint, type ChartSeries, type ChartSpan, type ChartSpec, type WaterfallBar } from "./chartData";
 import { columnLayout, niceTicks, spreadLabels, textWidth, xLabelsShown } from "./geometry";
 import { cutAtWord } from "../../core/fields";
@@ -27,6 +27,10 @@ export type XYLayout = {
   xLabels: number[]; valueLabels: boolean; ends: EndLabel[];
   /** The values of the faint gridlines, written on the left (several lines only); empty for none. */
   ticks: number[];
+  /** Calculator line only: position of the value axis (x = 0 when the samples cross it). */
+  axisX?: number;
+  /** Calculator line only: a 0 label for the bottom of the axis when x = 0 falls between two samples. */
+  axisZero?: { x: number; text: string };
 };
 
 const COLUMNS_H = 210, LINES_H = 220;   // the drawing's height in px
@@ -80,7 +84,8 @@ export function xyLayout(spec: ChartSpec, width: number, scales: { left: Scale; 
   const base = H - BOTTOM - xRoom;
   const endTexts = spec.type === "line" ? lineEndTexts(spec) : [];
   const ticks = gridTicks(spec);
-  const tickRoom = ticks.length ? TICK_GAP + Math.max(...ticks.map((t) => textWidth(fmt(t, spec.unit)))) : 0;
+  const tickGap = ticks.length > 1 ? Math.abs(ticks[1] - ticks[0]) : 0;
+  const tickRoom = ticks.length ? TICK_GAP + Math.max(...ticks.map((t) => textWidth(fmtTick(t, spec.unit, tickGap)))) : 0;
   const left = (slotted ? 4 : SIDE) + tickRoom;
   const endRoom = endTexts.length ? Math.min(110, 14 + Math.max(...endTexts.map((e) => textWidth(e.text, 11.5)))) : 0;
   const right = width - (endRoom || (slotted ? 4 : SIDE));
@@ -91,7 +96,19 @@ export function xyLayout(spec: ChartSpec, width: number, scales: { left: Scale; 
   const xAt = (i: number) => slotted
     ? left + columns.start + columns.slot * (i + 0.5)
     : left + (n === 1 ? plotWidth / 2 : (plotWidth * i) / (n - 1));
+  // Calculator samples are evenly spaced, but zero need not be one of them. Use the actual sampled values
+  // (not labels such as "Year 0") to interpolate its position. Outside the visible range, keep the scale at left.
+  const xs = spec.type === "line" ? spec.calculatorX : undefined;
+  let axisX: number | undefined;
+  if (xs?.length) {
+    axisX = left;
+    const i = xs.findIndex((x) => x >= 0);
+    if (i >= 0 && xs[0] <= 0) {
+      axisX = xs[i] === 0 ? xAt(i) : xAt(i - 1) + (xAt(i) - xAt(i - 1)) * (-xs[i - 1] / (xs[i] - xs[i - 1]));
+    }
+  }
   const step = slotted ? columns.slot : n > 1 ? plotWidth / (n - 1) : 0;
+  const zeroSample = xs ? xs.indexOf(0) : -1;
 
   const valueLabels = (spec.type === "bar" || spec.type === "histogram") && n * perSlot <= MAX_VALUE_LABELS
     && spec.series.every((s) => s.data.every((v) => v === null || textWidth(fmt(v, unitOf(spec, s)), 11.5) <= columns.slot / perSlot));
@@ -103,7 +120,23 @@ export function xyLayout(spec: ChartSpec, width: number, scales: { left: Scale; 
 
   const longest = Math.max(...spec.x.map((label) => textWidth(String(label))));
   const minGap = slotted ? longest + 8 : Math.max(LINE_LABEL_GAP, longest + 12);
-  const xLabels = xLabelsShown(n, step, minGap);
+  // A calculator line's vertical axis stands at x = 0: keep that sample's label on the bottom, and when 0 lies
+  // between two samples write a 0 label at the axis itself and clear sampled labels too close to it.
+  const crossesZero = xs !== undefined && xs.length > 0 && xs[0] < 0 && xs[xs.length - 1] > 0;
+  let xLabels: number[];
+  let axisZero: XYLayout["axisZero"];
+  if (axisX !== undefined && zeroSample >= 0 && step > 0) {
+    xLabels = xLabelsShown(n, step, minGap, zeroSample);
+  } else if (axisX !== undefined && crossesZero) {
+    const text = spec.calculatorZeroLabel ?? "0";
+    const half = Math.min(textWidth(text) / 2, width / 2);
+    // Keep the centred synthetic label inside the chart even when x = 0 sits near an edge.
+    const zeroX = Math.min(width - half, Math.max(half, axisX));
+    xLabels = xLabelsShown(n, step, minGap).filter((i) => Math.abs(xAt(i) - zeroX) >= minGap);
+    axisZero = { x: zeroX, text };
+  } else {
+    xLabels = xLabelsShown(n, step, minGap);
+  }
 
   const dotYs = endTexts.map((e) => yAt(e.value));
   const textYs = spreadLabels(dotYs, 14, base);
@@ -111,14 +144,16 @@ export function xyLayout(spec: ChartSpec, width: number, scales: { left: Scale; 
     dot: valueColour(spec, e.series, e.value), ink: spec.series.length === 1 ? "var(--hb-ink)" : partColour(e.series) }));
 
   return { W: width, H, left, right, top, base, slotted, slot: columns.slot, bar: columns.bar, xAt, yAt, yOf, xLabels,
-    valueLabels, ends: placedEnds, ticks };
+    valueLabels, ends: placedEnds, ticks, axisX, axisZero };
 }
 
 /** The gridline values for a chart with several lines, from its lowest value to its highest, and for a range, from
- *  its lowest window bottom to its highest top or dot; none for anything else (one line reads from its end label and
- *  the hover card, and a histogram's columns stand on zero). */
+ *  its lowest window bottom to its highest top or dot; a calculator line gets them too, spanning its own data so it
+ *  keeps its shape when far from zero (0 is one of the ticks when the curve crosses zero or the round steps reach
+ *  it). None for anything else (one line reads from its end label and the hover card, and a histogram's columns
+ *  stand on zero). */
 function gridTicks(spec: ChartSpec): number[] {
-  if (spec.type === "line" && spec.series.length < 2) return [];
+  if (spec.type === "line" && spec.series.length < 2 && !spec.calculatorX) return [];
   if (spec.type !== "line" && spec.type !== "range") return [];
   const values = spec.type === "range"
     ? spec.series.flatMap((s) => (s.span ?? []).flatMap((b) => (b ? [b.low, b.high, b.now] : [])))

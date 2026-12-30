@@ -26,13 +26,14 @@ const MONEY_IN_WORDS = /^([$₹€£¥])(\s?\p{L}[\p{L} .]{0,11})$/u;
  *  The usual scales keep one decimal under 1,000; other scale words read like a plain number (two decimals under 100).
  *  294059 "₹Cr" → "₹2,94,059 Cr"; 109417 "$M" → "$109,417M" (in de-DE "$109.417M"); 16.39 "₹L Cr" → "₹16.39L Cr";
  *  16.39 "₹ lakh crore" → "₹16.39 lakh crore"; 4.2 "$bn" → "$4.2bn"; 34 "%" → null */
-export function formatAmount(v: number, unit: string | undefined): string | null {
+export function formatAmount(v: number, unit: string | undefined, { minDigits = 0 }: { minDigits?: number } = {}): string | null {
   const usual = MONEY.exec(unit ?? "");
   const m = usual ?? MONEY_IN_WORDS.exec(unit ?? "");
   if (!m) return null;
   const [, sym, scale = ""] = m;
   const abs = Math.abs(v);
-  const digits = abs >= 1000 ? 0 : usual ? (scale ? 1 : 2) : abs >= 100 ? 1 : 2;
+  const natural = abs >= 1000 ? 0 : usual ? (scale ? 1 : 2) : abs >= 100 ? 1 : 2;
+  const digits = Math.max(natural, minDigits);
   const n = sym === "₹" ? formatIndian(abs, digits) : formatNumber(abs, { digits });
   return `${v < 0 ? "-" : ""}${sym}${n}${scale === "Cr" ? " Cr" : scale}`;
 }
@@ -49,8 +50,8 @@ export function formatNumber(v: number, { digits }: { digits?: number } = {}): s
 
 /** A big number shortened the way the reader says it, to 3 significant digits. Rupees pass "en-IN" for lakh and crore.
  *  en-US: 4213500000 → "4.21B";  en-GB → "4.21bn";  de-DE → "4,21 Mrd.";  ja-JP → "42.1億";  en-IN: 1840000 → "18.4L" */
-export function formatCompact(v: number, locale: string = userLocale()): string {
-  return new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: 3 }).format(v);
+export function formatCompact(v: number, locale: string = userLocale(), significant = 3): string {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: Math.min(21, Math.max(1, significant)) }).format(v);
 }
 
 /** A percentage in the user's locale, at most `digits` decimals (one unless told).
