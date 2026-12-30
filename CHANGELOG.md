@@ -14,9 +14,10 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   expanded board without the app behind hearing the key (which would also stop a running reply), and the chat is
   exactly where it was when it closes. A chart's detail opened inside the expanded board still lets Escape reach the
   app, as it did before.
-- **Small text GenUI colours itself is readable (4.5:1).** The tag on a highlighted row, the muted captions when the
+- **Small text GenUI colours itself is easier to read.** The tag on a highlighted row, the muted captions when the
   host gives no colour for them, and warning-coloured text mix toward the ink where they are drawn, so each story
-  theme gets a readable mix of its own. Colours a host theme supplies are untouched.
+  theme gets a mix of its own. They now reach 4.5:1 contrast, apart from two cases that can stay below it: the signal
+  theme's solid-blue slide and a very pale host accent. Colours a host theme supplies are untouched.
 
 ## 0.6.1 — boards in Hermex, in every Conduit chat, and from Hermes on Windows
 
