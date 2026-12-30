@@ -76,7 +76,7 @@
 .hb-check-line { display: flex; align-items: baseline; gap: 8px; }
 .hb-check-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .hb-check-state { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); font-weight: 600; color: var(--hb-muted); white-space: nowrap; }
-.hb-check-blocked .hb-check-state { color: var(--hb-warn); }
+.hb-check-blocked .hb-check-state { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-check-owner { flex: none; font-size: calc(11.5 * var(--hb-px, 1px)); color: var(--hb-muted); white-space: nowrap; }
 .hb-check-note { display: block; margin-top: 2px; font-size: calc(12 * var(--hb-px, 1px)); line-height: calc(18 * var(--hb-px, 1px)); color: var(--hb-muted); overflow-wrap: anywhere; }
 .hb-check-source { display: block; margin-top: 1px; font-size: calc(11 * var(--hb-px, 1px)); color: var(--hb-muted); }

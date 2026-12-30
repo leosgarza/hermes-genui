@@ -75,7 +75,7 @@
 .hb-table th .hb-chip { margin-left: 4px; }
 /* Changes: green for a rise, orange for a fall, with a small bar growing from the middle. */
 .hb-table td.hb-up { color: var(--hb-good); }
-.hb-table td.hb-down { color: var(--hb-warn); }
+.hb-table td.hb-down { color: color-mix(in srgb, var(--hb-warn) 65%, var(--hb-ink)); }
 .hb-mini { display: inline-block; position: relative; width: 56px; height: 8px; margin-right: 8px; vertical-align: 0; }
 .hb-mini-zero { position: absolute; top: -3px; bottom: -3px; left: 50%; width: 1px; background: var(--hb-line-strong); }
 .hb-mini-bar { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: currentColor; }
