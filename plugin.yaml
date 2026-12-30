@@ -64,9 +64,10 @@ config_schema:
     label: Show pictures Hermes saved (Desktop and the Webapp)
     description: >-
       Lets a board show a picture that Hermes's own image tool saved in this profile's image folder. The board keeps
-      a reference, never the file's location. Hermes Desktop and the Webapp read the file; on a phone page, a
-      standalone page or an export, which have no file reader, the picture is shown as its caption and "(generated
-      image)" in plain text. Off by default: nothing is recorded or read while it is off.
+      a reference, never the file's location. Hermes Desktop and the Webapp read the file. On a phone page or a
+      standalone page, which have no file reader, it is shown as plain words: its caption followed by "(generated
+      image)", or "Generated image" with no caption. The text version says "(generated image)"; a JSON export keeps
+      the stored board, reference included. Off by default: nothing is recorded or read while it is off.
   unsplash_access_key:
     type: secret
     env: UNSPLASH_ACCESS_KEY

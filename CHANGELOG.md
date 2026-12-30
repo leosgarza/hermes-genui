@@ -20,15 +20,16 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 - **A board can show a picture Hermes made and saved on this computer** (Desktop and the Webapp, off by default).
   Switch on **Show pictures Hermes saved** in the plugin's settings and an `images` block can draw a file
   `image_generate` saved. It must be a picture file inside the profile's own image folder, checked by the plugin again
-  each time the file is read (Desktop and the Webapp keep the 16 most recently read pictures for the open page; a
-  picture read before them is asked for again and checked again when it is drawn). Hermes Desktop's file reader keeps
-  its own refusals and size limit, and in the Webapp the Hermes server's checks and size limit apply. A refused,
-  missing or too large picture is left out, as a dead link is.
+  each time the file is read (Desktop and the Webapp keep a 16-entry read cache for lookups; a picture already drawn
+  stays visible until it is redrawn, and one no longer in the cache is asked for and checked again the next time it
+  is drawn). Hermes Desktop's file reader keeps its own refusals and size limit, and in the Webapp the Hermes
+  server's checks and size limit apply. A refused, missing or too large picture is left out, as a dead link is.
 - **The board keeps a reference, not the path.** The path stays in one private list in the profile (the newest 200
-  pictures); boards, their versions, exports and the text version never hold it. Phone apps, standalone pages and
-  exports have no file reader: a phone page or a standalone page shows a saved picture as plain text in its place, its
+  pictures); boards, their versions, exports and the text version never hold it. Phone apps and standalone pages
+  have no file reader: a phone page or a standalone page shows a saved picture as plain words in its place, its
   caption followed by *(generated image)* (or *Generated image* with no caption), with its details still reachable
-  from the ⓘ mark; the text version says *(generated image)*. With the setting off, nothing is recorded or read.
+  from the ⓘ mark; the text version says *(generated image)*. A JSON export keeps the stored board, reference
+  included. With the setting off, nothing is recorded or read.
 - **A saved picture can be downloaded.** In Desktop and the Webapp, the picture has the same download button as a web
   photo. It saves the full-size picture the board already read, named after its caption (or "picture") with the
   picture's own extension. The path and the reference never appear in the button or the file name.

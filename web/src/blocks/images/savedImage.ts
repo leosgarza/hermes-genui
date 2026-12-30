@@ -5,8 +5,8 @@
 // too, asking the Hermes server (/api/fs/read-data-url) for the file, so the Hermes server's own checks and size limit
 // apply there, not the Desktop app's. The host's refusals (a sensitive file, the size cap, a missing file) are FINAL:
 // the picture hides, like a dead https link. There is deliberately no second way to read the file, and the path goes no
-// further than that one call: it is never put on the page. Phone apps, standalone pages and exports have no file
-// reader, so nothing is asked there and the picture is drawn as plain words in its place (Images.tsx).
+// further than that one call: it is never put on the page. Phone apps and standalone pages have no file reader, so
+// nothing is asked there and the picture is drawn as plain words in its place (Images.tsx).
 import type { Rest } from "../../host/actions";
 
 const ID = /^saved-image:[0-9a-f]{32}$/;
