@@ -242,7 +242,8 @@ recorded or read, and the plugin works as before.
   refused, missing or too large picture is left out, like a dead https link. Phone apps and standalone pages have no
   file reader: on a phone page or a standalone page a saved picture is shown as plain words in its place, its caption
   followed by *(generated image)*, or *Generated image* with no caption, with its details still reachable from the ⓘ
-  mark; the text version says *(generated image)*, or *Generated image* with no caption. A JSON export keeps the
+  mark; the text version says *(generated image)*, or *Generated image* with no caption. A standalone page opened without
+  `?images=1` says *Photos hidden* instead, as it does for any photo. A JSON export keeps the
   stored board, reference included. A saved picture that opens a details panel's collage is left out of it. In
   Desktop and the Webapp the picture can also be downloaded, with the same button a web photo has: it
   saves the full-size picture the board already read, named after its caption (or "picture") with the picture's own
