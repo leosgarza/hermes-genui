@@ -218,7 +218,7 @@ they're stored by Hermes, never by the plugin.
 | `PEXELS_API_KEY` | Pexels photos | [pexels.com/api](https://www.pexels.com/api/) |
 | `TAVILY_API_KEY` | Tavily image search | [tavily.com](https://tavily.com) |
 
-### 🖼️ Pictures Hermes saved (Desktop only, off by default)
+### 🖼️ Pictures Hermes saved (Desktop and the Webapp, off by default)
 
 When Hermes's own image tool (`image_generate`) saves a picture as a file on your computer, a board can show it. Switch
 on **Show pictures Hermes saved** under **Settings → Plugins → hermes-genui**, or in that profile's `config.yaml`
@@ -228,20 +228,25 @@ recorded or read, and the plugin works as before.
 - **Only pictures Hermes made.** A picture counts only if `image_generate` reported it in a successful result and its
   file, with links and `..` resolved, lies inside this profile's own image folder (the one Hermes saves generated
   images in; the plugin asks Hermes for it) and is a `.png`, `.jpg`, `.gif` or `.webp` file. The plugin checks this
-  itself, again each time the file is read, on top of the Desktop app's own refusals. Desktop keeps the 16 most
-  recently read pictures in memory for the open page: those stay on screen, and a picture read before them is asked
-  for again (and checked again) the next time it is drawn.
+  itself, again each time the file is read, on top of the reading app's own refusals (the Desktop app's file reader
+  has its own size limit and refusal of sensitive files; in the Webapp the Hermes server's checks and size limit
+  apply). Desktop and the Webapp keep the 16 most recently read pictures in memory for the open page: those stay on
+  screen, and a picture read before them is asked for again (and checked again) the next time it is drawn.
 - **The board keeps a reference, never the path.** The file's location (which has your user name in it) stays in one
   private list in the profile (`saved-pictures.jsonl`, the newest 200 pictures). A reference works only in the profile
   that made it. Once the file is gone, moved out of the folder or pushed off the list, the picture is simply left out.
-- **Desktop only.** The Desktop app reads the file with its own file reader, so its size limit and its refusal of
-  sensitive files decide. The Webapp, phone apps, standalone pages and exports have no such reader, so the picture is
-  left out there and the text version says *(generated image)*. A saved picture that opens a details panel's
-  collage is left out of it. In Desktop the picture can also be downloaded, with the same button a web photo has:
-  it saves the full-size picture the board already read, named after its caption (or "picture") with the picture's
-  own extension, and neither the path nor the reference appears in the button or the file name.
-- **The path can be asked for by any signed-in client that holds an id**, not only the Desktop app, at the plugin's
-  address `GET /saved-pictures/<id>`.
+- **Desktop and the Webapp.** Hermes Desktop reads the file with its own file reader, so that reader's size limit and
+  its refusal of sensitive files decide. The Webapp has its own file reader too: it asks the Hermes server for the
+  file (`/api/fs/read-data-url`), so the Hermes server's checks and size limit apply there, not the Desktop app's. A
+  refused, missing or too large picture is left out, like a dead https link. Phone apps, standalone pages and exports
+  have no file reader: on a phone page or a standalone page a saved picture is shown as plain text in its place, its
+  caption followed by *(generated image)* or *Generated image* with no caption, with its details still reachable from
+  the ⓘ mark; the text version says *(generated image)*. A saved picture that opens a details panel's collage is left
+  out of it. In Desktop and the Webapp the picture can also be downloaded, with the same button a web photo has: it
+  saves the full-size picture the board already read, named after its caption (or "picture") with the picture's own
+  extension, and neither the path nor the reference appears in the button or the file name.
+- **The path can be asked for by any signed-in client that holds an id**, not only Hermes Desktop and the Webapp, at
+  the plugin's address `GET /saved-pictures/<id>`.
 
 ## 📬 Today: a personal assistant in your own Hermes
 
@@ -519,8 +524,9 @@ not a claim that Conduit or other dashboard apps already support it.
   cover picture YouTube or Vimeo keeps for a video on the board, and the pictures below.
 - **Saved pictures** (`saved-pictures.jsonl`): only while **Show pictures Hermes saved** is on. A random reference
   and the file's path for each of the newest 200 pictures `image_generate` saved in this profile's image folder. It is
-  readable by you only. A board holds the reference, never the path; the path leaves the plugin only when a signed-in
-  client that holds the reference asks for it (the Desktop app does, to draw the picture).
+  readable by you only. A board holds the reference, never the path; the path leaves the plugin only at
+  `GET /saved-pictures/<id>`, and any signed-in client that holds the reference can ask for it (Hermes Desktop and the
+  Webapp do, to draw the picture; in the Webapp the Hermes server then reads the file for it).
 - **The advanced rendering gate** (`render-capability.json`): for each model that drew a widget or ran
   `check_render_capability`, whether its last check passed and how many checks it has had. No board, message or
   prompt is kept there.

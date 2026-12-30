@@ -1,6 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BlockActions } from "../../host/actions";
+import { Blocks } from "../../core/Blocks";
+import { readBlocks } from "../../core/readBlocks";
+import { RenderCapabilities } from "../../core/renderCapabilities";
 import { clearSavedImages } from "./savedImage";
 import { withStyles } from "../../core/testing";
 import type { ImagesBlock } from "./read";
@@ -143,17 +146,115 @@ describe("Images: a picture Hermes saved", () => {
     await waitFor(() => expect(container.innerHTML).toBe(""));
   });
 
-  it("leaves the picture out cleanly where there is no desktop file reader, without asking the plugin", async () => {
+  it("draws a saved picture as plain words where there is no file reader, without asking the plugin", async () => {
     vi.stubGlobal("hermesDesktop", undefined);
-    const { rest, container } = draw(saved);
-    expect(screen.queryByText("Sunset")).toBeNull();
+    const only = draw({ type: "images", title: "Made for you", images: [{ url: ref("a"), caption: "Sunset" }] });
+    expect(screen.getByText("Made for you")).toBeTruthy();
+    expect(screen.getByText("Sunset (generated image)")).toBeTruthy();
+    expect(only.container.querySelectorAll("img").length).toBe(0);
+    expect(only.container.querySelector(".hb-photo-open")).toBeNull();
+    expect(only.container.querySelector(".hb-photo-download")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(only.container.innerHTML).not.toContain("saved-image:");
+    expect(only.container.innerHTML).not.toContain(ref("a"));
+    await later();
+    expect(only.rest).not.toHaveBeenCalled();
+    cleanup();
+    const mixed = draw(saved);
+    expect(screen.getByText("Sunset (generated image)")).toBeTruthy();
     expect(screen.getByText("Tram 28")).toBeTruthy();
+    expect(mixed.container.querySelectorAll("img").length).toBe(1);
+    await later();
+    expect(mixed.rest).not.toHaveBeenCalled();
+  });
+
+  it("draws a saved picture with no caption as \"Generated image\" where there is no file reader", () => {
+    vi.stubGlobal("hermesDesktop", undefined);
+    const { container } = draw({ type: "images", images: [{ url: ref("b") }] });
+    expect(screen.getByText("Generated image")).toBeTruthy();
+    expect(container.textContent).not.toContain("(generated image)");
+    expect(container.querySelectorAll("img").length).toBe(0);
+    expect(container.innerHTML).not.toContain("saved-image:");
+  });
+
+  it("keeps a saved picture's details reachable where there is no file reader, with the same mark other photos have", () => {
+    vi.stubGlobal("hermesDesktop", undefined);
+    const rest = vi.fn(async () => ({ path: PATH }));
+    const b = { type: "images", title: "Made for you", images: [
+      { url: ref("c"), caption: "Sunset", info: [{ type: "text", text: "Made in chat." }] }] };
+    const { container } = render(
+      <BlockActions.Provider value={{ send: async () => "sent", fill: () => {}, rest }}>
+        <Blocks blocks={readBlocks([b])} />
+      </BlockActions.Provider>);
+    expect(screen.getByText("Sunset (generated image)")).toBeTruthy();
+    const mark = screen.getByRole("button", { name: "Details: Sunset" });
+    expect(mark.parentElement!.classList.contains("hb-photo")).toBe(true);
+    expect(mark.closest("button.hb-photo-open")).toBeNull();
+    expect(container.querySelectorAll("img").length).toBe(0);
+    expect(container.querySelector("a")).toBeNull();
+    fireEvent.click(mark);
+    expect(screen.getByRole("region", { name: "Details: Sunset" }).textContent).toContain("Made in chat.");
+    expect(container.innerHTML).not.toContain("saved-image:");
+    expect(rest).not.toHaveBeenCalled();
+  });
+
+  it("draws a saved picture between two web photos as words in its own place, leaving the web photos as before", async () => {
+    vi.stubGlobal("hermesDesktop", undefined);
+    const { rest, container } = draw({ type: "images", title: "Made for you", images: [
+      { url: "https://a.example/one.jpg", caption: "One" },
+      { url: ref("d"), caption: "Middle" },
+      { url: "https://b.example/two.jpg", caption: "Two" },
+    ] });
+    expect(screen.getByText("Made for you")).toBeTruthy();
+    const cards = [...container.querySelectorAll(".hb-photo-strip > .hb-photo")];
+    expect(cards.length).toBe(3);
+    expect(cards[0]!.querySelector('img[src="https://a.example/one.jpg"]')).toBeTruthy();
+    expect(screen.getByText("Middle (generated image)")).toBeTruthy();
+    expect(cards[1]!.querySelector("img")).toBeNull();
+    expect(cards[1]!.querySelector("a")).toBeNull();
+    expect(cards[1]!.querySelector(".hb-photo-open")).toBeNull();
+    expect(cards[2]!.querySelector('img[src="https://b.example/two.jpg"]')).toBeTruthy();
+    expect(container.querySelectorAll("img").length).toBe(2);
+    expect(screen.getByRole("link", { name: "Download One" }).getAttribute("href")).toBe("https://a.example/one.jpg");
+    expect(screen.getByRole("link", { name: "Download Two" }).getAttribute("href")).toBe("https://b.example/two.jpg");
+    expect(screen.queryByRole("link", { name: /Download Middle/ })).toBeNull();
+    expect(container.innerHTML).not.toContain("saved-image:");
     await later();
     expect(rest).not.toHaveBeenCalled();
-    expect(container.querySelectorAll("img").length).toBe(1);
-    cleanup();
-    const only = draw({ type: "images", images: [{ url: ref("d") }] });
-    expect(only.container.innerHTML).toBe("");
+  });
+
+  it("counts a saved picture in the grid at four pictures, as plain words with no buttons of its own", () => {
+    vi.stubGlobal("hermesDesktop", undefined);
+    const { container } = draw({ type: "images", title: "Made for you", images: [
+      { url: ref("e"), caption: "Harbour at dawn!" },
+      { url: "https://b.example/1.jpg", caption: "One" },
+      { url: "https://b.example/2.jpg", caption: "Two" },
+      { url: "https://b.example/3.jpg", caption: "Three" },
+    ] });
+    expect(container.querySelector(".hb-photos")!.className).toContain("hb-photos-grid");
+    expect(container.querySelectorAll("img").length).toBe(3);
+    expect(screen.getByText("Harbour at dawn! (generated image)")).toBeTruthy();
+    const cards = [...container.querySelectorAll(".hb-photo")];
+    expect(cards.length).toBe(4);
+    const savedCard = cards.find((c) => c.textContent!.includes("Harbour at dawn!"))!;
+    expect(savedCard.querySelector("img")).toBeNull();
+    expect(savedCard.querySelector("a")).toBeNull();
+    expect(savedCard.querySelector(".hb-photo-open")).toBeNull();
+    expect(savedCard.querySelector(".hb-photo-label")).toBeNull();
+    expect(container.querySelectorAll(".hb-photo-download").length).toBe(3);
+    expect(container.innerHTML).not.toContain("saved-image:");
+  });
+
+  it("still shows Photos hidden when remote images are off, even for a saved picture", () => {
+    vi.stubGlobal("hermesDesktop", undefined);
+    const b: ImagesBlock = { type: "images", title: "Made for you", images: [{ url: ref("f"), caption: "Sunset" }] };
+    render(
+      <RenderCapabilities.Provider value={{ externalResources: false, remoteImages: false, trackerManagement: false, chatActions: false }}>
+        <BlockActions.Provider value={{ send: async () => "sent", fill: () => {}, rest: vi.fn() }}><Images block={b} /></BlockActions.Provider>
+      </RenderCapabilities.Provider>);
+    expect(screen.getByText("Made for you — Photos hidden")).toBeTruthy();
+    expect(screen.queryByText(/generated image/)).toBeNull();
   });
 
   it("changes nothing for https pictures", () => {
@@ -225,13 +326,14 @@ describe("Images: a picture Hermes saved", () => {
     expect((screen.getByRole("link", { name: "Download Still" }) as HTMLAnchorElement).getAttribute("download")).toBe("still.webp");
   });
 
-  it("no download button and no picture where there is no desktop file reader", async () => {
+  it("no download button and no picture where there is no file reader, but the words show", async () => {
     vi.stubGlobal("hermesDesktop", undefined);
     draw(saved);
     await later();
-    expect(screen.queryByText("Sunset")).toBeNull();
+    expect(screen.getByText("Sunset (generated image)")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Download Sunset" })).toBeNull();
     expect(screen.getByRole("link", { name: "Download Tram 28" })).toBeTruthy();
+    expect(document.querySelectorAll("img").length).toBe(1);
   });
 
   it("web photo download is unchanged: href is the https url, download is the caption as before", () => {

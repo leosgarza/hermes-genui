@@ -85,6 +85,8 @@
 /* In the full gallery the control sits on the right of the caption row, centred with it; the strip keeps it on the image. */
 .hb-photos-grid .hb-photo-text { flex-direction: row; align-items: center; gap: 8px; }
 .hb-photos-grid .hb-photo-download { position: static; flex: 0 0 28px; opacity: 1; }
+.hb-photos-grid .hb-photo-words .hb-photo-text { padding: 12px 12px 14px; }
+.hb-photos-grid .hb-photo-words.hb-photo-info .hb-photo-text { padding-right: 40px; }
 @media (max-width: 520px) { .hb-photos-grid .hb-photo-strip { grid-template-columns: 1fr; } }
 .hb-photo img { display: block; width: 100%; height: 150px; object-fit: cover; background: var(--hb-well); }
 /* In the gallery each photo keeps the shape of a photo: the width sets the height, so a wide window adds columns. */
@@ -117,6 +119,12 @@
 .hb-photo-overlay img { margin: 0; max-width: 100%; max-height: calc(100% - 48px); border-radius: 10px; object-fit: contain; }
 .hb-photo-overlay-text { max-width: 720px; text-align: center; font-size: calc(14 * var(--hb-px, 1px)); color: rgba(255, 255, 255, 0.92); }
 .hb-photo-overlay-text span { color: rgba(255, 255, 255, 0.6); }
+/* A saved picture where the app has no file reader: plain words in a photo's place (no picture, no open-large, no
+   download). It keeps the photo card's shape; with details the ⓘ sits in its corner as on a photo, so the words leave
+   room for it. The caption shows whole: it carries "(generated image)" with it. */
+.hb-photo-words .hb-photo-text { padding: 12px 12px 14px; }
+.hb-photo-words.hb-photo-info .hb-photo-text { padding-right: 40px; }
+.hb-photo-words .hb-photo-caption { display: block; overflow: visible; -webkit-line-clamp: none; }
 /* A photo with details: the ⓘ rides its top-right corner on a frosted dot (it lies over the picture; the download
    control keeps the bottom-right). In a sideways strip the open details take the one place after it; in the grid
    they are a row right after the photo's own row (spanning every column, the photo's row filled first), so on a

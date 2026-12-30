@@ -10,7 +10,7 @@ export type ImagesBlock = { type: "images"; title?: string; images: Photo[] };
 /**
  * images: a strip of real photos. Each needs an https url (also `src`); caption also `alt` or `title`, source also
  * `credit`. At most 12. A `url` may instead be the id of a picture Hermes saved ("saved-image:" and 32 hex characters,
- * which the plugin writes in place of the file's path; Desktop only, see savedImage.ts). A path is never kept.
+ * which the plugin writes in place of the file's path; Desktop and the Webapp read it, see savedImage.ts). A path is never kept.
  *   {type: "images", title: "Lisbon", images: [{url: "https://x.example/a.jpg", caption: "Alfama"}, {url: "http://x.example/b.jpg"}]}
  *   → {type: "images", title: "Lisbon", images: [{url: "https://x.example/a.jpg", caption: "Alfama"}]}
  * A photo may carry `info` (and `info_title`): the blocks its ⓘ opens, read by readItemInfo.

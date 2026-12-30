@@ -11,8 +11,8 @@ A board never holds the path, only an id (`saved-image:<32 hex>`). The ids and t
 profile, beside its boards: saved-pictures.jsonl, one `{"id", "path", "identity"}` line each, readable by the owner
 only, the newest MAX_KEPT. `identity` is the sha256 of the file's bytes when it was noted: replacing the file at a
 path stops the old id working, and noting the new file gives a new id. A line written before identities were kept
-(no `identity`) is accepted as it always was. Desktop asks the plugin for the path of an id when it draws, and the
-plugin checks the folder again.
+(no `identity`) is accepted as it always was. Hermes Desktop and the Webapp ask the plugin for the path of an id when
+they draw, and the plugin checks the folder again.
 
 This module imports nothing from the plugin package: dashboard/plugin_api.py loads it by path.
 """

@@ -5450,13 +5450,13 @@ function canReadSavedImages() {
 var reads = /* @__PURE__ */ new Map();
 async function read(ref, rest) {
   const host2 = bridge();
-  if (!host2?.readFileDataUrl || !rest) throw new Error("no desktop file reader");
+  if (!host2?.readFileDataUrl || !rest) throw new Error("no file reader");
   const answer = await rest(`/saved-pictures/${ref.slice("saved-image:".length)}`);
   const path = answer && typeof answer === "object" ? answer.path : void 0;
   if (typeof path !== "string" || !path) throw new Error("the plugin gave no file");
   const data = await host2.readFileDataUrl(path);
   if (typeof data === "string" && data.startsWith("data:image/")) return data;
-  throw new Error("the desktop file reader gave no picture");
+  throw new Error("the file reader gave no picture");
 }
 function savedImageDataUrl(ref, rest) {
   if (!isSavedRef(ref)) return Promise.reject(new Error("not a saved picture"));
@@ -5489,13 +5489,13 @@ function Images({ block }) {
     ] });
   }
   const readable = canReadSavedImages();
-  const shown = block.images.map((photo, i) => ({ photo, i })).filter(({ photo }) => !failed.has(photo.url) && (readable || !isSavedRef(photo.url)));
+  const shown = block.images.map((photo, i) => ({ photo, i })).filter(({ photo }) => !failed.has(photo.url));
   if (!shown.length) return null;
   const fail2 = (url) => setFailed((before) => new Set(before).add(url));
   const grid = shown.length >= GRID_FROM;
   return /* @__PURE__ */ jsxs27("figure", { className: grid ? "hb-photos hb-photos-grid" : "hb-photos", children: [
     block.title && /* @__PURE__ */ jsx34("figcaption", { className: "hb-chart-title", children: block.title }),
-    /* @__PURE__ */ jsx34(StripPeeks, { has: shown.some(({ photo }) => photo.info?.length), inline: grid, children: /* @__PURE__ */ jsx34("div", { className: "hb-photo-strip", children: shown.map(({ photo, i }) => /* @__PURE__ */ jsx34(
+    /* @__PURE__ */ jsx34(StripPeeks, { has: shown.some(({ photo }) => photo.info?.length), inline: grid, children: /* @__PURE__ */ jsx34("div", { className: "hb-photo-strip", children: shown.map(({ photo, i }) => !readable && isSavedRef(photo.url) ? /* @__PURE__ */ jsx34(SavedPhotoWords, { photo, id: `images.${i}` }, photo.url) : /* @__PURE__ */ jsx34(
       PhotoCard,
       {
         photo,
@@ -5507,6 +5507,19 @@ function Images({ block }) {
       photo.url
     )) }) }),
     open && /* @__PURE__ */ jsx34(PhotoOverlay, { photo: open.photo, src: open.src, onClose: () => setOpen(null) })
+  ] });
+}
+function SavedPhotoWords({ photo: p, id }) {
+  const details2 = useInfo({ info: p.info, title: p.infoTitle ?? p.caption ?? "Photo", id });
+  const words = p.caption ? `${p.caption} (generated image)` : "Generated image";
+  const drawn2 = /* @__PURE__ */ jsxs27("div", { className: details2.has ? "hb-photo hb-photo-words hb-photo-info" : "hb-photo hb-photo-words", children: [
+    /* @__PURE__ */ jsx34("div", { className: "hb-photo-text", children: /* @__PURE__ */ jsx34("span", { className: "hb-photo-caption", children: words }) }),
+    details2.mark
+  ] });
+  if (!details2.has) return drawn2;
+  return /* @__PURE__ */ jsxs27(Fragment10, { children: [
+    drawn2,
+    /* @__PURE__ */ jsx34(ItemPeek, { peek: details2.peek })
   ] });
 }
 function PhotoCard({ photo: p, grid, id, onOpen, onFail }) {
@@ -21769,6 +21782,8 @@ var images_default = `/* Photos */
 /* In the full gallery the control sits on the right of the caption row, centred with it; the strip keeps it on the image. */
 .hb-photos-grid .hb-photo-text { flex-direction: row; align-items: center; gap: 8px; }
 .hb-photos-grid .hb-photo-download { position: static; flex: 0 0 28px; opacity: 1; }
+.hb-photos-grid .hb-photo-words .hb-photo-text { padding: 12px 12px 14px; }
+.hb-photos-grid .hb-photo-words.hb-photo-info .hb-photo-text { padding-right: 40px; }
 @media (max-width: 520px) { .hb-photos-grid .hb-photo-strip { grid-template-columns: 1fr; } }
 .hb-photo img { display: block; width: 100%; height: 150px; object-fit: cover; background: var(--hb-well); }
 /* In the gallery each photo keeps the shape of a photo: the width sets the height, so a wide window adds columns. */
@@ -21801,6 +21816,12 @@ var images_default = `/* Photos */
 .hb-photo-overlay img { margin: 0; max-width: 100%; max-height: calc(100% - 48px); border-radius: 10px; object-fit: contain; }
 .hb-photo-overlay-text { max-width: 720px; text-align: center; font-size: calc(14 * var(--hb-px, 1px)); color: rgba(255, 255, 255, 0.92); }
 .hb-photo-overlay-text span { color: rgba(255, 255, 255, 0.6); }
+/* A saved picture where the app has no file reader: plain words in a photo's place (no picture, no open-large, no
+   download). It keeps the photo card's shape; with details the \u24D8 sits in its corner as on a photo, so the words leave
+   room for it. The caption shows whole: it carries "(generated image)" with it. */
+.hb-photo-words .hb-photo-text { padding: 12px 12px 14px; }
+.hb-photo-words.hb-photo-info .hb-photo-text { padding-right: 40px; }
+.hb-photo-words .hb-photo-caption { display: block; overflow: visible; -webkit-line-clamp: none; }
 /* A photo with details: the \u24D8 rides its top-right corner on a frosted dot (it lies over the picture; the download
    control keeps the bottom-right). In a sideways strip the open details take the one place after it; in the grid
    they are a row right after the photo's own row (spanning every column, the photo's row filled first), so on a

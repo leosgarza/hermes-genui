@@ -456,10 +456,11 @@ async def put_state(block_id: str, request: Request):
 
 @router.get("/saved-pictures/{picture_id}")
 def get_saved_picture(picture_id: str):
-    """The file behind a saved picture's id, for the Desktop app, which reads it with its own file reader: {"path": …}.
-    Every failure answers the same 404 (setting off, no such id, another profile's id, the file gone, replaced by a
-    link or moved out of this profile's image folder), and never says why or where. The only place a path leaves
-    the plugin; boards, versions, exports and text hold the id only."""
+    """The file behind a saved picture's id, for Hermes Desktop and the Webapp, which read it with their own file
+    reader (the Webapp's asks the Hermes server for the file): {"path": …}. Every failure answers the same 404 (setting
+    off, no such id, another profile's id, the file gone, replaced by a link or moved out of this profile's image
+    folder), and never says why or where. The only place a path leaves the plugin; boards, versions, exports and text
+    hold the id only."""
     gone = JSONResponse({"error": "not found"}, status_code=404, headers={"Cache-Control": "no-store"})
     if not saved_pictures.enabled_in(_hermes_config()):
         return gone

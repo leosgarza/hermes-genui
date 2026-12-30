@@ -36,7 +36,7 @@ describe("savedImageDataUrl", () => {
     expect(reader).toHaveBeenCalledWith(PATH);
   });
 
-  it("asks nothing at all off Desktop: no reader, no call to the plugin", async () => {
+  it("asks nothing at all where there is no file reader: no reader, no call to the plugin", async () => {
     vi.stubGlobal("hermesDesktop", undefined);
     const rest = door();
     expect(canReadSavedImages()).toBe(false);

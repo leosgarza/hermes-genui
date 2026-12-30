@@ -4,7 +4,9 @@
 // the photo still opens it large and only the ⓘ opens details. In a sideways strip they sit once after the strip
 // (core/info/ItemPeek.tsx); in the grid they are a row of the grid right after the photo's own row (images.css), so on
 // a phone, where the grid is one column, they open under the photo tapped.
-// A picture Hermes saved (savedImage.ts) is read by Desktop when it is drawn, and left out everywhere else.
+// A picture Hermes saved (savedImage.ts) is read by Hermes Desktop and the Webapp when it is drawn. Where the app has
+// no file reader (a phone page, a standalone page) it is drawn as plain words in its own place (SavedPhotoWords
+// below); with a reader, a refused, missing or too large picture is left out, like a dead link.
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { RenderCapabilities, useRemoteImages } from "../../core/renderCapabilities";
 import { BlockActions } from "../../host/actions";
@@ -24,10 +26,11 @@ export function Images({ block }: { block: ImagesBlock }) {
     return <div className="hb-text" role="note">{block.title ? `${block.title} — ` : ""}Photos hidden</div>;
   }
   // Each photo keeps its place in the block (its id for details), whichever of the others failed to load.
-  // A saved picture is shown only where Desktop's file reader is: elsewhere it is left out before anything is asked.
+  // A saved picture is kept everywhere: with a file reader (Desktop and the Webapp) PhotoCard reads it, and a read
+  // that cannot be done hides it like a dead link; where there is no reader it is drawn as plain words in its place.
   const readable = canReadSavedImages();
   const shown = block.images.map((photo, i) => ({ photo, i }))
-    .filter(({ photo }) => !failed.has(photo.url) && (readable || !isSavedRef(photo.url)));
+    .filter(({ photo }) => !failed.has(photo.url));
   if (!shown.length) return null;
   const fail = (url: string) => setFailed((before) => new Set(before).add(url));
   const grid = shown.length >= GRID_FROM;
@@ -40,14 +43,36 @@ export function Images({ block }: { block: ImagesBlock }) {
       <StripPeeks has={shown.some(({ photo }) => photo.info?.length)} inline={grid}>
         <div className="hb-photo-strip">
           {shown.map(({ photo, i }) => (
-            <PhotoCard key={photo.url} photo={photo} grid={grid} id={`images.${i}`}
-              onOpen={(src) => setOpen({ photo, src })} onFail={() => fail(photo.url)} />
+            !readable && isSavedRef(photo.url)
+              ? <SavedPhotoWords key={photo.url} photo={photo} id={`images.${i}`} />
+              : <PhotoCard key={photo.url} photo={photo} grid={grid} id={`images.${i}`}
+                  onOpen={(src) => setOpen({ photo, src })} onFail={() => fail(photo.url)} />
           ))}
         </div>
       </StripPeeks>
       {open && <PhotoOverlay photo={open.photo} src={open.src} onClose={() => setOpen(null)} />}
     </figure>
   );
+}
+
+/** A picture Hermes saved where the app has no file reader (a phone page, a standalone page): it cannot be read, so
+ *  it is drawn as plain words in its own place — its caption followed by "(generated image)", or "Generated image"
+ *  with no caption, the same words the text version gives (blocks/images.py). It is plain text: no picture, no
+ *  open-large button, no download button, and the saved-image id never reaches the page. Its details, if any, keep
+ *  the ⓘ mark every other photo has, with the same placement and the same details panel. */
+function SavedPhotoWords({ photo: p, id }: { photo: Photo; id: string }) {
+  const details = useInfo({ info: p.info, title: p.infoTitle ?? p.caption ?? "Photo", id });
+  const words = p.caption ? `${p.caption} (generated image)` : "Generated image";
+  const drawn = (
+    <div className={details.has ? "hb-photo hb-photo-words hb-photo-info" : "hb-photo hb-photo-words"}>
+      <div className="hb-photo-text">
+        <span className="hb-photo-caption">{words}</span>
+      </div>
+      {details.mark}
+    </div>
+  );
+  if (!details.has) return drawn;
+  return <>{drawn}<ItemPeek peek={details.peek} /></>;
 }
 
 /** One photo: the picture and its words open it large, the download link downloads it, and, with details, the ⓘ in
@@ -61,7 +86,7 @@ function PhotoCard({ photo: p, grid, id, onOpen, onFail }: {
   const { externalResources } = useContext(RenderCapabilities);
   const src = usePictureSrc(p.url, onFail);
   if (src === null) return null; // a saved picture is not drawn until the host has read it
-  // A web photo downloads from its https url, as before. A saved picture downloads from the data Desktop already
+  // A web photo downloads from its https url, as before. A saved picture downloads from the data the app already
   // read (src): the visible link carries no address of its own (an inert "#"), and its click is stopped and
   // saves exactly once through a separate temporary link that is not on this click's path, released once the
   // save has had time to start — the host's own saveBlob pattern (lib/export.ts), which Desktop's download
@@ -127,7 +152,7 @@ function usePictureSrc(url: string, onFail: () => void): string | null {
 }
 
 /** The saved picture's file name: the caption made safe for a file name, else "picture", with the extension of the
- *  image type inside the data Desktop already read. An unlisted type keeps .png — the browser's own guess — rather
+ *  image type inside the data the app already read. An unlisted type keeps .png — the browser's own guess — rather
  *  than naming the file from anything else. The slug rule is the export name-maker's (lib/export.ts `fileBase`),
  *  written here because this block also draws in the standalone page, which must not carry that module. */
 function savedDownloadName(caption: string | undefined, dataUrl: string): string {
