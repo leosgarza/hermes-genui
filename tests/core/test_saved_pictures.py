@@ -2,6 +2,7 @@
 
 The plugin keeps a private list of reference id -> real path. A board only ever holds the id."""
 
+import hashlib
 import importlib
 import json
 from pathlib import Path
@@ -173,8 +174,9 @@ def test_the_folder_is_checked_again_when_the_cache_moves(home, tmp_path, monkey
 
 
 def test_a_picture_added_to_the_list_by_hand_with_a_path_outside_the_cache_is_refused_at_reading(home, outside):
-    (home.root / "saved-pictures.jsonl").write_text(
-        json.dumps({"id": "a" * 32, "path": str(outside / "secret.png")}) + "\n", encoding="utf-8")
+    secret = outside / "secret.png"
+    line = {"id": "a" * 32, "path": str(secret.resolve()), "identity": hashlib.sha256(secret.read_bytes()).hexdigest()}
+    (home.root / "saved-pictures.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
     assert sp.resolve("saved-image:" + "a" * 32, home.root) is None
 
 
@@ -304,19 +306,41 @@ def test_the_list_records_the_file_identity_so_a_restart_still_catches_a_replace
     assert sp.resolve(ref, home.root) is None, "nothing is held in memory: the list line alone decides"
 
 
-def test_a_list_line_written_before_identities_is_still_accepted_as_before(home):
+@pytest.mark.parametrize("identity", [None, "A" * 64], ids=["no identity", "damaged identity"])
+def test_a_list_line_without_a_valid_identity_is_ignored(home, identity):
     path = home.picture("one.png")
-    legacy = {"id": "a" * 32, "path": str(path.resolve())}
-    (home.root / "saved-pictures.jsonl").write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+    old = {"id": "a" * 32, "path": str(path.resolve())}
+    if identity is not None:
+        old["identity"] = identity
+    list_file = home.root / "saved-pictures.jsonl"
+    list_file.write_text(json.dumps(old) + "\n", encoding="utf-8")
     ref = "saved-image:" + "a" * 32
-    assert sp.resolve(ref, home.root) == str(path.resolve())
-    assert sp.ref_for(str(path), home.root) == ref
-    blocks = [{"type": "images", "images": [{"url": str(path)}]}]
-    swapped, problems = sp.localize(blocks, home.root)
-    assert problems == [] and swapped[0]["images"][0]["url"] == ref
-    # Remembering that same path again keeps the id an older board already holds.
-    assert sp.remember(str(path), home.root) == ref
-    assert sp.resolve(ref, home.root) == str(path.resolve())
+    assert sp.resolve(ref, home.root) is None
+    assert sp.ref_for(str(path), home.root) is None
+    board = [{"type": "images", "images": [{"url": ref}]}]
+    assert sp.known_refs(board, home.root) == frozenset(), "a board holding the id is refused"
+    assert sp.localize(board, home.root)[1], "a board holding the id is refused"
+    new_ref = sp.remember(str(path), home.root)
+    assert new_ref and new_ref != ref
+    assert sp.resolve(new_ref, home.root) == str(path.resolve())
+    lines = [json.loads(line) for line in list_file.read_text(encoding="utf-8").splitlines()]
+    assert all(entry["id"] != "a" * 32 for entry in lines), "the old line leaves the list at the next write"
+
+
+def test_a_good_line_beside_an_old_line_keeps_its_id(home):
+    good_path = home.picture("good.png")
+    good_ref = sp.remember(str(good_path), home.root)
+    old_path = home.picture("old.png")
+    old = {"id": "a" * 32, "path": str(old_path.resolve())}
+    list_file = home.root / "saved-pictures.jsonl"
+    list_file.write_text(list_file.read_text(encoding="utf-8") + json.dumps(old) + "\n", encoding="utf-8")
+    assert sp.resolve(good_ref, home.root) == str(good_path.resolve())
+    assert sp.resolve("saved-image:" + "a" * 32, home.root) is None
+    new_ref = sp.remember(str(old_path), home.root)
+    assert new_ref and new_ref != "saved-image:" + "a" * 32
+    assert sp.resolve(good_ref, home.root) == str(good_path.resolve()), "the good line keeps its id unchanged"
+    assert sp.resolve(new_ref, home.root) == str(old_path.resolve())
+    assert all(json.loads(line)["id"] != "a" * 32 for line in list_file.read_text(encoding="utf-8").splitlines())
 
 
 def test_a_board_holding_an_id_whose_file_was_replaced_is_refused_when_checked(home):

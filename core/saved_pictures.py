@@ -5,16 +5,14 @@ Off by default (the `saved_pictures` setting). When it is on, a picture can be d
 - Hermes's own `image_generate` reported it in a successful result (hooks/tool_photos.py records it here);
 - its real file, with links and ".." resolved, lies inside this profile's image folder, taken from the host's own
   function (`cache_dir`), and has a picture's file extension;
-- it is still inside that same folder when it is read, and, for an entry recorded with an identity, its bytes are
-  still the same.
+- it is still inside that same folder when it is read, and its bytes are still the same.
 
 A board never holds the path, only an id (`saved-image:<32 hex>`). The ids and their paths are kept in one file per
 profile, beside its boards: saved-pictures.jsonl, one `{"id", "path", "identity"}` line each, readable by the owner
-only, the newest MAX_KEPT. `identity` is the sha256 of the file's bytes when it was noted: for an entry recorded
-with an identity, different bytes at a path stop the old id working, and noting the new file gives a new id (a
-replacement with identical bytes still resolves and keeps its id). A line written before identities were kept (no
-`identity`) is accepted as it always was. Hermes Desktop and the Webapp ask the plugin for the path of an id when
-they draw, and the plugin checks the folder again.
+only, the newest MAX_KEPT. `identity` is the sha256 of the file's bytes when it was noted: different bytes at a path
+stop the old id working, and noting the new file gives a new id (a replacement with identical bytes still resolves
+and keeps its id). A line with no identity, or a damaged one, is skipped like a damaged line. Hermes Desktop and the
+Webapp ask the plugin for the path of an id when they draw, and the plugin checks the folder again.
 
 This module imports nothing from the plugin package: dashboard/plugin_api.py loads it by path.
 """
@@ -138,11 +136,7 @@ def _real_picture(text: object) -> Path | None:
 
 
 def _entries(root: Path) -> list[dict]:
-    """The list, oldest first. A line that is damaged or the wrong shape is skipped.
-
-    A line from before identities were kept has no "identity": it is accepted as it always was (a file at that path
-    is accepted without a replacement check). A damaged identity value is treated the same way as a missing one.
-    """
+    """The list, oldest first. A line that is damaged, the wrong shape, or without a valid identity is skipped."""
     try:
         lines = (root / FILE).read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
@@ -153,12 +147,10 @@ def _entries(root: Path) -> list[dict]:
             item = json.loads(line)
         except ValueError:
             continue
-        if isinstance(item, dict) and isinstance(item.get("path"), str) and re.fullmatch(_ID, str(item.get("id"))):
-            entry = {"id": item["id"], "path": item["path"]}
-            identity = item.get("identity")
-            if isinstance(identity, str) and re.fullmatch(_IDENTITY, identity):
-                entry["identity"] = identity
-            found.append(entry)
+        if (isinstance(item, dict) and isinstance(item.get("path"), str)
+                and re.fullmatch(_ID, str(item.get("id")))
+                and isinstance(item.get("identity"), str) and re.fullmatch(_IDENTITY, item["identity"])):
+            found.append({"id": item["id"], "path": item["path"], "identity": item["identity"]})
     return found
 
 
@@ -175,12 +167,8 @@ def _identity_of(real: Path) -> str | None:
 
 
 def _still_the_same(entry: dict, real: Path) -> bool:
-    """Whether the file now at the entry's path is the one that was noted. An entry without an identity (a line
-    written before identities were kept) is accepted as before; one with an identity must match the bytes now."""
-    noted = entry.get("identity")
-    if noted is None:
-        return True
-    return _identity_of(real) == noted
+    """Whether the file now at the entry's path is the one that was noted: its bytes must match the entry's identity."""
+    return _identity_of(real) == entry["identity"]
 
 
 def _write(root: Path, entries: list[dict]) -> None:
@@ -203,8 +191,7 @@ def _write(root: Path, entries: list[dict]) -> None:
 def remember(path: object, root: Path) -> str | None:
     """Note a picture image_generate saved and give back its id, or None when it may not be drawn: the setting is off,
     it is not inside the image folder, or it is no picture file. Noting the same file again gives the same id; noting
-    a different file standing at a noted path gives a NEW id (the old id stops working). A list line written before
-    identities were kept keeps its id and has the identity recorded from then on.
+    a different file standing at a noted path gives a NEW id (the old id stops working).
 
     remember("<home>/cache/generated/images/a.png", root) → "saved-image:3f9a…" (32 hex);  "/etc/passwd" → None
     """
@@ -220,14 +207,10 @@ def remember(path: object, root: Path) -> str | None:
         with _LOCK:
             entries = _entries(root)
             kept = next((item for item in entries if item["path"] == str(real)), None)
-            if kept is None:
-                item = {"id": secrets.token_hex(16), "path": str(real), "identity": identity}
-            elif "identity" not in kept:
-                item = {**kept, "identity": identity}  # an older list line: same id, identity recorded now
-            elif kept["identity"] == identity:
+            if kept is not None and kept["identity"] == identity:
                 item = kept
-            else:
-                item = {"id": secrets.token_hex(16), "path": str(real), "identity": identity}  # a replaced file
+            else:  # a new picture, or a replaced file at a noted path
+                item = {"id": secrets.token_hex(16), "path": str(real), "identity": identity}
             others = [e for e in entries if e is not kept]
             _write(root, others[-(MAX_KEPT - 1):] + [item])
     except OSError:
@@ -238,7 +221,7 @@ def remember(path: object, root: Path) -> str | None:
 def resolve(ref: object, root: Path, on: bool | None = None) -> str | None:
     """The real path behind an id, checked again now, or None. It must be in this profile's list, and its file must
     still be exactly the file noted: in the profile's image folder, a picture, reached through no link, and with the
-    same bytes as when it was noted (a list line without an identity is accepted as before).
+    same bytes as when it was noted.
 
     `on` is the setting where the caller read it itself (the REST door); None asks `enabled()`.
     """
@@ -256,8 +239,7 @@ def resolve(ref: object, root: Path, on: bool | None = None) -> str | None:
 
 def ref_for(path: object, root: Path) -> str | None:
     """The id of a picture already noted, for the path as image_generate returned it; None when it was never noted or
-    no longer qualifies (for a line with an identity, its bytes changed, so only a fresh remember() gives an id
-    again)."""
+    no longer qualifies (its bytes changed, so only a fresh remember() gives an id again)."""
     if not enabled():
         return None
     real = _real_picture(path)
