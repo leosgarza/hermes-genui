@@ -18,6 +18,9 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
   host gives no colour for them, and warning-coloured text mix toward the ink where they are drawn, so each story
   theme gets a mix of its own. They now reach 4.5:1 contrast, apart from two cases that can stay below it: the signal
   theme's solid-blue slide and a very pale host accent. Colours a host theme supplies are untouched.
+- **A calculator's line chart shows its values.** It now has a scale of round numbers at the side, and lines that mark
+  zero when the chart crosses it. The scale follows the sliders. Ordinary charts, and calculators drawn as bars or a
+  single area, look the same as before. Suggested and built by [@killayaw](https://github.com/killayaw) (#188, #190).
 
 ### Pictures Hermes saved
 
